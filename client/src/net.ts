@@ -1,0 +1,123 @@
+import * as THREE from 'three'
+import { io, type Socket } from 'socket.io-client'
+import type { MapId } from '../../shared/maps'
+import { COLORS, SPEED, type Body, type ClientToServer, type PlayerInfo, type ServerToClient } from '../../shared/types'
+import { STRIDE, character, ghostly, pose, type Character } from './character'
+import { play } from './sound'
+
+// A secret per tab (survives a refresh, not a new tab): the server gives you your seat back for 30 s after a drop.
+const token = (sessionStorage.token ||= [...crypto.getRandomValues(new Uint32Array(4))].map(n => n.toString(36)).join(''))
+export const socket: Socket<ServerToClient, ClientToServer> = io({ auth: { token } })
+
+// Other players: a character in their color, with a name tag. All normal scene objects, so walls and fog hide them.
+// An avatar is shown only while the server sends its position, so the living never see ghosts.
+type Avatar = { c: Character; style: MapId; x: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number }
+const avatars = new Map<string, Avatar>()
+
+function nameTag(text: string, data: object) {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 64 })
+  const g = canvas.getContext('2d')!
+  g.font = 'bold 36px system-ui, sans-serif'
+  g.textAlign = 'center'
+  g.fillStyle = '#ccc' // below the bloom threshold, so tags don't glow
+  g.fillText(text, 128, 44)
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) }))
+  tag.scale.set(1, 0.25, 1)
+  tag.position.y = 2.25
+  tag.userData = data
+  return tag
+}
+
+export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: MapId, you: string) {
+  const ids = new Set(players.map(p => p.id))
+  for (const [id, a] of avatars) if (!ids.has(id) || a.style !== style) scene.remove(a.c.group), avatars.delete(id)
+  for (const p of players) {
+    if (p.id === you) continue
+    let a = avatars.get(p.id)
+    if (!a) {
+      const data = { id: p.id } // for aiming (kills)
+      const c = character(style, COLORS[p.color], data)
+      c.group.add(nameTag(p.name, data))
+      c.group.visible = false // until its first position arrives
+      scene.add(c.group)
+      avatars.set(p.id, (a = { c, style, x: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6 }))
+    }
+    a.c.suit.color.setHex(COLORS[p.color])
+    a.ghost = !!p.dead // other ghosts, as seen by a ghost
+    ghostly(a.c, a.ghost)
+  }
+}
+
+// Where the people you can see are (the server only sends you those): for voice and the admin map.
+export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(([id, a]) => ({ id, x: a.x, z: a.z }))
+export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
+
+// Bodies fall where the kill happened and lie there until the next meeting.
+type Corpse = { pivot: THREE.Group; fall: number }
+const bodies = new Map<string, Corpse>()
+export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body[] {
+  const ids = new Set(list.map(b => b.id))
+  for (const [id, b] of bodies) if (!ids.has(id)) scene.remove(b.pivot), bodies.delete(id)
+  const added = list.filter(b => !bodies.has(b.id))
+  for (const b of added) {
+    const c = character(style, COLORS[b.color], { body: b.id }) // for aiming (reports)
+    c.legs[0].rotation.x = 0.4
+    c.arms[1].rotation.x = -1.2
+    c.group.position.y = -0.9 // pivot round the waist, so it falls onto the spot
+    const pivot = new THREE.Group().add(c.group)
+    pivot.rotation.order = 'YXZ' // fall forward first, then face a random way
+    pivot.rotation.y = Math.random() * Math.PI * 2
+    pivot.position.set(b.x, 0.9, b.z)
+    scene.add(pivot)
+    bodies.set(b.id, { pivot, fall: 0 })
+  }
+  return added
+}
+
+export const bodyTargets = () => [...bodies.values()].map(b => b.pivot)
+
+socket.on('moves', moves => {
+  const seen = new Set<string>()
+  for (const [id, x, z, yaw] of moves) {
+    const a = avatars.get(id)
+    if (!a) continue
+    seen.add(id)
+    Object.assign(a, { x, z, yaw })
+    const g = a.c.group
+    if (!g.visible || Math.hypot(x - g.position.x, z - g.position.z) > 3) g.position.set(x, 0, z), g.rotation.set(0, yaw, 0), (g.visible = true) // appeared, or teleported (seated)
+  }
+  for (const [id, a] of avatars) if (!seen.has(id)) a.c.group.visible = false
+})
+
+// ponytail: exponential smoothing toward the latest server position, not a snapshot buffer;
+// switch to buffered interpolation if movement looks rubbery over real networks.
+export function updateAvatars(dt: number, t: number) {
+  const k = 1 - Math.exp(-12 * dt)
+  for (const a of avatars.values()) {
+    const g = a.c.group
+    const dx = (a.x - g.position.x) * k
+    const dz = (a.z - g.position.z) * k
+    g.position.x += dx
+    g.position.z += dz
+    const turn = a.yaw - g.rotation.y
+    g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k // shortest way round
+    if (a.ghost) {
+      g.position.y = 0.3 + Math.sin(t * 2 + a.seed) * 0.1 // ghosts float, silently
+      pose(a.c, 0, 0, t)
+      continue
+    }
+    const moved = Math.hypot(dx, dz)
+    a.speed += (moved / Math.max(dt, 1e-3) - a.speed) * k
+    const step = Math.floor(a.phase / Math.PI)
+    a.phase += moved * STRIDE
+    pose(a.c, a.phase, Math.min(a.speed / SPEED, 1), t)
+    if (g.visible && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.6) // footsteps behind you are the scary part
+  }
+  for (const b of bodies.values()) {
+    if (b.fall >= 1) continue
+    b.fall = Math.min(1, b.fall + dt * 2.5)
+    const e = b.fall * b.fall // falls faster and faster
+    b.pivot.rotation.x = (-Math.PI / 2) * e
+    b.pivot.position.y = 0.9 - 0.72 * e
+  }
+}

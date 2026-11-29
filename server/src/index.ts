@@ -1,0 +1,183 @@
+import { createServer } from 'node:http'
+import { Server } from 'socket.io'
+import { createServer as createVite } from 'vite'
+import { END_MS, MIN_PLAYERS, TICK_HZ, type ClientToServer, type ServerToClient } from '../../shared/types'
+import { Room } from './game'
+
+const PORT = Number(process.env.PORT) || 5173
+const MIN = Number(process.env.MIN_PLAYERS) || MIN_PLAYERS
+const http = createServer()
+
+// Dev: Vite runs inside this process, so one command and one port serve both.
+// ponytail: dev only; serve the built client/dist statically if this is ever deployed.
+// allowedHosts: friends play through `cloudflared tunnel --url http://localhost:5173` (a random *.trycloudflare.com address).
+const vite = await createVite({ root: 'client', server: { middlewareMode: true, hmr: { server: http }, allowedHosts: ['.trycloudflare.com'] } })
+http.on('request', vite.middlewares) // must be registered before socket.io wraps the request listeners
+
+const io = new Server<ClientToServer, ServerToClient>(http)
+const rooms = new Map<string, Room>()
+const GRACE = 30_000 // ms a dropped player keeps their seat: a page refresh or a wifi blip rejoins as the same player
+// Secret per-tab token -> seat. Not the player id: ids are sent to everyone, so they can't be what proves who you are.
+const seats = new Map<string, { room: Room; id: string; drop?: ReturnType<typeof setTimeout> }>()
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ' // no I/O, easy to read out loud
+const newCode = () => {
+  let code
+  do code = Array.from({ length: 4 }, () => LETTERS[(Math.random() * LETTERS.length) | 0]).join('')
+  while (rooms.has(code))
+  return code
+}
+
+// Each player gets their own view: roles and deaths are hidden information.
+const sync = (r: Room) => {
+  for (const id of r.players.keys()) io.to(id).emit('room', r.state(id, Date.now()))
+}
+const snapBack = (r: Room, id: string) => {
+  const p = r.players.get(id)
+  if (p) io.to(id).emit('teleport', p.x, p.z)
+}
+const snapAll = (r: Room) => {
+  for (const id of r.players.keys()) snapBack(r, id)
+}
+// After anything that can end the round (call before sync, so the result goes out with it).
+const checkWin = (r: Room) => {
+  if (r.checkWin(Date.now())) setTimeout(() => (r.reset(), sync(r), snapAll(r)), END_MS)
+}
+
+io.on('connection', socket => {
+  const token = String(socket.handshake.auth?.token ?? '').slice(0, 64)
+  let room: Room | undefined
+  let me = socket.id // player id; a reconnect takes over the old one
+  const seat = token ? seats.get(token) : undefined
+  // ponytail: a duplicated tab copies the token, so two tabs drive one player; fine for friends
+  if (seat) {
+    clearTimeout(seat.drop)
+    ;({ room, id: me } = seat)
+    socket.join(me) // io.to(me) reaches this socket now
+    sync(room)
+    snapBack(room, me)
+  } else socket.emit('lost')
+
+  // Everything below is untrusted client input: check types before use.
+  socket.on('join', (code, name, ack) => {
+    if (typeof ack !== 'function' || room) return
+    const r = code === null ? new Room(newCode(), MIN) : rooms.get(String(code).toUpperCase())
+    if (!r) return ack('No room with that code')
+    const err = r.join(me, String(name ?? ''), Date.now())
+    if (err) return ack(err)
+    rooms.set(r.code, r)
+    if (token) seats.set(token, { room: r, id: me })
+    room = r
+    socket.join(r.code)
+    ack()
+    sync(r)
+    snapBack(r, me)
+  })
+
+  socket.on('color', color => {
+    if (!room) return
+    room.setColor(me, color)
+    sync(room)
+  })
+
+  socket.on('settings', s => {
+    if (room?.setSettings(me, s)) sync(room)
+  })
+
+  socket.on('voice', on => {
+    const p = room?.players.get(me)
+    if (!p) return
+    p.voice = on === true
+    sync(room!)
+  })
+
+  // Voice handshake between two players of one room; the audio itself goes peer to peer.
+  socket.on('signal', (to, data) => {
+    to = String(to)
+    if (room?.players.has(to) && to !== me && JSON.stringify(data ?? null).length < 20_000) io.to(to).emit('signal', me, data)
+  })
+
+  socket.on('map', map => {
+    if (room?.setMap(me, map)) sync(room), snapAll(room)
+  })
+
+  socket.on('move', (x, z, yaw) => {
+    if (room && !room.move(me, x, z, yaw, Date.now())) snapBack(room, me)
+  })
+
+  socket.on('start', ack => {
+    if (typeof ack !== 'function' || !room) return
+    const err = room.start(me, Date.now())
+    ack(err)
+    if (err) return
+    sync(room)
+    snapAll(room)
+  })
+
+  socket.on('kill', target => {
+    if (!room || room.kill(me, String(target), Date.now())) return
+    io.to(String(target)).emit('killed', me)
+    checkWin(room)
+    sync(room)
+  })
+
+  socket.on('task', i => {
+    if (!room?.task(me, i)) return
+    checkWin(room)
+    sync(room)
+  })
+
+  socket.on('meeting', body => {
+    if (!room || room.callMeeting(me, body === null ? null : String(body), Date.now())) return
+    sync(room)
+    snapAll(room) // to the seats
+  })
+
+  socket.on('vote', target => {
+    if (room?.vote(me, target)) sync(room)
+  })
+
+  socket.on('chat', text => {
+    const msg = room?.chat(me, text, Date.now())
+    if (msg) for (const id of msg.to) io.to(id).emit('chat', me, msg.text, msg.ghost)
+  })
+
+  socket.on('vent', i => {
+    if (room?.vent(me, i)) sync(room), snapBack(room, me)
+  })
+
+  socket.on('sabotage', (kind, where) => {
+    if (room?.sabotage(me, kind, where, Date.now())) sync(room)
+  })
+
+  socket.on('fix', panel => {
+    if (room?.fix(me, panel)) sync(room)
+  })
+
+  socket.on('disconnect', () => {
+    const r = room
+    if (!r || io.sockets.adapter.rooms.get(me)?.size) return // already back on a new socket (the old one timed out late)
+    const leave = () => {
+      if (token) seats.delete(token)
+      r.leave(me)
+      if (!r.players.size) return void rooms.delete(r.code)
+      checkWin(r)
+      sync(r)
+    }
+    const p = r.players.get(me)
+    if (p) (p.voice = false), sync(r) // others hang up; voice comes back when you turn it on again
+    const s = seats.get(token)
+    if (s?.id === me) s.drop = setTimeout(leave, GRACE)
+    else leave()
+  })
+})
+
+setInterval(() => {
+  for (const r of rooms.values()) {
+    if (r.tick(Date.now())) checkWin(r), sync(r) // meeting stages, doors opening, meltdown
+    const living = r.moves(false)
+    const all = r.moves(true)
+    for (const p of r.players.values()) io.to(p.id).emit('moves', p.alive ? living : all)
+  }
+}, 1000 / TICK_HZ)
+
+http.listen(PORT, () => console.log(`http://localhost:${PORT}${MIN < MIN_PLAYERS ? ` (MIN_PLAYERS=${MIN})` : ''}`))

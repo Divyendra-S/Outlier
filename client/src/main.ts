@@ -1,0 +1,446 @@
+import '@fontsource-variable/big-shoulders-display/wght'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/500.css'
+import '@fontsource/ibm-plex-mono/600.css'
+import * as THREE from 'three'
+import { Octree } from 'three/addons/math/Octree.js'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { FilmPass } from 'three/addons/postprocessing/FilmPass.js'
+import { VignetteShader } from 'three/addons/shaders/VignetteShader.js'
+import { MAPS, roomsOf, type MapId } from '../../shared/maps'
+import { COLORS, DEFAULTS, DOORS_MS, END_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { STRIDE, ghostly, hands } from './character'
+import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
+import { Player } from './player'
+import { ambient, ambientOn, listener, play, toggleMute } from './sound'
+import { renderHud, splash, taskLabel } from './ui/hud'
+import { flipVoice, renderRoom } from './ui/lobby'
+import { renderMeeting } from './ui/meeting'
+import { closeTask, el, openTask, taskOpen } from './ui/minigames'
+import { adminMap, mapMarks, mapYou, showMap, toggleMap } from './ui/minimap'
+import { updateVoice, voiceOn } from './voice'
+import { buildWorld, dispose, type World } from './world/world'
+
+const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
+
+const renderer = new THREE.WebGLRenderer({ antialias: true })
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+renderer.setSize(innerWidth, innerHeight)
+renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon blooms to white instead of clipping
+renderer.toneMappingExposure = 1.6
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = THREE.PCFShadowMap
+document.body.append(renderer.domElement)
+
+const scene = new THREE.Scene()
+const fog = (scene.fog = new THREE.Fog(0, 2, DEFAULTS.crewVision))
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 100)
+camera.add(listener)
+const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
+
+// The map: built at load, rebuilt when the host picks another one in the lobby.
+let mapId: MapId
+let map = MAPS.cyberpunk
+let world: World
+let doorTrees = new Map<string, Octree>()
+let camViews: THREE.PerspectiveCamera[] = [] // the security cameras
+function load(id: MapId) {
+  if (world) scene.remove(world.group), dispose(world.group), world.backdrop.dispose()
+  mapId = id
+  map = MAPS[id]
+  world = buildWorld(id)
+  scene.add(world.group)
+  scene.background = world.backdrop
+  fog.color.setHex(world.sky)
+  document.body.dataset.map = id // UI accent colors
+  player.octree = new Octree().fromGraphNode(world.colliders)
+  doorTrees = new Map([...world.doors].map(([room, mesh]) => [room, new Octree().fromGraphNode(mesh)]))
+  ambient(id)
+  showMap(map)
+  camViews = map.cams.map(c => {
+    const v = new THREE.PerspectiveCamera(80, 1, 0.05, 60)
+    v.position.set(c.x, 2.7, c.z)
+    v.lookAt(c.lx, 0.6, c.lz)
+    return v
+  })
+}
+load('cyberpunk')
+
+// Your own forearms, drawn after the world over a cleared depth buffer so they never sink into walls.
+const arms = hands()
+const handsScene = new THREE.Scene().add(arms.group, new THREE.HemisphereLight(0xffffff, 0x404050, 2.5))
+let punch = 0 // 1 right after a kill, eases back to 0
+
+const composer = new EffectComposer(renderer)
+composer.addPass(new RenderPass(scene, camera))
+const handsPass = new RenderPass(handsScene, camera)
+handsPass.clear = false
+handsPass.clearDepth = true
+composer.addPass(handsPass)
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9))
+composer.addPass(new OutputPass())
+const vignette = new ShaderPass(VignetteShader)
+vignette.uniforms.darkness.value = 1.25
+composer.addPass(vignette)
+composer.addPass(new FilmPass(0.12)) // grain
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight
+  camera.updateProjectionMatrix()
+  renderer.setSize(innerWidth, innerHeight)
+  composer.setSize(innerWidth, innerHeight)
+})
+
+// HUD
+const $ = (id: string) => document.getElementById(id)!
+const overlay = $('overlay')
+const prompt = $('prompt')
+const crosshair = $('crosshair')
+const act = (id: string, on: boolean, wait = 0) => {
+  const a = $(id)
+  a.classList.toggle('on', on)
+  const b = a.querySelector('b')
+  if (b) b.textContent = wait > 0 ? String(wait) : ''
+}
+// "[E] Use" -> keycaps, built as DOM nodes (names in it are player input, never HTML)
+let shown = ''
+const showPrompt = (text: string) => {
+  if (text === shown) return
+  shown = text
+  prompt.replaceChildren(...text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? Object.assign(document.createElement('kbd'), { textContent: part }) : part)))
+  prompt.hidden = !text
+}
+const alertBox = $('alert')
+$('play').onclick = () => player.controls.lock()
+player.controls.addEventListener('lock', () => (overlay.hidden = true))
+player.controls.addEventListener('unlock', () => (overlay.hidden = busy() || state?.phase === 'meeting')) // panels and meetings free the mouse too
+document.addEventListener('pointerlockerror', () => (overlay.hidden = false))
+
+// What the server has told this player (only what they're allowed to know)
+let state: RoomState | undefined
+let me: PlayerInfo | undefined
+let todo = new Set<number>()
+let killReadyAt = 0
+let sabReadyAt = 0
+let meltdownAt = 0
+let doorsAt = 0
+let fixOpen: number | undefined // the fix panel on screen
+let watching: 'cams' | 'admin' | undefined // at the security monitor or the admin table
+let admin: ReturnType<typeof adminMap> | undefined
+const camsBox = $('cams')
+const busy = () => taskOpen() || !!watching
+const secsTo = (t: number) => Math.max(0, Math.ceil((t - performance.now()) / 1000))
+
+// Aim: the nearest wall, console, player or body under the crosshair, within reach.
+const ray = new THREE.Raycaster(undefined, undefined, 0, REACH)
+const CENTER = new THREE.Vector2()
+let station: number | undefined // one of my unfinished tasks
+let victim: PlayerInfo | undefined // someone I can kill right now
+let report: string | undefined // a body I can report
+let button = false // the emergency button
+let fix: number | undefined // a panel that fixes the current sabotage
+let vent = -1 // the vent I'm standing on (saboteurs)
+let screen: 'cams' | 'admin' | undefined // a monitor
+function aim() {
+  const killRange = state?.settings.killRange ?? REACH
+  ray.far = Math.max(REACH, killRange)
+  ray.setFromCamera(CENTER, camera)
+  const targets = [...world.colliders.children, ...avatarTargets(), ...bodyTargets()]
+  const hit = player.controls.isLocked ? ray.intersectObjects(targets, true)[0] : undefined
+  const data = hit && hit.distance <= REACH ? hit.object.userData : {} // panels, bodies, the button: within reach
+  const target = hit && hit.distance <= killRange ? state?.players.find(p => p.id === hit.object.userData.id) : undefined
+  const killIn = Math.ceil((killReadyAt - performance.now()) / 1000)
+  const playing = state?.phase === 'playing'
+  const living = playing && !me?.dead
+  station = playing && todo.has(data.station) ? data.station : undefined
+  victim = living && me?.saboteur && killIn <= 0 && target && !target.saboteur ? target : undefined
+  report = living ? data.body : undefined
+  button = living && !!data.button
+  const s = state?.sabotage
+  fix = living && data.fix !== undefined && map.fixes[data.fix].kind === s?.kind ? data.fix : undefined
+  screen = state && state.phase !== 'meeting' ? data.watch : undefined
+  const hiding = state?.vent
+  vent = living && me?.saboteur && hiding === undefined ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
+  showPrompt(
+    hiding !== undefined ? `${map.vents[hiding].room} vent · [A/D] Next vent · [V] Climb out`
+    : victim ? `[Q] Kill ${victim.name}`
+    : report ? '[R] Report body'
+    : fix !== undefined ? `[E] ${map.fixes[fix].name}`
+    : button ? (s?.kind === 'meltdown' ? 'No meetings during a meltdown' : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
+    : vent >= 0 ? '[V] Vent'
+    : station !== undefined ? `[E] ${taskLabel(map, station)}`
+    : screen ? `[E] ${screen === 'cams' ? 'Security cameras' : 'Admin map'}`
+    : '',
+  )
+  crosshair.classList.toggle('kill', !!victim)
+  const sabIn = secsTo(sabReadyAt)
+  act('a-use', station !== undefined || fix !== undefined || !!screen || (button && !!state?.button && s?.kind !== 'meltdown'))
+  act('a-voice', voiceOn())
+  act('a-report', !!report)
+  act('a-kill', !!victim, killIn)
+  act('a-vent', vent >= 0 || hiding !== undefined)
+  act('a-sab', playing && sabIn <= 0, sabIn)
+
+  // Top banner: what's broken, for everyone
+  const d = state?.doors
+  const where = (k: Sabotage) => map.fixes.find(f => f.kind === k)!.room
+  alertBox.textContent = [
+    s?.kind === 'lights' && `Lights out: reset the breakers in ${where('lights')}`,
+    s?.kind === 'comms' && `Comms down: reboot them in ${where('comms')}`,
+    s?.kind === 'meltdown' && `MELTDOWN in ${secsTo(meltdownAt)}s: hold both ${where('meltdown')} panels at once (${s.held}/2)`,
+    d && `${d.room} doors locked (${secsTo(doorsAt)}s)`,
+  ].filter(Boolean).join(' · ')
+  alertBox.hidden = !playing || !alertBox.textContent
+}
+
+// Lights and comms: a minigame at the panel. Reactor: keep the panel open (that's holding it) until both are held.
+function useFix(i: number) {
+  const f = map.fixes[i]
+  fixOpen = i
+  if (f.game) openTask(f.name, f.game, () => (socket.emit('fix', i), resume()))
+  else {
+    socket.emit('fix', i) // holding it
+    openTask(f.name, [el('p', { textContent: 'Keep your hand on the panel. Someone must hold the other one at the same time.' })])
+  }
+  player.controls.unlock()
+}
+
+function openSabotage() {
+  const wait = secsTo(sabReadyAt)
+  const pick = (text: string, kind: Sabotage | 'doors', room?: string) =>
+    el('button', { textContent: text, disabled: wait > 0 || (kind !== 'doors' && !!state?.sabotage), onclick: () => (socket.emit('sabotage', kind, room), resume()) })
+  const row = (...kids: Node[]) => {
+    const d = el('div', { className: 'row' })
+    d.append(...kids)
+    return d
+  }
+  openTask(wait > 0 ? `Sabotage (ready in ${wait}s)` : 'Sabotage', [
+    row(pick('Lights out', 'lights'), pick(`${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`, 'meltdown'), pick('Comms down', 'comms')),
+    el('p', { textContent: `Lock a room's doors for ${DOORS_MS / 1000}s` }),
+    row(...roomsOf(map).map(r => pick(r, 'doors', r))),
+  ])
+  player.controls.unlock()
+}
+
+// Security cameras: four feeds over the whole screen. Admin: a live count of people per room.
+function watch(kind: 'cams' | 'admin') {
+  watching = kind
+  if (kind === 'cams') {
+    camsBox.querySelectorAll('div').forEach((d, i) => (d.textContent = `CAM ${i + 1} · ${map.cams[i].name}`))
+    camsBox.hidden = false
+  } else {
+    admin = adminMap(map)
+    openTask('Admin map', [admin.node, el('p', { textContent: 'Each dot is someone in that room right now' })])
+    watchTick()
+  }
+  player.controls.unlock()
+}
+const unwatch = () => ((watching = admin = undefined), (camsBox.hidden = true))
+function watchTick() {
+  const comms = state?.sabotage?.kind === 'comms' // no signal
+  camsBox.classList.toggle('off', comms)
+  const dead = (id: string) => state?.players.find(p => p.id === id)?.dead
+  admin?.update(comms ? [] : [...seen().filter(p => !dead(p.id)), ...(me?.dead || state?.vent !== undefined ? [] : [camera.position])])
+}
+// The four feeds drawn straight to the screen, a quarter each: no bloom or grain, so it looks like CCTV.
+function renderCams() {
+  const w = innerWidth / 2
+  const h = innerHeight / 2
+  const far = fog.far
+  fog.far = 40
+  renderer.setScissorTest(true)
+  camViews.forEach((v, i) => {
+    const x = (i % 2) * w
+    const y = i < 2 ? h : 0 // GL counts from the bottom: the first two on top
+    v.aspect = w / h
+    v.updateProjectionMatrix()
+    renderer.setViewport(x, y, w, h)
+    renderer.setScissor(x, y, w, h)
+    renderer.render(scene, v)
+    renderer.shadowMap.autoUpdate = false // one shadow pass serves all four
+  })
+  renderer.shadowMap.autoUpdate = true
+  renderer.setScissorTest(false)
+  renderer.setViewport(0, 0, innerWidth, innerHeight)
+  fog.far = far
+}
+
+const resume = () => {
+  if (fixOpen !== undefined) socket.emit('fix', null) // let go of a reactor panel
+  fixOpen = undefined
+  unwatch()
+  closeTask()
+  player.controls.lock() // allowed without a click, since we released the mouse ourselves
+}
+addEventListener('keydown', e => {
+  if (e.code === 'Escape' && busy()) return resume()
+  if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
+  if (!player.controls.isLocked) return
+  if (e.code === 'Tab') return e.preventDefault(), toggleMap()
+  if (e.code === 'KeyT') flipVoice()
+  const hiding = state?.vent
+  if (hiding !== undefined) {
+    if (e.code === 'KeyV') socket.emit('vent', null)
+    if (e.code === 'KeyA' || e.code === 'KeyD') {
+      const ring = map.vents.flatMap((v, i) => (v.group === map.vents[hiding].group ? [i] : []))
+      socket.emit('vent', ring[(ring.indexOf(hiding) + (e.code === 'KeyD' ? 1 : ring.length - 1)) % ring.length])
+    }
+    return
+  }
+  if (e.code === 'KeyV' && vent >= 0) socket.emit('vent', vent)
+  if (e.code === 'KeyF' && me?.saboteur && state?.phase === 'playing') openSabotage()
+  if (e.code === 'KeyE' && fix !== undefined) useFix(fix)
+  else if (e.code === 'KeyE' && button && state?.button) socket.emit('meeting', null)
+  else if (e.code === 'KeyE' && screen) watch(screen)
+  else if (e.code === 'KeyE' && station !== undefined) {
+    const i = station
+    openTask(taskLabel(map, i), map.stations[i].game, () => (socket.emit('task', i), play('task'), resume()))
+    player.controls.unlock()
+  }
+  if (e.code === 'KeyQ' && victim) socket.emit('kill', victim.id), (punch = 1)
+  if (e.code === 'KeyR' && report) socket.emit('meeting', report)
+})
+
+const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
+let last = 0
+let stride = 0 // walk-cycle phase: footsteps, head and arm bob
+let walking = 0 // eases to 1 while moving: how much the head bobs
+const lastEye = new THREE.Vector3()
+renderer.setAnimationLoop(t => {
+  const dt = Math.min((t - last) / 1000, 0.05)
+  last = t
+  const hiding = state?.vent !== undefined
+  if (!hiding) player.update(dt) // frozen in a vent
+  const moved = Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z)
+  lastEye.copy(camera.position)
+  const step = Math.floor(stride / Math.PI)
+  if (moved < 1) stride += moved * STRIDE // not a teleport
+  if (Math.floor(stride / Math.PI) !== step && !player.ghost) play(mapId === 'jungle' ? 'leaves' : 'step', undefined, 0.15)
+  walking += ((moved > 0.001 ? 1 : 0) - walking) * Math.min(1, dt * 8)
+  camera.position.y = 1.6 + (Math.abs(Math.sin(stride)) - 0.5) * 0.06 * walking // the foot lands at the bottom of the bob
+
+  arms.group.visible = !hiding && overlay.hidden === true
+  if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
+  arms.group.position.copy(camera.position)
+  arms.group.quaternion.copy(camera.quaternion)
+  for (const [i, a] of arms.arms.entries()) a.position.set(i ? 0.22 : -0.22, -0.5 + Math.sin(stride + i * Math.PI) * 0.012, -0.05 - (i ? punch * 0.3 : 0))
+  punch = Math.max(0, punch - dt * 4)
+
+  // Sabotage you can see: lights out kills the room lights (a dying flicker), a meltdown pulses them red.
+  const s = state?.phase === 'playing' ? state.sabotage?.kind : undefined
+  const pulse = 0.55 + 0.45 * Math.sin(t / 150)
+  for (const l of world.lights) {
+    l.color.setHex(s === 'meltdown' ? 0xff2020 : l.userData.color)
+    l.intensity = l.userData.intensity * (s === 'lights' ? (Math.random() < 0.02 ? 0.5 : 0.04) : s === 'meltdown' ? pulse : 1)
+  }
+
+  mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
+  for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
+
+  updateAvatars(dt, t / 1000)
+  world.update(t / 1000, camera.position)
+  aim()
+  if (watching === 'cams' && !camsBox.classList.contains('off')) renderCams()
+  else composer.render()
+})
+
+if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer }) // console debugging
+
+// Multiplayer
+let klaxon: AudioBufferSourceNode | undefined // meltdown alarm loop
+socket.on('room', r => {
+  const old = state
+  const prev = old?.phase
+  state = r
+  if (r.map !== mapId) load(r.map)
+  me = r.players.find(p => p.id === r.you)
+  todo = new Set(r.tasks)
+  killReadyAt = performance.now() + r.killIn
+  sabReadyAt = performance.now() + r.sabIn
+  meltdownAt = performance.now() + (r.sabotage?.endIn ?? 0)
+  doorsAt = performance.now() + (r.doors?.endIn ?? 0)
+  renderRoom(r)
+  renderHud(r, me)
+  renderMeeting(r)
+  syncAvatars(scene, r.players, r.map, r.you)
+  for (const b of syncBodies(scene, r.bodies, r.map)) if (Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 10) play('kill', b), hit() // killer, victim, witnesses
+  player.ghost = !!me?.dead
+  player.speed = r.settings.speed
+  ghostly(arms, player.ghost)
+  if (me) arms.suit.color.setHex(COLORS[me.color])
+  document.body.classList.toggle('ghost', player.ghost)
+  const s = r.sabotage?.kind
+  fog.color.setHex(s === 'lights' ? 0x000000 : world.sky) // lights out: the haze goes black too
+  fog.far = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
+  const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
+  // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
+  const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing'
+  for (const c of world.consoles) lit(c, hint(c.userData.station)), (c.userData.marker.visible = hint(c.userData.station))
+  for (const c of world.fixes) lit(c, map.fixes[c.userData.fix].kind === s, 3), (c.userData.marker.visible = map.fixes[c.userData.fix].kind === s)
+  mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(f => f.kind === s))
+  for (const [room, mesh] of world.doors) mesh.visible = r.doors?.room === room
+  player.door = r.doors && doorTrees.get(r.doors.room)
+  ambientOn(r.phase === 'playing')
+  const alarm = r.phase === 'playing' && s === 'meltdown'
+  document.body.classList.toggle('alarm', alarm)
+  if (alarm && !klaxon) klaxon = play('klaxon', undefined, 0.6, true)
+  if (!alarm && klaxon) klaxon.stop(), (klaxon = undefined)
+  const was = old?.sabotage?.kind
+  if (s !== was && (s === 'lights' || s === 'comms')) play('down')
+  if (was && !s && r.phase === 'playing') play('task') // fixed
+  if ((r.doors && !old?.doors) || (old && r.vent !== old.vent)) play('clank') // doors slam; your vent lid
+  if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s && taskOpen()) resume() // someone else fixed it
+  if (r.phase !== prev) announce(r, prev)
+})
+
+function announce(r: RoomState, prev?: RoomState['phase']) {
+  if (r.phase === 'meeting') {
+    play('alarm')
+    unwatch()
+    closeTask()
+    player.controls.unlock() // free the mouse for voting and chat; you're frozen in your seat
+    overlay.hidden = true
+    return
+  }
+  if (prev === 'meeting' || busy()) resume() // back in the game: grab the mouse again
+  if (r.phase === 'playing' && prev === 'meeting') return
+  if (r.phase === 'playing' && me?.saboteur) {
+    const allies = r.players.filter(p => p.saboteur && p !== me).map(p => p.name)
+    splash('SABOTEUR', allies.length ? `Your partner: ${allies.join(', ')}` : 'Eliminate the crew. Fake tasks help you blend in.', 'sab', 4000)
+  } else if (r.phase === 'playing') {
+    const n = saboteurCount(r.players.length, r.settings.saboteurs)
+    splash('CREW', `Finish your tasks. ${n} saboteur${n === 1 ? ' is' : 's are'} among you.`, '', 4000)
+  } else if (r.phase === 'over') {
+    const sabs = r.players.filter(p => p.saboteur).map(p => p.name)
+    splash(r.winner === 'crew' ? 'CREW WINS' : 'SABOTEURS WIN', `Saboteurs: ${sabs.join(', ') || 'left the game'}`, r.winner === 'crew' ? '' : 'sab', END_MS)
+  }
+}
+
+// A red flash at the edges of the screen when a kill happens near you.
+function hit() {
+  document.body.classList.remove('hit')
+  void document.body.offsetWidth // restart the animation
+  document.body.classList.add('hit')
+  setTimeout(() => document.body.classList.remove('hit'), 600) // it shares ::after with the ghost tint
+}
+
+socket.on('killed', by => {
+  if (busy()) resume()
+  splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
+})
+socket.on('teleport', (x, z) => {
+  player.teleport(x, z)
+  if (state?.phase === 'meeting') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table
+})
+socket.on('lost', () => state && location.reload()) // back after the server restarted: to the menu (the ?room= link survives)
+setInterval(() => {
+  updateVoice(state, camera.position.x, camera.position.z)
+  if (watching) watchTick()
+}, 250)
+setInterval(() => {
+  if (state) socket.emit('move', camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
+}, 1000 / TICK_HZ)
