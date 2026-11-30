@@ -125,7 +125,7 @@ export const FinishShader = {
 // pixels weren't the problem (the CPU is busy, say), so the step goes back. After 8 s at a steady 60 we try a step
 // up; one that proved too much is left alone for 30 s.
 export function adaptive(renderer: THREE.WebGLRenderer, composer: EffectComposer) {
-  const top = Math.min(devicePixelRatio, 1.5)
+  const top = Math.min(devicePixelRatio, 1.25)
   const steps = [1, 0.85, 0.72, 0.6, 0.5].map(k => Math.max(0.5, top * k))
   let level = 0
   let avg = 16.7 // ms a frame, smoothed
@@ -153,16 +153,16 @@ export function adaptive(renderer: THREE.WebGLRenderer, composer: EffectComposer
       since += ms
       hold = Math.max(0, hold - ms)
       for (const [l, t] of banned) t - ms <= 0 ? banned.delete(l) : banned.set(l, t - ms)
-      if (since < 1500) return
+      if (since < 2500) return
       if (judging !== undefined) {
-        if (avg > judging * 0.9) banned.delete(--level), apply(), (hold = 15000) // no quicker: put it back
+        if (avg > judging * 0.94) banned.delete(--level), apply(), (hold = 30000) // no quicker: put it back and wait 30 s
         judging = undefined
       } else if (avg > 21 && !hold && level < steps.length - 1) {
-        banned.set(level, 30000)
+        banned.set(level, 60000)
         judging = avg
         level++
         apply()
-      } else if (since > 8000 && avg < 17.6 && level > 0 && !banned.has(level - 1)) {
+      } else if (since > 12000 && avg < 17.2 && level > 0 && !banned.has(level - 1)) {
         level--
         apply()
       }
