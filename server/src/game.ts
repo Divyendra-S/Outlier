@@ -37,6 +37,8 @@ interface Player {
   chatAt: number // ms timestamp of the last chat message (spam limit)
   vent?: number // hiding in this vent (saboteurs)
   voice: boolean // voice chat on
+  air: number // m off the floor, mid-hop (only for drawing them: the server keeps to the map's floor)
+  suit: boolean // wearing a space suit (the moon); also only for drawing them
 }
 
 const BURST = 1 // m; absorbs network jitter (bunched packets) without allowing real speed hacks
@@ -44,6 +46,7 @@ const BURST = 1 // m; absorbs network jitter (bunched packets) without allowing 
 // the budget lets it and catches up as the budget refills. After a lag spike the packets queued up arrive together,
 // faster than walking pace: without the leash a quarter-second hiccup snapped the player back (rubber-banding).
 const LEASH = 4
+const MAX_AIR = 3 // m: the highest a moon hop goes, with room to spare; more is a hacked client, drawn at this
 const SLACK = 1.5 // m between centres beyond your aim reach: target size + the lag of server positions
 const RANGE = REACH + SLACK
 const FIRST_KILL = 10_000 // ms into the round
@@ -86,7 +89,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false }
+    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, air: 0, suit: false }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -122,10 +125,12 @@ export class Room {
 
   // Returns false if the move is rejected (a teleport or garbage); the caller snaps the client back. A move a little
   // too far is followed as far as the speed budget allows: the server's position never outruns the speed cap.
-  move(id: string, x: number, z: number, yaw: number, now: number): boolean {
+  move(id: string, x: number, z: number, yaw: number, now: number, air: unknown = 0, suit: unknown = false): boolean {
     const p = this.players.get(id)
     if (!p || this.phase === 'meeting' || p.vent !== undefined) return true // seated or in a vent: ignore moves (the client is frozen too)
     if (![x, z, yaw].every(Number.isFinite)) return false
+    p.air = typeof air === 'number' && Number.isFinite(air) ? Math.min(Math.max(air, 0), MAX_AIR) : 0
+    p.suit = suit === true
     p.budget = Math.min(p.budget + (this.settings.speed * 1.25 * (now - p.t)) / 1000, BURST)
     p.t = now
     const d = Math.hypot(x - p.x, z - p.z)
@@ -376,6 +381,6 @@ export class Room {
   // The living never see ghosts, or saboteurs hiding in vents.
   // ponytail: every living player is sent to everyone (wallhack-able); cull by distance if cheating matters.
   moves(withGhosts: boolean): Move[] {
-    return [...this.players.values()].filter(p => withGhosts || (p.alive && p.vent === undefined)).map(p => [p.id, p.x, p.z, p.yaw])
+    return [...this.players.values()].filter(p => withGhosts || (p.alive && p.vent === undefined)).map(p => [p.id, p.x, p.z, p.yaw, p.air, p.suit ? 1 : 0])
   }
 }

@@ -11,12 +11,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { FilmPass } from 'three/addons/postprocessing/FilmPass.js'
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js'
-import { MAPS, grid, roomsOf, type MapId } from '../../shared/maps'
+import { LUNAR_G, MAPS, grid, roomsOf, type MapId } from '../../shared/maps'
 import { COLORS, DEFAULTS, DOORS_MS, END_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, ghostly, hands } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
-import { Player } from './player'
-import { ambient, ambientOn, listener, play, toggleMute } from './sound'
+import { GRAVITY, Player } from './player'
+import { ambient, ambientOn, breathe, listener, outside, play, toggleMute } from './sound'
 import { renderHud, splash, taskLabel } from './ui/hud'
 import { flipVoice, renderRoom } from './ui/lobby'
 import { renderMeeting } from './ui/meeting'
@@ -48,6 +48,8 @@ let mapId: MapId
 let map = MAPS.cyberpunk
 let world: World
 let doorTrees = new Map<string, Octree>()
+let sealTree: Octree | undefined // the airlocks' outer doors (the moon): shut to you without a space suit
+let suited = false // in a space suit
 let camViews: THREE.PerspectiveCamera[] = [] // the security cameras
 function load(id: MapId) {
   if (world) scene.remove(world.group), dispose(world.group), world.backdrop.dispose()
@@ -61,6 +63,8 @@ function load(id: MapId) {
   player.octree = new Octree().fromGraphNode(world.colliders)
   player.ground = grid(map).h
   doorTrees = new Map([...world.doors].map(([room, mesh]) => [room, new Octree().fromGraphNode(mesh)]))
+  sealTree = world.seal && new Octree().fromGraphNode(world.seal)
+  suited = false
   ambient(id)
   showMap(map)
   const { h } = grid(map)
@@ -151,6 +155,7 @@ let fix: number | undefined // a panel that fixes the current sabotage
 let vent = -1 // the vent I'm standing on (saboteurs)
 let screen: 'cams' | 'admin' | undefined // a monitor
 let ride: number[][] | undefined // the lift, and where it would carry me
+let rack = false // a rack of space suits
 // The lift: from where you stand into the shaft, up or down to the stop on the other level, and out.
 // ponytail: others see you by your x,z on the heightfield: standing at the foot of the shaft till you step out at the top.
 function liftRide() {
@@ -178,6 +183,10 @@ function aim() {
   fix = living && data.fix !== undefined && map.fixes[data.fix].kind === s?.kind ? data.fix : undefined
   screen = state && state.phase !== 'meeting' ? data.watch : undefined
   ride = data.lift && state?.phase !== 'meeting' && !player.lift.length ? liftRide() : undefined
+  rack = !!data.suit && !player.ghost && state?.phase !== 'meeting'
+  // In an airlock without a suit, at the outer door: say why it won't open.
+  const { at } = grid(map), p = camera.position
+  const shut = !suited && !player.ghost && at(Math.floor(p.x), Math.floor(p.z))?.zone === 'lock' && world.seals.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 2.2)
   const hiding = state?.vent
   vent = living && me?.saboteur && hiding === undefined ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
   showPrompt(
@@ -189,12 +198,14 @@ function aim() {
     : vent >= 0 ? '[V] Vent'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
     : screen ? `[E] ${screen === 'cams' ? 'Security cameras' : 'Admin map'}`
-    : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? 'up to the sky deck' : 'down'}`
+    : rack ? `[E] ${suited ? 'Hang up your space suit' : 'Put on a space suit'}`
+    : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? `up to ${map.lift?.to ?? 'the sky deck'}` : 'down'}`
+    : shut ? 'Vacuum outside: put on a space suit at the rack'
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
   const sabIn = secsTo(sabReadyAt)
-  act('a-use', station !== undefined || fix !== undefined || !!screen || !!ride || (button && !!state?.button && s?.kind !== 'meltdown'))
+  act('a-use', station !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && s?.kind !== 'meltdown'))
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim, killIn)
@@ -312,6 +323,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE' && fix !== undefined) useFix(fix)
   else if (e.code === 'KeyE' && button && state?.button) socket.emit('meeting', null)
   else if (e.code === 'KeyE' && screen) watch(screen)
+  else if (e.code === 'KeyE' && rack) suit(!suited)
   else if (e.code === 'KeyE' && ride) player.ride(ride)
   else if (e.code === 'KeyE' && station !== undefined) {
     const i = station
@@ -322,24 +334,50 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
 })
 
+// The space suit: its helmet's visor at the edges of your view, your breathing, big gloves. The airlock doors open for it.
+function suit(on: boolean) {
+  if (on === suited) return
+  suited = on
+  play('hiss', undefined, 0.5)
+}
+let wasSuited = false
+let wasOut = false
+
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
 let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
+const gaze = new THREE.Vector3()
 renderer.setAnimationLoop(t => {
   const dt = Math.min((t - last) / 1000, 0.05)
   last = t
   const hiding = state?.vent !== undefined
+  // Outside on the Moon: a sixth of Earth's gravity, so you can hop (inside, the station's grav plating holds you to the
+  // floor). The suit: you can't get out without one (the airlock's outer door stays shut), and you leave it on the rack
+  // as you go back in (stepping out of the airlock into the station, it's hung up for you).
+  const here = grid(map).at(Math.floor(camera.position.x), Math.floor(camera.position.z))
+  const out = here?.zone === 'vacuum'
+  if (!player.ghost && out) suit(true) // only a teleport could get you out here bare: it's on
+  if (!player.ghost && here && !here.zone && suited) suit(false)
+  player.gravity = out ? LUNAR_G : GRAVITY
+  player.hop = out
+  player.seal = suited || player.ghost ? undefined : sealTree
   if (!hiding) player.update(dt) // frozen in a vent
   const moved = Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z)
   lastEye.copy(camera.position)
   const step = Math.floor(stride / Math.PI)
-  if (moved < 1) stride += moved * STRIDE // not a teleport
-  const under = grid(map).at(Math.floor(camera.position.x), Math.floor(camera.position.z))?.kind
-  if (Math.floor(stride / Math.PI) !== step && !player.ghost) play(mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, 0.15) // leaf litter; planks and rock knock
-  walking += ((moved > 0.001 ? 1 : 0) - walking) * Math.min(1, dt * 8)
-  camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * 0.06 * walking // the foot lands at the bottom of the bob
+  if (moved < 1) stride += moved * STRIDE * (out ? 0.55 : 1) // not a teleport; on the Moon, long slow strides
+  const under = here?.kind
+  const aloft = player.air > 0.05
+  if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
+    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, out ? 0.35 : 0.15) // leaf litter; planks and rock knock; in a suit, just a thud through your body
+  if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
+  walking += ((moved > 0.001 && !aloft ? 1 : 0) - walking) * Math.min(1, dt * 8)
+  camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
+  const helmet = suited && !player.ghost
+  if (helmet !== wasSuited) (wasSuited = helmet), document.body.classList.toggle('suited', helmet), breathe(helmet), arms.gloves(helmet)
+  if (out !== wasOut) (wasOut = out), outside(out)
 
   arms.group.visible = !hiding && overlay.hidden === true
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
@@ -364,11 +402,11 @@ renderer.setAnimationLoop(t => {
   const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
   fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
   fog.near = 2 + fog.far * 0.4 * high
-  camera.far = Math.max(100, fog.far * 1.05)
+  camera.far = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
   camera.updateProjectionMatrix()
 
   updateAvatars(dt, t / 1000)
-  world.update(t / 1000, camera.position)
+  world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost)
   aim()
   if (watching === 'cams' && !camsBox.classList.contains('off')) renderCams()
   else composer.render()
@@ -468,5 +506,5 @@ setInterval(() => {
   if (watching) watchTick()
 }, 250)
 setInterval(() => {
-  if (state) socket.emit('move', camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
+  if (state) socket.emit('move', camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y, player.air, suited && !player.ghost)
 }, 1000 / TICK_HZ)

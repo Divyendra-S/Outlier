@@ -16,8 +16,10 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 // at any frame rate, and through network jitter (updates bunching up, or one arriving late) too.
 const DELAY = 100 // ms behind the server: two ticks
 let clock: number | undefined // our clock minus the server's, as of the quickest update lately
-type Snap = { t: number; x: number; z: number; yaw: number } // t: server time
+type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
 type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[] }
+// Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
+const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
 
 function nameTag(text: string, data: object) {
@@ -73,6 +75,7 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
     const pivot = new THREE.Group().add(c.group)
     pivot.rotation.order = 'YXZ' // fall forward first, then face a random way
     pivot.rotation.y = Math.random() * Math.PI * 2
+    c.suited(vacuum(style, b.x, b.z))
     const y = grid(MAPS[style]).h(b.x, b.z) ?? 0
     pivot.position.set(b.x, y + 0.9, b.z)
     scene.add(pivot)
@@ -87,11 +90,12 @@ socket.on('moves', (moves, at) => {
   const now = performance.now()
   clock = clock === undefined ? now - at : Math.min(now - at, clock + 0.5) // a quicker update takes over; a slower route creeps it up
   const seen = new Set<string>()
-  for (const [id, x, z, yaw] of moves) {
+  for (const [id, x, z, yaw, air = 0, suit = 0] of moves) {
     const a = avatars.get(id)
     if (!a) continue
     seen.add(id)
     Object.assign(a, { x, z, yaw })
+    a.c.suited(!!suit)
     const g = a.c.group
     const last = a.snaps.at(-1)
     if (!g.visible || !last || Math.hypot(x - last.x, z - last.z) > 3) {
@@ -99,7 +103,7 @@ socket.on('moves', (moves, at) => {
       a.snaps = []
       g.position.set(x, (a.y = grid(MAPS[a.style]).h(x, z) ?? 0), z), g.rotation.set(0, yaw, 0), (g.visible = true)
     }
-    a.snaps.push({ t: at, x, z, yaw })
+    a.snaps.push({ t: at, x, z, yaw, air })
     if (a.snaps.length > 30) a.snaps.shift()
   }
   for (const [id, a] of avatars) if (!seen.has(id)) a.c.group.visible = false
@@ -128,13 +132,15 @@ export function updateAvatars(dt: number, t: number) {
       pose(a.c, 0, 0, t)
       continue
     }
-    g.position.y = a.y
+    const air = A.air + (B.air - A.air) * f
+    g.position.y = a.y + air
     const moved = Math.hypot(dx, dz)
     a.speed += (moved / Math.max(dt, 1e-3) - a.speed) * k
     const step = Math.floor(a.phase / Math.PI)
-    a.phase += moved * STRIDE
-    pose(a.c, a.phase, Math.min(a.speed / SPEED, 1), t)
-    if (g.visible && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.6) // footsteps behind you are the scary part
+    const out = vacuum(a.style, g.position.x, g.position.z)
+    a.phase += moved * STRIDE * (out ? 0.55 : 1) // in a sixth of the gravity: long, slow, bounding strides
+    pose(a.c, a.phase, Math.min(a.speed / SPEED, 1) * (air > 0.05 ? 0.3 : 1), t)
+    if (g.visible && !out && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.6) // footsteps behind you are the scary part
   }
   for (const b of bodies.values()) {
     if (b.fall >= 1) continue

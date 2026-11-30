@@ -4,8 +4,9 @@ import { MAPS, STEP, covers, grid, height, isFloor, mainRects, type Area, type M
 import { cyberpunk } from './cyberpunk'
 import { jungle } from './jungle'
 import { CAVE_H, WALL_H, canvasTexture, glow, hash, seeded, surfaces, type Kit } from './kit'
+import { moon } from './moon'
 
-const THEMES = { cyberpunk, jungle }
+const THEMES = { cyberpunk, jungle, moon }
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 type P = [number, number]
 export type World = ReturnType<typeof buildWorld>
@@ -17,7 +18,7 @@ export function buildWorld(id: MapId) {
   const g = grid(m)
   const { W, D, at, h } = g
   // Past the play area the world goes on, M cells each way: land and water only, for the view from up high.
-  const M = id === 'cyberpunk' ? 75 : 45 // the city's sky deck sees further than the treehouse
+  const M = id === 'cyberpunk' ? 75 : id === 'moon' ? 70 : 45 // the city's sky deck and the ship's cabin see further than the treehouse
   const outer: (Area | undefined)[] = []
   for (let j = -M; j < D + M; j++)
     for (let i = -M; i < W + M; i++) {
@@ -119,13 +120,15 @@ export function buildWorld(id: MapId) {
   const theme = THEMES[id]({ m, ...g, cell, M, ground, walls, edges, group, colliders, spots, rng })
 
   // Tops: every cell's floor, water or ground, UVs in metres.
+  // Open ground (no area at all) can take the theme's relief: craters and hills, nothing next to an area.
   const tops = surfaces()
   const roofs = surfaces()
+  const relief = theme.relief ?? (() => 0)
   for (let j = -M; j < D + M; j++)
     for (let i = -M; i < W + M; i++) {
       const a = at(i, j)
       const ring = [corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j)]
-      const pts = ring.map(([x, z]) => [x, surface(i, j, x, z), z])
+      const pts = ring.map(([x, z]) => [x, surface(i, j, x, z) + (cell(i, j) ? 0 : relief(x, z)), z])
       const uvs = ring.map(([x, z]) => [x, z])
       tops.quad(a ? theme.floor(a) : cell(i, j)?.kind === 'water' ? theme.water : theme.ground, pts, uvs)
       if (a?.kind === 'cave') roofs.quad(theme.roof, pts.map(([x, y, z]) => [x, y + CAVE_H, z]).reverse(), uvs.reverse()) // facing down
@@ -229,6 +232,14 @@ export function buildWorld(id: MapId) {
     group.add(door)
   }
 
+  // Airlocks' outer doors: the vacuum cells just outside an airlock. main.ts makes them solid for anyone not in a suit.
+  const seals: P[] = []
+  for (let z = 0; z < D; z++)
+    for (let x = 0; x < W; x++)
+      if (at(x, z)?.zone === 'vacuum' && SIDES.some(([dx, dz]) => at(x + dx, z + dz)?.zone === 'lock' && Math.abs(h(x + dx + 0.5, z + dz + 0.5)! - h(x + 0.5, z + 0.5)!) <= STEP))
+        seals.push([x + 0.5, z + 0.5])
+  const seal = seals.length ? new THREE.Mesh(mergeGeometries(seals.map(([x, z]) => new THREE.BoxGeometry(1, WALL_H + 1, 1).translate(x, h(x, z)! + WALL_H / 2, z)))) : undefined
+
   // Meeting table with the emergency button; everyone spawns and is seated in a ring around it.
   const { x, z } = m.spawn
   const y = h(x, z) ?? 0
@@ -242,7 +253,7 @@ export function buildWorld(id: MapId) {
     if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = o.receiveShadow = true
   })
 
-  return { group, colliders, consoles, fixes, doors, lights, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}) }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}) }
 }
 
 // Free the GPU side of a world we're leaving.

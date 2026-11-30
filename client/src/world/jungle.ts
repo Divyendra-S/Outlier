@@ -540,10 +540,11 @@ export function jungle({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
       streaks.offset.y = t * 0.9
       beacon.visible = t % 1.6 < 0.4
       fire.intensity = 7 + Math.sin(t * 13) * 1.5 + Math.sin(t * 31) * 1
-      for (const [i, [x, y, z, p]] of flies.entries()) {
-        pos.set([x + Math.sin(t * 0.3 + p) * 1.5, y + Math.sin(t * 0.7 + p * 2) * 0.3, z + Math.cos(t * 0.25 + p) * 1.5], i * 3)
-        const b = Math.max(0, Math.sin(t * 1.5 + p * 3))
-        col.set([firefly.r * b, firefly.g * b, firefly.b * b], i * 3)
+      for (let i = 0; i < N; i++) {
+        // written in place: two arrays per fly per frame is garbage that stalls a frame when it's collected
+        const [x, y, z, p] = flies[i], o = i * 3, b = Math.max(0, Math.sin(t * 1.5 + p * 3))
+        ;(pos[o] = x + Math.sin(t * 0.3 + p) * 1.5), (pos[o + 1] = y + Math.sin(t * 0.7 + p * 2) * 0.3), (pos[o + 2] = z + Math.cos(t * 0.25 + p) * 1.5)
+        ;(col[o] = firefly.r * b), (col[o + 1] = firefly.g * b), (col[o + 2] = firefly.b * b)
       }
       fliesGeo.attributes.position.needsUpdate = fliesGeo.attributes.color.needsUpdate = true
     },
