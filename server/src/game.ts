@@ -1,14 +1,17 @@
 import {
   AIRLOCKS,
   BREACH_MS,
+  CODE_LEN,
   COLORS,
   DEFAULTS,
   DOORS_MS,
   FLARE_COOLDOWN,
   FLARE_MS,
+  KEY_MS,
   LOCKOUT_MS,
   MAX_PLAYERS,
   MELTDOWN_MS,
+  PAGE_LEN,
   PRINT_CAP,
   REACH,
   RESULT_MS,
@@ -21,6 +24,8 @@ import {
   type ClueClip,
   type ClueMove,
   type Death,
+  type DuoView,
+  type Hunt,
   type Meeting,
   type Move,
   type PlayerInfo,
@@ -30,7 +35,7 @@ import {
   type Sabotage,
   type Settings,
 } from '../../shared/types'
-import { MAPS, breachRooms, carrying, chains, doorRooms, grid, isMap, type MapId } from '../../shared/maps'
+import { MAPS, breachRooms, carrying, chains, doorRooms, duos, grid, isMap, type MapId } from '../../shared/maps'
 
 interface Player {
   id: string
@@ -56,7 +61,14 @@ interface Player {
   dealt: number // tasks dealt this round (a chain counts once): the task bar's share
   print?: { x: number; z: number; left: boolean } // where their last boot print is, and which foot made it
   bot?: boolean // run by the server (bots.ts)
+  hunt?: Hunt // a riddle they've read: its cache is at hunt.x, hunt.z
+  inbox?: string // the last page from their duo partner (bots read the code off it)
+  pageAt: number // ms timestamp of their last page (spam limit)
+  enterAt: number // ms timestamp of their last try at a keypad
 }
+// Two players, one task: a key at each station (both held at once for KEY_MS), or a code read at one (a, sa) and entered
+// at the other (b, sb). Their halves leave both lists when it's done.
+type Duo = { kind: 'key' | 'code'; a: string; b: string; sa: number; sb: number; code: number[]; read: boolean; wrong: number; done: boolean }
 
 const BURST = 1 // m; absorbs network jitter (bunched packets) without allowing real speed hacks
 // m a client may report beyond what its budget allows before it's snapped back. Within it the server follows as far as
@@ -68,6 +80,9 @@ const SLACK = 1.5 // m between centres beyond your aim reach: target size + the 
 const RANGE = REACH + SLACK
 const FIRST_KILL = 10_000 // ms into the round
 const CHAT_GAP = 500 // ms between one player's chat messages
+const PAGE_GAP = 1200 // ms between one player's pages
+const ENTER_GAP = 1500 // ms between tries at a keypad: no guessing the code
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const CLUE_SAMPLE_MS = 200 // 5 Hz movement sampling for overhead CCTV clues
 const CLUE_WINDOW_MS = 30_000 // keep last 30 s of footage
 const CLUE_SKIP_MS = 4_000 // corrupted tape skip duration
@@ -105,6 +120,9 @@ export class Room {
   private clueEvents: { at: number; x: number; z: number }[] = []
   private lastClueAt = 0
   clues: ClueClip[] = []
+  duos: Duo[] = []
+  keys = new Map<string, { i: number; at: number }>() // duo keys being held: player -> station, since when
+  fxs: { station: number; by: string }[] = [] // visual tasks the crew just finished, for everyone to see (index.ts drains it)
 
   constructor(
     public code: string,
@@ -126,7 +144,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0 }
+    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -217,14 +235,33 @@ export class Room {
     const ids = shuffle([...this.players.keys()])
     this.saboteurs = new Set(ids.slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
-    // Deal the first station of chains only: one chain each if the map has any, single tasks for the rest.
+    // Deal the first station of chains only: one chain each if the map has any, a duo half if you're paired, single
+    // tasks for the rest. Pairs: each saboteur with a crewmate (so they have to choose: help, or be noticed not helping),
+    // then the crew two by two; an odd one out gets a single task instead.
     const links = chains(this.m)
-    const heads = [...this.m.stations.keys()].filter(i => links[i]?.step === 0)
+    const pairs = duos(this.m)
+    const paired = new Set(pairs.flat())
+    const heads = [...this.m.stations.keys()].filter(i => links[i]?.step === 0 && !paired.has(i))
     const multi = heads.filter(i => links[i].steps > 1)
     const single = heads.filter(i => links[i].steps === 1)
+    this.duos = []
+    if (pairs.length) {
+      const crew = ids.filter(id => !this.saboteurs.has(id))
+      const two: [string, string][] = []
+      for (const id of ids) if (this.saboteurs.has(id) && crew.length) two.push([id, crew.pop()!])
+      while (crew.length >= 2) two.push([crew.pop()!, crew.pop()!])
+      for (const pair of two) {
+        const [sa, sb] = pairs[(Math.random() * pairs.length) | 0]
+        const [a, b] = Math.random() < 0.5 ? pair : [pair[1], pair[0]]
+        const code = Array.from({ length: CODE_LEN }, () => 1 + ((Math.random() * 9) | 0))
+        this.duos.push({ kind: this.m.stations[sa].game === 'key' ? 'key' : 'code', a, b, sa, sb, code, read: false, wrong: 0, done: false })
+      }
+    }
     for (const p of this.players.values()) {
       const chain = multi.length ? [multi[(Math.random() * multi.length) | 0]] : []
-      p.todo = new Set([...chain, ...shuffle([...single]).slice(0, this.settings.tasks - chain.length)])
+      const d = this.duoOf(p.id)
+      const duo = d ? [d.a === p.id ? d.sa : d.sb] : []
+      p.todo = new Set([...chain, ...duo, ...shuffle([...single]).slice(0, Math.max(0, this.settings.tasks - chain.length - duo.length))])
       p.dealt = p.todo.size
       p.killAt = now + FIRST_KILL
     }
@@ -289,6 +326,7 @@ export class Room {
     if (body === null && this.critical) return `Not during a ${this.broken!.kind === 'breach' ? 'hull breach' : this.broken!.kind === 'flare' ? 'solar flare' : 'meltdown'}`
     if (this.dist(p, found ?? this.m.spawn) > RANGE) return 'Too far'
     if (body === null) p.button = false
+    this.keys.clear()
     this.record(now)
     this.recordClue(now, true)
     this.clues = this.buildClues(now)
@@ -320,6 +358,10 @@ export class Room {
   // Moves a meeting through its stages, opens locked doors, runs out timed sabotages. Returns true when anything
   // changed (sync, then check for a win).
   tick(now: number): boolean {
+    const keys = this.turnKeys(now)
+    return this.stages(now) || keys
+  }
+  private stages(now: number): boolean {
     this.record(now)
     if (this.phase === 'playing') this.recordClue(now)
     if (this.doors && now >= this.doors.endAt) return (this.doors = undefined), true
@@ -439,15 +481,148 @@ export class Room {
   }
 
   // Ghosts can finish tasks too. Returns true if the task counted. A step of a chain deals you the next one in its
-  // place: the task bar moves when the whole chain is done.
+  // place: the task bar moves when the whole chain is done. A riddle is finished at its cache, not its station. A duo
+  // half is never finished here: see hold, read and enter. A visual task done by a living crewmate goes out to everyone.
   task(id: string, i: number): boolean {
     const p = this.players.get(id)
     if (this.phase !== 'playing' || !p?.todo.has(i)) return false
-    if (this.dist(p, this.m.stations[i]) > RANGE) return false
+    const s = this.m.stations[i]
+    if (s.game === 'key' || s.game === 'readout' || s.game === 'keypad') return false
+    if (s.game === 'riddle') {
+      if (p.hunt?.station !== i || this.dist(p, p.hunt) > RANGE) return false
+      p.hunt = undefined
+    } else if (this.dist(p, s) > RANGE) return false
     p.todo.delete(i)
-    const next = this.m.stations[i].next
-    if (next !== undefined) p.todo.add(this.m.stations.findIndex(s => s.name === next))
+    if (s.next !== undefined) p.todo.add(this.m.stations.findIndex(o => o.name === s.next))
+    if (s.visual && p.alive && !this.saboteurs.has(id)) this.fxs.push({ station: i, by: id })
     return true
+  }
+
+  // ---- Team tasks --------------------------------------------------------------------------------------------------
+  duoOf(id: string) {
+    return this.duos.find(d => !d.done && (d.a === id || d.b === id))
+  }
+  // Your partner can't help any more: they left, or everyone knows they're dead. Then your half does it alone.
+  gone(id: string) {
+    const q = this.players.get(id)
+    return !q || (!q.alive && q.revealed)
+  }
+  private finish(d: Duo) {
+    d.done = true
+    for (const [id, i] of [[d.a, d.sa], [d.b, d.sb]] as const) this.players.get(id)?.todo.delete(i), this.keys.delete(id)
+  }
+  // A duo's key: holding it (i), or letting go (null). Returns true if anything changed.
+  hold(id: string, i: number | null, now: number): boolean {
+    const was = this.keys.delete(id)
+    const p = this.players.get(id)
+    const d = this.duoOf(id)
+    if (i === null || this.phase !== 'playing' || !p || d?.kind !== 'key' || (d.a === id ? d.sa : d.sb) !== i) return was
+    if (this.dist(p, this.m.stations[i]) > RANGE) return was
+    this.keys.set(id, { i, at: now })
+    return true
+  }
+  // Both keys held KEY_MS by players still standing at them (a partner who's gone counts as holding): done.
+  private turnKeys(now: number): boolean {
+    if (this.phase !== 'playing') return false
+    const since = (id: string, i: number) => {
+      if (this.gone(id)) return -Infinity
+      const k = this.keys.get(id), p = this.players.get(id)
+      return k?.i === i && p && this.dist(p, this.m.stations[i]) <= RANGE ? k.at : undefined
+    }
+    let done = false
+    for (const d of this.duos) {
+      if (d.done || d.kind !== 'key') continue
+      const a = since(d.a, d.sa), b = since(d.b, d.sb)
+      if (a === undefined || b === undefined || now - Math.max(a, b) < KEY_MS) continue
+      this.finish(d)
+      done = true
+    }
+    return done
+  }
+  // At a station that shows you something: a duo's readout (its code; with the keypad's player gone, that does it), or
+  // a riddle (one about another room, and a cache hidden in that room for you alone). Returns true if anything changed.
+  read(id: string, i: number): boolean {
+    const p = this.players.get(id)
+    if (this.phase !== 'playing' || !p?.todo.has(i) || this.dist(p, this.m.stations[i]) > RANGE) return false
+    const s = this.m.stations[i]
+    if (s.game === 'riddle') {
+      if (p.hunt?.station === i) return false
+      const bank = this.m.riddles.filter(r => r.room !== s.room)
+      for (const r of shuffle([...bank])) {
+        const spot = this.cacheSpot(r.room)
+        if (spot) return (p.hunt = { station: i, riddle: r.text, ...spot }), true
+      }
+      return false
+    }
+    const d = this.duoOf(id)
+    if (s.game !== 'readout' || d?.a !== id || d.sa !== i || (d.read && !this.gone(d.b))) return false
+    d.read = true
+    if (this.gone(d.b)) this.finish(d)
+    return true
+  }
+  // A floor cell in the room, clear of panels and vents; inside it (not against a wall) if it has any such cell.
+  private cacheSpot(room: string) {
+    const { W, D, at } = grid(this.m)
+    const m = this.m
+    const keep = [...m.stations, ...m.fixes, ...m.vents, ...m.screens, m.spawn, ...(m.lift ? [m.lift] : [])]
+    const inner: { x: number; z: number }[] = [], any: { x: number; z: number }[] = []
+    for (let z = 0; z < D; z++)
+      for (let x = 0; x < W; x++) {
+        if (at(x, z)?.name !== room) continue
+        const c = { x: x + 0.5, z: z + 0.5 }
+        if (keep.some(k => Math.hypot(k.x - c.x, k.z - c.z) < 1.6)) continue
+        any.push(c)
+        if (SIDES.every(([dx, dz]) => at(x + dx, z + dz)?.name === room)) inner.push(c)
+      }
+    const pool = inner.length ? inner : any
+    return pool[(Math.random() * pool.length) | 0]
+  }
+  // A duo's keypad: the code once its reader has seen it (or with the reader gone). A wrong one is counted, and both
+  // keypad and readout show it. Returns true if anything changed.
+  enter(id: string, i: number, code: unknown, now: number): boolean {
+    const p = this.players.get(id)
+    const d = this.duoOf(id)
+    if (this.phase !== 'playing' || !p || d?.kind !== 'code' || d.b !== id || d.sb !== i || now - p.enterAt < ENTER_GAP) return false
+    if (!Array.isArray(code) || code.length !== CODE_LEN || this.dist(p, this.m.stations[i]) > RANGE) return false
+    if (!d.read && !this.gone(d.a)) return false // nothing sent to this keypad yet
+    p.enterAt = now
+    if (code.every((c, k) => c === d.code[k])) this.finish(d)
+    else d.wrong++
+    return true
+  }
+  // The pager: a line to your duo partner. The living only (a ghost's page would tell them who's dead); not with comms down.
+  page(id: string, text: unknown, now: number): { to: string; text: string } | string {
+    const p = this.players.get(id)
+    const msg = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, PAGE_LEN)
+    const d = this.duoOf(id)
+    if (this.phase !== 'playing' || !p || !msg) return 'Nothing to send'
+    if (!d) return 'No partner to page'
+    if (!p.alive) return 'No signal'
+    if (this.broken?.kind === 'comms') return 'No signal: comms are down'
+    if (now - p.pageAt < PAGE_GAP) return 'Too fast'
+    p.pageAt = now
+    const to = d.a === id ? d.b : d.a
+    const q = this.players.get(to)
+    if (q) q.inbox = msg
+    return { to, text: msg }
+  }
+  private duoView(id: string): DuoView | undefined {
+    const d = this.duoOf(id)
+    if (!d) return
+    const mine = d.a === id
+    const partner = mine ? d.b : d.a
+    const solo = this.gone(partner)
+    const other = mine ? d.sb : d.sa
+    return {
+      station: mine ? d.sa : d.sb,
+      other,
+      partner,
+      kind: d.kind,
+      ...(d.kind === 'key' && { held: this.keys.get(partner)?.i === other }),
+      ...(d.kind === 'code' && { read: d.read, ...((mine ? d.read : solo) && { code: d.code }) }),
+      wrong: d.wrong,
+      ...(solo && { solo: true }),
+    }
   }
 
   // Crew progress; a crewmate who leaves takes their tasks out of the total.
@@ -501,7 +676,10 @@ export class Room {
     this.clueEvents = []
     this.clues = []
     this.lastClueAt = 0
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0 })
+    this.duos = []
+    this.keys.clear()
+    this.fxs = []
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -602,6 +780,8 @@ export class Room {
       vent: me?.vent,
       winner: this.winner,
       clues: this.phase === 'meeting' ? this.clues : undefined,
+      duo: this.phase === 'playing' ? this.duoView(viewer) : undefined,
+      hunt: this.phase === 'playing' ? me?.hunt : undefined,
       ...(over && { overIn: Math.max(0, this.overAt - now) }),
     }
   }

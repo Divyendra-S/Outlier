@@ -12,10 +12,14 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type MapId } from '../../shared/maps'
 import { AIRLOCKS, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, ghostly, hands, look as dress } from './character'
-import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
+import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
 import { FinishShader, GRADES, adaptive } from './post'
-import { ambient, ambientOn, breathe, exhale, heartbeat, listener, outside, play, toggleMute } from './sound'
+import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute } from './sound'
+import { Dock } from './dock'
+import { RIGS, type Ctx } from './rigs'
+import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
+import { renderPager } from './ui/pager'
 import { renderHud, splash, taskLabel } from './ui/hud'
 import { flipVoice, renderRoom } from './ui/lobby'
 import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
@@ -46,6 +50,7 @@ let vision = DEFAULTS.crewVision // your fog, m; the frame loop opens it up when
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 100)
 camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
+const dock = new Dock(scene, camera, player.controls) // at a console, working its rig
 
 // The frame: the world and your arms into multisampled HDR buffers (smooth edges), bloom off the bright parts, tone
 // mapping, then the finish: the map's grade, vignette, grain.
@@ -72,6 +77,11 @@ let beatIn = 0 // s to the next heartbeat
 let beat = 0 // 1 on a heartbeat, fading
 let launching = false // the ejection shot is running
 let hissAt = 0 // ms: the breach's next hiss
+const effects: Effect[] = [] // visual tasks playing out
+// A riddle's cache, for you alone: where it hangs, and the sonar ping that quickens as you close in.
+let cache: (ReturnType<typeof cacheObject> & { station: number }) | undefined
+let pingIn = 0
+const hide = () => (cache?.dispose(), (cache = undefined))
 
 // A breached module fills with vapour (its air, freezing as it goes): drifting, rising, round the room.
 let vapour: THREE.Points | undefined
@@ -118,6 +128,9 @@ function load(id: MapId) {
   cine?.dispose()
   cine = undefined
   breachVapour()
+  dock.stop()
+  hide()
+  for (const e of effects.splice(0)) while (e.update(99));
   mapId = id
   map = MAPS[id]
   world = buildWorld(id)
@@ -153,6 +166,7 @@ load('cyberpunk')
 const arms = hands()
 handsScene.add(arms.group, arms.light)
 let punch = 0 // 1 right after a kill, eases back to 0
+let reach = 0 // 1 while pressing at a console
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight
@@ -185,7 +199,10 @@ const showPrompt = (text: string) => {
 const alertBox = $('alert')
 $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => (overlay.hidden = true))
-player.controls.addEventListener('unlock', () => (overlay.hidden = busy() || state?.phase === 'meeting' || replayOpen())) // panels, meetings and the replay free the mouse too
+player.controls.addEventListener('unlock', () => {
+  leaveDock() // Esc steps away from a console too
+  overlay.hidden = busy() || state?.phase === 'meeting' || replayOpen() // panels, meetings and the replay free the mouse too
+})
 document.addEventListener('pointerlockerror', () => (overlay.hidden = false))
 
 // What the server has told this player (only what they're allowed to know)
@@ -207,6 +224,7 @@ const secsTo = (t: number) => Math.max(0, Math.ceil((t - performance.now()) / 10
 const ray = new THREE.Raycaster(undefined, undefined, 0, REACH)
 const CENTER = new THREE.Vector2()
 let station: number | undefined // one of my unfinished tasks
+let found: number | undefined // a riddle's cache, under the crosshair
 let victim: PlayerInfo | undefined // someone I can kill right now
 let report: string | undefined // a body I can report
 let button = false // the emergency button
@@ -228,13 +246,15 @@ function aim() {
   ray.far = Math.max(REACH, killRange)
   ray.setFromCamera(CENTER, camera)
   const targets = [...world.colliders.children, ...avatarTargets(), ...bodyTargets()]
-  const hit = player.controls.isLocked ? ray.intersectObjects(targets, true)[0] : undefined
+  if (cache) targets.push(cache.pick)
+  const hit = player.controls.isLocked && !dock.active ? ray.intersectObjects(targets, true)[0] : undefined
   const data = hit && hit.distance <= REACH ? hit.object.userData : {} // panels, bodies, the button: within reach
   const target = hit && hit.distance <= killRange ? state?.players.find(p => p.id === hit.object.userData.id) : undefined
   const killIn = Math.ceil((killReadyAt - performance.now()) / 1000)
   const playing = state?.phase === 'playing'
   const living = playing && !me?.dead
-  station = playing && todo.has(data.station) ? data.station : undefined
+  station = playing && todo.has(data.station) && state?.hunt?.station !== data.station ? data.station : undefined
+  found = playing && cache && hit?.object === cache.pick ? cache.station : undefined
   victim = living && me?.saboteur && killIn <= 0 && target && !target.saboteur ? target : undefined
   report = living ? data.body : undefined
   button = living && !!data.button
@@ -248,14 +268,16 @@ function aim() {
   const { at } = grid(map), p = camera.position
   const shut = (!suited || lockout()) && !player.ghost && at(Math.floor(p.x), Math.floor(p.z))?.zone === 'lock' && world.seals.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 2.2)
   const hiding = state?.vent
-  vent = living && me?.saboteur && hiding === undefined ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
+  vent = living && me?.saboteur && hiding === undefined && !dock.active ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
   showPrompt(
-    hiding !== undefined ? `${map.vents[hiding].room} vent · [A/D] Next vent · [V] Climb out`
+    dock.active ? dock.hint()
+    : hiding !== undefined ? `${map.vents[hiding].room} vent · [A/D] Next vent · [V] Climb out`
     : victim ? `[Q] Kill ${victim.name}`
     : report ? '[R] Report body'
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
     : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : 'meltdown'}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
     : vent >= 0 ? '[V] Vent'
+    : found !== undefined ? '[E] Take what the riddle hid'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
     : screen ? `[E] ${screen === 'cams' ? 'Security cameras' : 'Admin map'}`
     : rack ? `[E] ${suited ? 'Hang up your space suit' : 'Put on a space suit'}`
@@ -264,8 +286,16 @@ function aim() {
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
+  crosshair.classList.toggle('over', dock.over)
+  const sc = dock.rig?.scope?.()
+  if (sc) {
+    ;($('scope-signal') as HTMLProgressElement).value = sc.signal
+    ;($('scope-lock') as HTMLProgressElement).value = sc.lock
+    $('scope-label').textContent = sc.lock >= 1 ? `Locked on ${sc.label}` : sc.signal > 0.9 ? `${sc.label} · hold steady` : `Searching for ${sc.label}`
+    $('scope-ring').classList.toggle('lock', sc.signal > 0.97)
+  }
   const sabIn = secsTo(sabReadyAt)
-  act('a-use', station !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
+  act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim, killIn)
@@ -297,12 +327,48 @@ const lockout = () => state?.phase === 'playing' && state.doors?.room === AIRLOC
 function useFix(i: number) {
   const f = map.fixes[i]
   fixOpen = i
-  if (f.game) openTask(f.name, f.game, () => (socket.emit('fix', i), resume()))
-  else {
-    socket.emit('fix', i) // holding it
-    openTask(f.name, [el('p', { textContent: 'Keep your hand on the panel. Someone must hold the other one at the same time.' })])
-  }
+  if (f.game) return dockAt(RIGS[f.game](rigCtx(-1, f.name), () => (socket.emit('fix', i), play('task'), leaveDock())), f)
+  socket.emit('fix', i) // holding it
+  openTask(f.name, [el('p', { textContent: 'Keep your hand on the panel. Someone must hold the other one at the same time.' })])
   player.controls.unlock()
+}
+
+// Tasks are done at their console's rig (rigs.ts): you step up to it and work it in the world. A team task's halves and
+// a riddle report to the server as they go (key held, code read or entered, riddle read); the rest send `task` when won.
+const rigCtx = (station: number, title: string): Ctx => ({
+  map: mapId,
+  title,
+  station,
+  duo: () => state?.duo,
+  hunt: () => state?.hunt,
+  name: id => state?.players.find(p => p.id === id)?.name ?? 'your partner',
+  room: i => map.stations[i].room,
+  hold: on => socket.emit('hold', on ? station : null),
+  read: () => socket.emit('read', station),
+  enter: code => socket.emit('enter', station, code),
+  sound: s => play(s, undefined, 0.45),
+  scene,
+  eye: camera.position,
+  look: v => camera.getWorldDirection(v),
+  earth: world.cine?.earth,
+})
+const TOGETHER = new Set(['key', 'readout', 'keypad', 'riddle'])
+function useStation(i: number) {
+  const s = map.stations[i]
+  dockAt(RIGS[s.game](rigCtx(i, s.name), () => {
+    if (!TOGETHER.has(s.game)) socket.emit('task', i)
+    play('task')
+    leaveDock()
+  }), s)
+}
+function dockAt(rig: ReturnType<(typeof RIGS)['wires']>, at: { x: number; z: number }) {
+  dock.start(rig, at.x, grid(map).h(at.x, at.z) ?? 0, at.z)
+  player.keys.clear()
+}
+function leaveDock() {
+  if (!dock.active) return
+  dock.stop()
+  fixOpen = undefined
 }
 
 // The map's sabotages: one system at a time, or a room's doors (on the Moon, every airlock: the lockout). A flare and a
@@ -387,9 +453,14 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && isCluesOpen()) return closeClues()
   if (e.code === 'Escape' && busy()) return resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
+  if (e.target instanceof HTMLInputElement) return
   if (!player.controls.isLocked) return
   if (e.code === 'Tab') return e.preventDefault(), toggleMap()
   if (e.code === 'KeyT') flipVoice()
+  if (dock.active) {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) leaveDock()
+    return
+  }
   const hiding = state?.vent
   if (hiding !== undefined) {
     if (e.code === 'KeyV') socket.emit('vent', null)
@@ -406,16 +477,13 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && screen) watch(screen)
   else if (e.code === 'KeyE' && rack) suit(!suited)
   else if (e.code === 'KeyE' && ride) player.ride(ride)
-  else if (e.code === 'KeyE' && station !== undefined) {
-    const i = station
-    openTask(taskLabel(map, i), map.stations[i].game, () => (socket.emit('task', i), play('task'), resume()))
-    player.controls.unlock()
-  }
+  else if (e.code === 'KeyE' && found !== undefined) socket.emit('task', found), play('task'), hide()
+  else if (e.code === 'KeyE' && station !== undefined) useStation(station)
   if (e.code === 'KeyQ' && victim) socket.emit('kill', victim.id), (punch = 1)
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
 })
 
-// The space suit: its helmet's visor at the edges of your view, your breathing, big gloves. The airlock doors open for it.
+// The space suit: its helmet's visor at the edges of your view (misting as you breathe), big gloves. The airlock doors open for it.
 function suit(on: boolean) {
   if (on === suited) return
   suited = on
@@ -448,8 +516,9 @@ renderer.setAnimationLoop(t => {
   player.hop = out
   player.seal = player.ghost || (suited && !lockout()) ? undefined : sealTree // the lockout seals them, suit or not
   player.breach = breach && !suited && !player.ghost ? doorTrees.get(breach) : undefined // its doors open for a suit
-  if (!hiding) player.update(dt) // frozen in a vent
-  const moved = Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z)
+  if (!hiding && !dock.active) player.update(dt) // frozen in a vent, or at a console
+  dock.update(dt)
+  const moved = dock.active ? 0 : Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z)
   lastEye.copy(camera.position)
   const step = Math.floor(stride / Math.PI)
   if (moved < 1) stride += moved * STRIDE * (out ? 0.55 : 1) // not a teleport; on the Moon, long slow strides
@@ -460,12 +529,12 @@ renderer.setAnimationLoop(t => {
   wasAloft = aloft
   exertion = Math.min(1, Math.max(0, exertion + (out && moved > 0.001 ? dt * 0.03 : -dt * 0.05) + (player.landed > 1 ? 0.08 : 0)))
   if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
-    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, out ? 0.35 : 0.15) // leaf litter; planks and rock knock; in a suit, just a thud through your body
+    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, out ? 0.14 : 0.08) // leaf litter; planks and rock knock; in a suit, just a thud through your body. Quiet: you take a lot of steps
   if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
   walking += ((moved > 0.001 && !aloft ? 1 : 0) - walking) * Math.min(1, dt * 8)
-  camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
+  if (!dock.active) camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
   const helmet = suited && !player.ghost
-  if (helmet !== wasSuited) (wasSuited = helmet), document.body.classList.toggle('suited', helmet), breathe(helmet), arms.gloves(helmet)
+  if (helmet !== wasSuited) (wasSuited = helmet), document.body.classList.toggle('suited', helmet), arms.gloves(helmet)
   if (out !== wasOut) (wasOut = out), outside(out)
   // The visor: mist with each breath out (more the harder you're breathing); frost creeping in down in the ice mine,
   // where the sun never reaches, melting back once you're out of it.
@@ -474,11 +543,14 @@ renderer.setAnimationLoop(t => {
   finish.uniforms.frost.value = frost
   finish.uniforms.aspect.value = innerWidth / innerHeight
 
-  arms.group.visible = !hiding && overlay.hidden === true
+  arms.group.visible = !hiding && overlay.hidden === true && !dock.scoping
+  document.body.classList.toggle('docked', dock.active)
+  document.body.classList.toggle('scoping', dock.scoping)
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
   arms.group.position.copy(camera.position)
   arms.group.quaternion.copy(camera.quaternion)
-  for (const [i, a] of arms.arms.entries()) a.position.set(i ? 0.22 : -0.22, -0.5 + Math.sin(stride + i * Math.PI) * 0.012, -0.05 - (i ? punch * 0.3 : 0))
+  reach += ((dock.pressing ? 1 : 0) - reach) * Math.min(1, dt * 14) // at a console: the right hand reaches in to press
+  for (const [i, a] of arms.arms.entries()) a.position.set(i ? 0.22 - reach * 0.08 : -0.22, -0.5 + Math.sin(stride + i * Math.PI) * 0.012 + (i ? reach * 0.1 : 0), -0.05 - (i ? punch * 0.3 + reach * 0.18 : 0))
   punch = Math.max(0, punch - dt * 4)
 
   // Sabotage you can see: lights out kills the room lights (a dying flicker), a meltdown pulses them red.
@@ -519,6 +591,13 @@ renderer.setAnimationLoop(t => {
 
   mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
   for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
+  for (let i = effects.length - 1; i >= 0; i--) if (!effects[i].update(dt)) effects.splice(i, 1)
+  if (cache) {
+    cache.update(dt)
+    // the sonar: within 12 m it pings, quicker and higher as you close in
+    const d = Math.hypot(cache.group.position.x - camera.position.x, cache.group.position.z - camera.position.z)
+    if (d < 12 && (pingIn -= dt) <= 0) (pingIn = 0.35 + (d / 12) * 1.6), play('ping', { x: cache.group.position.x, z: cache.group.position.z }, 0.25 + 0.5 * (1 - d / 12))
+  }
 
   // Up a lookout (over the canopy, over the rooftops) the haze thins: you see seven times as far; from the sky deck,
   // thirteen, and the haze only starts a good way out.
@@ -529,6 +608,7 @@ renderer.setAnimationLoop(t => {
   camera.updateProjectionMatrix()
 
   updateAvatars(dt, t / 1000)
+  veil(dock.active && !dock.scoping ? dock.at : undefined)
   world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
   aim()
   // Voted out on the Moon: everyone watches the ship launch with them aboard, in its own little scene.
@@ -553,7 +633,7 @@ renderer.setAnimationLoop(t => {
 
 setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
 
-if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer }) // console debugging
+if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, dock, useStation, debug: () => ({ map, state }) }) // console debugging
 
 // Multiplayer
 let klaxon: AudioBufferSourceNode | undefined // meltdown alarm loop
@@ -583,7 +663,7 @@ socket.on('room', r => {
   vision = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
-  const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing'
+  const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing' && r.hunt?.station !== i // a read riddle: its answer's the way
   for (const c of world.consoles) lit(c, hint(c.userData.station)), (c.userData.marker.visible = hint(c.userData.station))
   for (const c of world.fixes) lit(c, fixes(map.fixes[c.userData.fix]), 3), (c.userData.marker.visible = fixes(map.fixes[c.userData.fix]))
   mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(fixes))
@@ -592,6 +672,17 @@ socket.on('room', r => {
   player.door = r.doors && doorTrees.get(r.doors.room)
   if (leak !== old?.sabotage?.room || (leak && !vapour)) breachVapour(leak)
   arms.carry(r.phase === 'playing' ? carrying(map, todo) : undefined)
+  // The riddle's cache: hanging in its room, for you alone, till you take it.
+  const h = r.phase === 'playing' ? r.hunt : undefined
+  if (!h || cache?.station !== h.station) hide()
+  if (h && !cache) {
+    cache = Object.assign(cacheObject(mapId === 'jungle' ? 0xffc060 : mapId === 'cyberpunk' ? 0xff40e0 : 0x9fe0ff), { station: h.station })
+    cache.group.position.set(h.x, (grid(map).h(h.x, h.z) ?? 0) + 1.1, h.z)
+    scene.add(cache.group)
+  }
+  renderPager(r)
+  // Off the console when it's no longer yours to work: a meeting, your task done by someone else's half, a fix made.
+  if (dock.active && r.phase !== 'playing') leaveDock()
   replayRoom(r)
   ambientOn(r.phase === 'playing')
   document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
@@ -605,10 +696,21 @@ socket.on('room', r => {
   if (s !== was && s === 'breach') play('alarm')
   if (was && !s && r.phase === 'playing') play('task') // fixed
   if ((r.doors && !old?.doors) || (old && r.vent !== old.vent)) play('clank') // doors slam; your vent lid
-  if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s && taskOpen()) resume() // someone else fixed it
+  if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s) dock.active ? leaveDock() : taskOpen() && resume() // someone else fixed it
   if (r.phase !== prev) announce(r, prev)
 })
 socket.on('prints', (list, from) => prints?.add(list, from))
+// A crewmate finished a visual task: a scan sweeps round them, or a beacon lights the sky over its console.
+socket.on('fx', (i, by) => {
+  const s = map.stations[i]
+  if (!s?.visual) return
+  const who = by === state?.you ? camera.position : seen().find(p => p.id === by)
+  const at = s.visual === 'scan' && who ? who : s
+  const y = grid(map).h(at.x, at.z) ?? 0
+  const color = s.visual === 'scan' ? 0x40ffb0 : mapId === 'jungle' ? 0xffa040 : mapId === 'cyberpunk' ? 0xff40e0 : 0x9fd8ff
+  effects.push((s.visual === 'scan' ? scanFx : beaconFx)(scene, { x: at.x, y, z: at.z }, color))
+  play(s.visual === 'scan' ? 'scan' : 'beam', at, s.visual === 'scan' ? 0.8 : 1)
+})
 socket.on('replay', r => {
   setReplay(r)
   if (state) renderRoom(state) // "watch last round" in the lobby
@@ -657,6 +759,7 @@ function hit() {
 
 socket.on('killed', (by, cause) => {
   if (busy()) resume()
+  leaveDock()
   if (cause === 'flare') splash('CAUGHT IN THE FLARE', 'The radiation got you out on the regolith. Finish your tasks as a ghost.', 'sab', 4000)
   else if (cause === 'breach') splash('NO AIR', `${state?.sabotage?.room ?? 'The module'} lost its air with you in it. Finish your tasks as a ghost.`, 'sab', 4000)
   else splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
@@ -671,5 +774,6 @@ setInterval(() => {
   if (watching) watchTick()
 }, 250)
 setInterval(() => {
-  if (state) socket.emit('move', camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y, player.air, suited && !player.ghost)
+  const at = dock.active ? player.collider.end : camera.position // at a console the camera leans in; you stand where you were
+  if (state) socket.emit('move', at.x, at.z, look.setFromQuaternion(camera.quaternion).y, player.air, suited && !player.ghost)
 }, 1000 / TICK_HZ)

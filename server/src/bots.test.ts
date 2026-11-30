@@ -29,18 +29,23 @@ function run(r: Room, from: number, until: (now: number) => boolean, limit = 40 
 }
 
 for (const map of Object.keys(MAPS) as MapId[])
-  test(`bots on ${map}: crew bots finish every task (the person is an idle saboteur)`, () => {
+  test(`bots on ${map}: crew bots finish every task they can (the person is an idle saboteur)`, () => {
     const r = round(map, 3, 'h')
-    run(r, 0, () => r.phase !== 'playing')
-    assert.equal(r.winner, 'crew')
-    assert.equal(r.taskBar(), 1)
+    // An idle partner never does their half of a team task: that one's stuck (it's how the crew would know).
+    const d = r.duoOf('h')
+    const stuck = d && (d.a === 'h' ? `${d.b}:${d.sb}` : `${d.a}:${d.sa}`)
+    const left = () => [...r.players.values()].filter(p => p.id !== 'h').flatMap(p => [...p.todo].map(i => `${p.id}:${i}`))
+    run(r, 0, () => r.phase !== 'playing' || left().every(t => t === stuck))
+    if (!stuck) assert.equal(r.winner, 'crew')
+    assert.deepEqual(left(), stuck ? [stuck] : [])
+    assert.ok(r.duos.filter(x => x !== d).every(x => x.done), 'every other duo got done: keys turned together, codes paged and entered')
   })
 
 test('bots: a saboteur bot never kills in front of a witness', () => {
   const r = round('cyberpunk', 1, 'bot')
   const bot = r.players.get('bot:0')!
   const { x, z } = MAPS.cyberpunk.spawn
-  const witness = { id: 'w', name: 'W', color: 9, x: x + 3, z, yaw: 0, budget: 0, t: 0, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0 }
+  const witness = { id: 'w', name: 'W', color: 9, x: x + 3, z, yaw: 0, budget: 0, t: 0, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
   r.players.set('w', witness)
   Object.assign(r.players.get('h')!, { x: x + 1, z })
   Object.assign(bot, { x: x + 1.5, z, killAt: 0 })

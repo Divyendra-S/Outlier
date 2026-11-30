@@ -39,7 +39,12 @@ export const SETTINGS = {
 export type Settings = Record<keyof typeof SETTINGS, number>
 export const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v[1]])) as Settings
 
-export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order' | 'aim' | 'scrub' | 'valve' | 'sample'
+// Every task is done in the world, at a 3D rig on its console (client/src/rigs.ts). key, readout and keypad are the two
+// halves of a duo task (two players, two stations); riddle reads a riddle whose answer is a room, with a cache hidden in it.
+export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order' | 'aim' | 'scrub' | 'valve' | 'sample' | 'key' | 'readout' | 'keypad' | 'riddle'
+export const KEY_MS = 2000 // a duo's keys: both held this long
+export const CODE_LEN = 4 // a duo's code: this many digits, 1-9
+export const PAGE_LEN = 60 // a pager message's most characters
 // lights and comms stay broken till fixed; meltdown, flare and breach are timed (critical). Maps list theirs (sabotages).
 export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach'
 export type Death = 'flare' | 'breach' // killed by the station, not by a saboteur
@@ -107,7 +112,31 @@ export interface RoomState {
   vent?: number // the vent you're hiding in
   winner?: 'crew' | 'saboteurs'
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
+  duo?: DuoView // your team task, till it's done
+  hunt?: Hunt // a riddle you've read, till you find its cache
   overIn?: number // game over: ms until everyone is back in the lobby (the host can go sooner)
+}
+// A team task: you and a partner at two stations. key: both hold your keys at once. code: the reader sees a code at
+// theirs (readout) and must get it to the other, who enters it at the keypad. The partner may be a saboteur, who can
+// help (it counts for the crew) or not: stay away, or lie about the code. Gone (left, or known to be dead): you finish it alone.
+export interface DuoView {
+  station: number // yours
+  other: number // theirs
+  partner: string // their id
+  kind: 'key' | 'code'
+  held?: boolean // key: they're holding theirs now
+  read?: boolean // code: the reader has seen it
+  code?: number[] // code: the reader, once read; the keypad, if the reader's gone
+  wrong: number // code: wrong entries so far
+  solo?: boolean // they're gone: yours alone does it
+}
+// A riddle read at its station: its answer is a room, where a cache is hidden (you alone see it) at x, z.
+// ponytail: x, z are sent with the riddle, so a hacked client can skip solving it; send them on arrival if that matters.
+export interface Hunt {
+  station: number
+  riddle: string
+  x: number
+  z: number
 }
 export interface Meeting {
   caller: string
@@ -156,6 +185,8 @@ export interface ServerToClient {
   killed: (by: string, cause?: Death) => void // by: the saboteur ('' for a flare or a breach)
   prints: (list: number[], from: number) => void // boot prints [x, z, yaw, foot, …]; from: the first one's number this round (0: start afresh)
   replay: (r: Replay) => void // at game over, and on rejoining before the next round
+  fx: (station: number, by: string) => void // a crewmate finished a visual task there: everyone sees it (never a saboteur's)
+  page: (from: string, text: string) => void // your duo partner paged you
   chat: (from: string, text: string, ghost: boolean) => void
   signal: (from: string, data: unknown) => void // voice chat handshake, relayed from another player
   lost: () => void // you have no seat (server restarted, or you were gone over 30 s)
@@ -176,6 +207,10 @@ export interface ClientToServer {
   vent: (vent: number | null) => void // saboteurs: hide in or hop to this vent, null = climb out
   sabotage: (kind: Sabotage | 'doors', room?: string) => void
   fix: (panel: number | null) => void // index into the map's fixes: finished its panel; meltdown: holding it (null = let go)
+  hold: (station: number | null) => void // a duo's key: holding it (null = let go)
+  read: (station: number) => void // a duo's readout (see the code) or a riddle (get it, and its cache)
+  enter: (station: number, code: number[]) => void // a duo's keypad
+  page: (text: string, ack: (error?: string) => void) => void // a short message to your duo partner
   voice: (on: boolean) => void
   cam: (on: boolean) => void
   signal: (to: string, data: unknown) => void // WebRTC offer/answer/ICE for one player in your room

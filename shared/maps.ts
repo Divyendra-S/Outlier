@@ -24,6 +24,10 @@ export type Item = 'ice' | 'sample' | 'drive' | 'cell' | 'canister'
 export const ITEMS: Record<Item, string> = { ice: 'ice core', sample: 'sample bag', drive: 'data drive', cell: 'power cell', canister: 'canister' }
 // A task panel. A chain is a run of them: the first names what you carry (`carry`) and the next step (`next`, a station
 // name on this map), and so on. Only the first is ever dealt; finishing a step deals you the next.
+// A duo is two stations naming each other (`duo`): two players are dealt one half each and must do it together (game
+// key: both keys held at once; readout and keypad: one reads a code, the other enters it). A visual task is seen by
+// everyone when a crewmate finishes it (scan: a hologram sweeps them; beacon: a light shoots into the sky), never when a
+// saboteur fakes it.
 export interface Station {
   room: string
   name: string
@@ -32,6 +36,8 @@ export interface Station {
   z: number
   next?: string
   carry?: Item
+  duo?: string
+  visual?: 'scan' | 'beacon'
 }
 export interface GameMap {
   title: string
@@ -45,6 +51,7 @@ export interface GameMap {
   screens: { kind: 'cams' | 'admin'; room: string; x: number; z: number }[] // the security camera monitor and the admin map table
   cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 cameras: where they hang, what they look at
   lift?: { x: number; z: number; stops: [number, number][]; to?: string } // a glass lift: its shaft at x,z; it carries you to the stop on the other level (`to`: what's up there)
+  riddles: { room: string; text: string }[] // the riddle stations' bank: each answer is a room, where the cache is hidden
 }
 export const STEP = 0.5 // m: the highest step you can walk up
 export const LUNAR_G = 1.62 // m/s², outside on the Moon
@@ -115,22 +122,33 @@ export const MAPS: Record<MapId, GameMap> = {
     stations: [
       { room: 'Plaza', name: 'Check in ID', game: 'swipe', x: 31, z: 33.4 },
       { room: 'Plaza', name: 'Load the logs into the terminal', game: 'simon', x: 41, z: 22.6 },
-      { room: 'Market', name: 'Restock vendor', game: 'order', x: 14, z: 3.6 },
-      { room: 'Market', name: 'Fix the sign', game: 'wires', x: 28, z: 9.4 },
+      { room: 'Market', name: "Read the smuggler's PIN", game: 'readout', x: 14, z: 3.6, duo: 'Open the black-market fridge' },
+      { room: 'Market', name: 'Fix the neon sign', game: 'wires', x: 28, z: 9.4 },
       { room: 'Arcade', name: 'Reset cabinets', game: 'simon', x: 5, z: 12.6 },
-      { room: 'Arcade', name: 'Empty token box', game: 'hold', x: 10.8, z: 18 },
-      { room: 'Maglev', name: 'Sync timetable', game: 'order', x: 52, z: 2.6 },
+      { room: 'Arcade', name: 'Read the high-score riddle', game: 'riddle', x: 10.8, z: 18 },
+      { room: 'Maglev', name: 'Enter the grid override code', game: 'keypad', x: 52, z: 2.6, duo: 'Read the grid override code' },
       { room: 'Maglev', name: 'Scan ticket', game: 'swipe', x: 66, z: 6 },
-      { room: 'Server Farm', name: 'Defrag servers', game: 'order', x: 67, z: 16.6 },
+      { room: 'Server Farm', name: 'Turn the server vault key', game: 'key', x: 67, z: 16.6, duo: 'Turn the dock vault key' },
       { room: 'Server Farm', name: 'Cool the core', game: 'valve', x: 69.2, z: 23 },
-      { room: 'Clinic', name: 'Run bio-scan', game: 'sample', x: 66, z: 54.4 },
-      { room: 'Clinic', name: 'Sort implants', game: 'order', x: 56, z: 54.4 },
+      { room: 'Clinic', name: 'Run a bio-scan', game: 'hold', x: 66, z: 54.4, visual: 'scan' },
+      { room: 'Clinic', name: 'Open the black-market fridge', game: 'keypad', x: 56, z: 54.4, duo: "Read the smuggler's PIN" },
       { room: 'Docks', name: 'Fill a coolant canister', game: 'valve', x: 31, z: 55.4, next: 'Cool the core', carry: 'canister' },
-      { room: 'Docks', name: 'Rewire cargo lift', game: 'wires', x: 43, z: 55.4 },
-      { room: 'Reactor', name: 'Calibrate core', game: 'simon', x: 10, z: 24.6 },
-      { room: 'Reactor', name: 'Splice power line', game: 'wires', x: 3.7, z: 30 },
+      { room: 'Docks', name: 'Turn the dock vault key', game: 'key', x: 43, z: 55.4, duo: 'Turn the server vault key' },
+      { room: 'Reactor', name: "Clean the core's sight glass", game: 'scrub', x: 10, z: 24.6 },
+      { room: 'Reactor', name: 'Read the grid override code', game: 'readout', x: 3.7, z: 30, duo: 'Enter the grid override code' },
       { room: 'Security', name: 'Copy the access logs', game: 'swipe', x: 11, z: 54.4, next: 'Load the logs into the terminal', carry: 'drive' },
-      { room: 'Spire', name: 'Align the dish', game: 'aim', x: 51.6, z: 17.6 },
+      { room: 'Spire', name: 'Align the dish', game: 'aim', x: 51.6, z: 17.6, visual: 'beacon' },
+    ],
+    riddles: [
+      { room: 'Arcade', text: 'Coins go in, high scores live forever, and nobody ever really wins.' },
+      { room: 'Maglev', text: 'Trains float here on magnets and never touch the rail.' },
+      { room: 'Server Farm', text: 'A farm where nothing grows but heat and data.' },
+      { room: 'Clinic', text: 'They fix your chrome and stitch your skin, no questions asked.' },
+      { room: 'Docks', text: 'Where the canal brings the crates in from the sea.' },
+      { room: 'Market', text: 'Noodles, neon and knock-offs: everything here has a price.' },
+      { room: 'Reactor', text: "The city's heart beats here, hot enough to melt you." },
+      { room: 'Security', text: 'I watch everyone, and nobody watches me.' },
+      { room: 'Plaza', text: 'Where everyone gathers when somebody screams.' },
     ],
     vents: [
       { room: 'Maglev', x: 46.5, z: 3.5, group: 0 },
@@ -208,25 +226,36 @@ export const MAPS: Record<MapId, GameMap> = {
       land(oval('', 0, 68, 54, 16, 13, 2.5)), // the temple mesa
     ],
     stations: [
-      { room: 'Camp', name: 'Log samples', game: 'order', x: 38, z: 33 },
+      { room: 'Camp', name: 'Read the supply drop code', game: 'readout', x: 38, z: 33, duo: 'Unlock the supply crate' },
       { room: 'Camp', name: 'Cook rations', game: 'hold', x: 33, z: 42 },
       { room: 'Helipad', name: 'Refuel chopper', game: 'valve', x: 18, z: 3.6 },
-      { room: 'Helipad', name: 'Check rotors', game: 'simon', x: 27, z: 12.4 },
-      { room: 'Radio', name: 'Tune radio', game: 'wires', x: 65, z: 3.6 },
+      { room: 'Helipad', name: 'Unlock the supply crate', game: 'keypad', x: 27, z: 12.4, duo: 'Read the supply drop code' },
+      { room: 'Radio', name: 'Copy the rescue frequency', game: 'readout', x: 65, z: 3.6, duo: 'Tune the boat radio' },
       { room: 'Radio', name: 'Send report', game: 'swipe', x: 69, z: 11 },
       { room: 'Waterfall', name: 'Filter water', game: 'scrub', x: 39, z: 26 },
       { room: 'Waterfall', name: 'Collect samples', game: 'order', x: 37.5, z: 20.5, next: 'Analyze sample', carry: 'sample' },
       { room: 'Crystal Cave', name: 'Mine crystals', game: 'hold', x: 7, z: 33 },
-      { room: 'Crystal Cave', name: 'Chart the cave', game: 'simon', x: 12, z: 36.5 },
+      { room: 'Crystal Cave', name: "Read the explorer's journal", game: 'riddle', x: 12, z: 36.5 },
       { room: 'Treehouse', name: 'Spot wildlife', game: 'aim', x: 26, z: 23.8 },
-      { room: 'Generator', name: 'Prime generator', game: 'wires', x: 20.5, z: 48.6 },
-      { room: 'Boathouse', name: 'Patch the boat', game: 'wires', x: 40, z: 61.4 },
+      { room: 'Generator', name: 'Turn the generator key', game: 'key', x: 20.5, z: 48.6, duo: 'Turn the lab power key' },
+      { room: 'Boathouse', name: 'Tune the boat radio', game: 'keypad', x: 40, z: 61.4, duo: 'Copy the rescue frequency' },
       { room: 'Boathouse', name: 'Fill fuel cans', game: 'valve', x: 44.8, z: 55, next: 'Refuel chopper', carry: 'canister' },
       { room: 'Temple', name: 'Decode glyphs', game: 'glyphs', x: 66, z: 57.4 },
-      { room: 'Temple', name: 'Light the braziers', game: 'hold', x: 61, z: 45.6 },
+      { room: 'Temple', name: 'Light the braziers', game: 'hold', x: 61, z: 45.6, visual: 'beacon' },
       { room: 'Lab', name: 'Analyze sample', game: 'sample', x: 62, z: 34.4 },
-      { room: 'Lab', name: 'Scan ID', game: 'swipe', x: 70.2, z: 30 },
-      { room: 'Lookout', name: 'Signal with the lantern', game: 'simon', x: 80, z: 11.6 },
+      { room: 'Lab', name: 'Turn the lab power key', game: 'key', x: 70.2, z: 30, duo: 'Turn the generator key' },
+      { room: 'Lookout', name: 'Signal with the lantern', game: 'simon', x: 80, z: 11.6, visual: 'beacon' },
+    ],
+    riddles: [
+      { room: 'Waterfall', text: 'I fall all day and never get hurt. Something waits beside my roar.' },
+      { room: 'Crystal Cave', text: 'Deep inside the mountain, stones shine where the sun never reaches.' },
+      { room: 'Treehouse', text: 'A house with no foundation, held up by something that grows.' },
+      { room: 'Temple', text: 'Built by hands long gone, watched over by faces of stone.' },
+      { room: 'Boathouse', text: 'A shelter for things that would rather float than walk.' },
+      { room: 'Helipad', text: 'An H marks the spot where the loud bird lands.' },
+      { room: 'Generator', text: 'I drink fuel and breathe out light for the whole camp.' },
+      { room: 'Lookout', text: 'Higher than the canopy, where even the eagles look up at you.' },
+      { room: 'Lab', text: 'Glass, microscopes and jars of things that once were living.' },
     ],
     vents: [
       { room: 'Radio', x: 61.5, z: 6.5, group: 0 },
@@ -311,35 +340,46 @@ export const MAPS: Record<MapId, GameMap> = {
     ],
     stations: [
       { room: 'Hub', name: 'Sync the mission clock', game: 'order', x: 65, z: 66.5 },
-      { room: 'Comms', name: 'Decode the Earth uplink', game: 'order', x: 63, z: 40.4 },
+      { room: 'Comms', name: 'Read the launch code', game: 'readout', x: 63, z: 40.4, duo: 'Enter the launch code' },
       { room: 'Comms', name: 'Confirm the Earth link', game: 'simon', x: 58.2, z: 43 },
       { room: 'Comms', name: 'Upload the star charts to Earth', game: 'wires', x: 61.8, z: 43 },
-      { room: 'Polaris Dorm', name: 'Tidy the sleep pods', game: 'hold', x: 36, z: 45.8 },
+      { room: 'Polaris Dorm', name: "Read the old astronaut's journal", game: 'riddle', x: 36, z: 45.8 },
       { room: 'Terra Dorm', name: 'Water the window garden', game: 'valve', x: 17.6, z: 68 },
       { room: 'Terra Dorm', name: 'Fix the bunk lights', game: 'wires', x: 22, z: 63.8 },
       { room: 'Nova Dorm', name: 'Reset the sleep cycle', game: 'simon', x: 38, z: 90.2 },
       { room: 'Greenhouse', name: 'Harvest the lettuce', game: 'hold', x: 55, z: 94 },
-      { room: 'Greenhouse', name: 'Tune the grow lights', game: 'simon', x: 65, z: 84 },
+      { room: 'Greenhouse', name: 'Tune the grow lights', game: 'switches', x: 65, z: 84 },
       { room: 'Greenhouse', name: 'Melt the ice core for water', game: 'valve', x: 60, z: 95 },
       { room: 'Biolab', name: 'Analyze a regolith sample', game: 'sample', x: 81, z: 52.6 },
-      { room: 'Biolab', name: 'Feed the tardigrades', game: 'order', x: 83, z: 61.4 },
-      { room: 'Medbay', name: 'Run a bone-density scan', game: 'hold', x: 86, z: 36.6 },
-      { room: 'Medbay', name: 'Scan crew ID', game: 'swipe', x: 90.2, z: 41 },
+      { room: 'Biolab', name: 'Turn the left quarantine key', game: 'key', x: 83, z: 61.4, duo: 'Turn the right quarantine key' },
+      { room: 'Medbay', name: 'Run a bone-density scan', game: 'hold', x: 86, z: 36.6, visual: 'scan' },
+      { room: 'Medbay', name: 'Turn the right quarantine key', game: 'key', x: 90.2, z: 41, duo: 'Turn the left quarantine key' },
       { room: 'Quantum Lab', name: 'Calibrate the entangler', game: 'simon', x: 103, z: 76 },
-      { room: 'Quantum Lab', name: 'Cool the qubits', game: 'valve', x: 98, z: 71 },
-      { room: 'Reactor', name: 'Top up the coolant pool', game: 'wires', x: 81, z: 86.6 },
+      { room: 'Quantum Lab', name: 'Enter the coolant code', game: 'keypad', x: 98, z: 71, duo: 'Read the coolant code' },
+      { room: 'Reactor', name: 'Read the coolant code', game: 'readout', x: 81, z: 86.6, duo: 'Enter the coolant code' },
       { room: 'Reactor', name: 'Balance the power grid', game: 'valve', x: 84, z: 86.6 },
       { room: 'Launch Pad', name: 'Refuel the ship', game: 'valve', x: 49, z: 8.5 },
-      { room: 'Launch Pad', name: 'Inspect the landing legs', game: 'simon', x: 70, z: 20 },
+      { room: 'Launch Pad', name: 'Light the landing beacon', game: 'switches', x: 70, z: 20, visual: 'beacon' },
       { room: 'Launch Pad', name: 'Collect a regolith sample', game: 'scrub', x: 47, z: 20.5, next: 'Analyze a regolith sample', carry: 'sample' },
       { room: 'Launch Pad', name: 'Re-aim the comms dish', game: 'aim', x: 54, z: 22.5, next: 'Confirm the Earth link', carry: 'drive' },
-      { room: 'Rocket', name: 'Run the preflight checks', game: 'simon', x: 60, z: 9.4 },
+      { room: 'Rocket', name: 'Enter the launch code', game: 'keypad', x: 60, z: 9.4, duo: 'Read the launch code' },
       { room: 'Solar Farm', name: 'Dust the solar panels', game: 'scrub', x: 11, z: 10, next: 'Balance the power grid', carry: 'cell' },
       { room: 'Solar Farm', name: 'Re-aim the arrays', game: 'aim', x: 25, z: 22 },
       { room: 'Observatory', name: 'Calibrate the telescope', game: 'aim', x: 98, z: 16.9, next: 'Download the star charts', carry: 'drive' },
       { room: 'Observatory', name: 'Download the star charts', game: 'swipe', x: 103, z: 25, next: 'Upload the star charts to Earth' },
       { room: 'Ice Mine', name: 'Drill an ice core', game: 'hold', x: 104, z: 97, next: 'Melt the ice core for water', carry: 'ice' },
       { room: 'Ice Mine', name: 'Restart the excavator', game: 'wires', x: 113, z: 92 },
+    ],
+    riddles: [
+      { room: 'Greenhouse', text: 'Rain has never fallen here, yet green things grow under a glass sky.' },
+      { room: 'Ice Mine', text: 'The sun has not touched me in two billion years. Dig, and I will give you water.' },
+      { room: 'Observatory', text: 'Up on the mesa, one eye that never blinks counts the stars all night.' },
+      { room: 'Medbay', text: 'I can see your bones without breaking your skin.' },
+      { room: 'Quantum Lab', text: 'Here a thing can be in two places at once, as long as nobody looks.' },
+      { room: 'Terra Dorm', text: 'Named for the world you left behind: here you sleep, and dream of it.' },
+      { room: 'Solar Farm', text: 'Rows of black mirrors drinking the light, in a field with no air.' },
+      { room: 'Reactor', text: 'A small sun lives in my belly. Keep me cool, or we all go up.' },
+      { room: 'Launch Pad', text: 'Our only way home stands here on its legs, pointing at the sky.' },
     ],
     vents: [ // in the pressurized ducts only: nobody vents out onto the regolith
       { room: 'Polaris Dorm', x: 38.5, z: 53.5, group: 0 },
@@ -401,6 +441,14 @@ function makeLinks(m: GameMap): Link[] {
   })
   return out
 }
+// The map's duos: each pair of stations naming each other, once, [key or readout, key or keypad].
+const pairs = new WeakMap<GameMap, [number, number][]>()
+export const duos = (m: GameMap) =>
+  pairs.get(m) ??
+  pairs.set(m, m.stations.flatMap((s, a) => {
+    const b = m.stations.findIndex(o => o.name === s.duo)
+    return b >= 0 && m.stations[b].duo === s.name && (s.game === 'readout' || (s.game === 'key' && a < b)) ? [[a, b] as [number, number]] : []
+  })).get(m)!
 // What a player with these unfinished stations is carrying: they're partway along a chain.
 export const carrying = (m: GameMap, todo: Iterable<number>): Item | undefined => {
   const l = chains(m)

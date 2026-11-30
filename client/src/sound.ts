@@ -22,20 +22,24 @@ const lowpass = (k: number, f: (t: number) => number) => {
 }
 const sin = (hz: number, t: number) => Math.sin(2 * Math.PI * hz * t)
 const square = (phase: number) => Math.tanh(4 * Math.sin(phase)) // soft-edged
+const between = (a: number, b: number) => a + Math.random() * (b - a)
 const sweep = (from: number, k: number, t: number) => (2 * Math.PI * from * (1 - Math.exp(-k * t))) / k // phase of a pitch falling from `from` Hz
 const notes = (hz: number[], gap: number, t: number) => hz.reduce((s, f, i) => (t < i * gap ? s : s + sin(f, t - i * gap) * Math.exp(-(t - i * gap) * 8)), 0)
 
-// Footsteps: a soft heel-then-toe scuff on hard floor; a dry crunch of leaf litter in the jungle.
-const scuff = lowpass(0.3, noise)
-const heelToe = (t: number) => Math.exp(-t * 60) + (t > 0.06 ? 0.5 * Math.exp(-(t - 0.06) * 70) : 0)
-let litter = 0
-const crunch = () => {
-  const n = noise() * (Math.random() < 0.3 ? 1 : 0.15) // crackles
-  litter += (n - litter) * 0.25
-  return n - litter // keep the crackle, drop the rumble
+// Footsteps: background, not a metronome. Low and soft (a sole on a floor, eased in: no click at the start), heel then a
+// lighter toe, and several takes of each, picked at random, so no two in a row sound the same. A muted crunch of leaf
+// litter in the jungle; in a suit, a dull bump through your own body.
+const takes = (n: number, secs: number, f: () => (t: number) => number) => Array.from({ length: n }, () => make(secs, f()))
+const fall = (t: number, at: number, k: number, decay: number) => (t < at ? 0 : k * Math.min(1, (t - at) / 0.008) * Math.exp(-(t - at) * decay))
+const litter = () => {
+  let low = 0, y = 0
+  return () => {
+    const n = noise() * (Math.random() < 0.25 ? 1 : 0.12) // crackles
+    low += (n - low) * 0.25
+    return (y += (n - low - y) * 0.45) // the crackle without the rumble, its sharpest edge taken off
+  }
 }
 const rumble = lowpass(0.02, noise)
-const thump = lowpass(0.05, noise)
 let hissPrev = 0
 const hissy = () => {
   const n = noise()
@@ -44,8 +48,14 @@ const hissy = () => {
   return out
 }
 const SOUNDS = {
-  step: make(0.16, t => 0.5 * scuff(t) * heelToe(t)),
-  leaves: make(0.22, t => 0.35 * crunch() * heelToe(t * 0.6)),
+  step: takes(4, 0.16, () => {
+    const sole = lowpass(0.05, noise), toe = between(0.055, 0.08), k = between(0.25, 0.45)
+    return t => 1.6 * sole(t) * (fall(t, 0, 1, 45) + fall(t, toe, k, 55))
+  }),
+  leaves: takes(4, 0.24, () => {
+    const c = litter(), toe = between(0.08, 0.11)
+    return t => 0.3 * c() * (fall(t, 0, 1, 26) + fall(t, toe, 0.6, 30))
+  }),
   task: make(0.6, t => 0.25 * notes([660, 880, 1320], 0.08, t)),
   kill: make(0.7, t => 0.6 * noise() * Math.exp(-t * 20) + 0.35 * square(sweep(320, 4, t)) * Math.exp(-t * 3)),
   alarm: make(1.6, t => 0.3 * square(2 * Math.PI * ((t * 4) % 2 < 1 ? 800 : 600) * t) * Math.min(1, (1.6 - t) * 10)),
@@ -54,10 +64,22 @@ const SOUNDS = {
   thunder: make(3.5, t => (5 * rumble(t) * (0.7 + 0.3 * sin(1.3, t)) + 0.25 * noise() * Math.exp(-t * 12)) * Math.min(1, t * 8) * Math.exp(-t * 1.1)),
   clank: make(0.5, t => 0.25 * [523, 1241, 2087].reduce((s, f, i) => s + sin(f, t) * Math.exp(-t * (10 + i * 6)), 0) + 0.4 * noise() * Math.exp(-t * 80)),
   // In a suit on the Moon there's no air to carry a sound: you hear your boots only through your own body, a dull thud.
-  thud: make(0.3, t => (0.9 * thump(t) + 0.5 * sin(70, t)) * Math.exp(-t * 18)),
+  thud: takes(4, 0.25, () => {
+    const body = lowpass(0.04, noise), hz = between(55, 75)
+    return t => (1.1 * body(t) + 0.25 * sin(hz, t)) * Math.min(1, t / 0.01) * Math.exp(-t * 24)
+  }),
   hiss: make(1.4, t => 0.3 * hissy() * Math.min(1, t * 12) * Math.exp(-t * 2.2) + 0.12 * sin(880, t) * Math.exp(-t * 30)), // seals, valves: a suit on, an airlock
   // The suit radio's squelch: a click as a channel opens or closes, a breath of hiss after it.
   click: make(0.18, t => (t < 0.004 ? noise() : 0) + 0.35 * hissy() * Math.exp(-t * 28)),
+  // Task rigs: a key's blip, a wrong move's buzz, a crank's ratchet, the pager's chirp, a riddle cache's sonar ping.
+  beep: make(0.09, t => 0.16 * sin(1760, t) * Math.min(1, t * 400, (0.09 - t) * 60)),
+  buzz: make(0.32, t => 0.2 * square(2 * Math.PI * 110 * t) * Math.min(1, t * 200) * Math.exp(-t * 5)),
+  ratchet: make(0.05, t => (t < 0.002 ? 0.6 * noise() : 0) + 0.18 * sin(2600, t) * Math.exp(-t * 160)),
+  chirp: make(0.42, t => 0.13 * notes([1800, 2400, 1800, 2400], 0.09, t)),
+  ping: make(0.9, t => 0.22 * sin(1320, t) * Math.exp(-t * 6) + 0.07 * sin(1980, t) * Math.exp(-t * 11)),
+  // Visual tasks, seen and heard by everyone near: a beacon's light leaping into the sky; a body scanner's sweep.
+  beam: make(2.6, t => (0.22 * Math.sin(2 * Math.PI * (180 * t + 260 * t * t)) + 0.1 * hissy()) * Math.min(1, t * 5) * Math.exp(-t * 1.1)),
+  scan: make(2.4, t => 0.11 * Math.sin(2 * Math.PI * (520 * t + 9 * Math.sin(t * 7.5))) * Math.min(1, t * 6, (2.4 - t) * 4)),
   // A geiger counter's tick: in a solar flare, out on the regolith, faster as it comes.
   tick: make(0.03, t => (t < 0.0015 ? 1 : 0) * noise() + 0.5 * sin(3200, t) * Math.exp(-t * 400)),
   // The flare warning: a slow rising whoop, twice.
@@ -122,15 +144,17 @@ export const radioStatic = () =>
 
 // A one-shot, optionally from a spot in the world. Skipped until audio is unlocked, so nothing piles up and plays at once.
 export function play(s: Sound, at?: { x: number; z: number }, volume = 1, loop = false) {
-  return ctx.state === 'running' ? start(SOUNDS[s], volume, at, loop) : undefined
+  const b: AudioBuffer | AudioBuffer[] = SOUNDS[s]
+  return ctx.state === 'running' ? start(Array.isArray(b) ? b[(Math.random() * b.length) | 0] : b, volume, at, loop) : undefined
 }
 
 // ---- Selene Station: a soundscape that doesn't loop ---------------------------------------------------------------
 // Inside: the station (air handlers, the reactor's pumps, mains hum) in stereo on a 13 s loop, and over it, every few
-// seconds, something from somewhere else: the hull ticking as it cools, a creak, a far clunk, consoles, someone on the
-// intercom, each from its own side and in the module's echo. Under it all a slow pad drifts between four chords. Outside,
-// in vacuum, the station is only a rumble through your boots: you hear your suit (its fan, the radio's hiss, squelch and
-// chatter) and the pad, louder. The sounds are made once, the first time you land on the Moon.
+// seconds, something from somewhere else: the hull ticking as it cools, a creak, a far clunk, consoles, each from its
+// own side and in the module's echo. Under it all a slow pad drifts between four chords. Outside, in vacuum, it goes
+// quiet: no air, so no sound but the station's rumble through your boots, faint, the pad softer, and now and then a
+// moonquake. No made-up voices: the only voices are the players'. The sounds are made once, the first time you land on
+// the Moon.
 
 // Stereo and seamless: each channel gets its own voice (own noise); the last half second is mixed back over the start.
 const make2 = (secs: number, voice: (ch: number) => (t: number) => number) => {
@@ -167,7 +191,6 @@ const resonator = (hz: number, r: number) => {
     return y * (1 - r)
   }
 }
-const between = (a: number, b: number) => a + Math.random() * (b - a)
 const pick = <T>(xs: T[]) => xs[(Math.random() * xs.length) | 0]
 
 function moonSounds() {
@@ -193,34 +216,7 @@ function moonSounds() {
   }
   // a console: a soft two- or three-note chirp
   const beeps = (hz: number[]) => normalize(make(0.13 * hz.length + 0.3, t => notes(hz, 0.13, t)), 0.35)
-  // The radio: someone talking, words you can't make out. A buzz (the voice) through two formants that move every
-  // syllable, squeezed into a radio's narrow band and clipped a little; the squelch's click before, its hiss after.
-  const chatter = (secs: number) => {
-    const f1 = resonator(500, 0.985), f2 = resonator(1500, 0.98)
-    let phase = 0, pitch = between(105, 150), syl = 0, sylEnd = 0, F1 = 500, F2 = 1500, T1 = 500, T2 = 1500, gap = false, low = 0
-    const end = secs - 0.35
-    return normalize(make(secs, t => {
-      if (t >= sylEnd) {
-        gap = Math.random() < 0.22
-        syl = t
-        sylEnd = t + (gap ? between(0.08, 0.3) : between(0.09, 0.22))
-        T1 = between(300, 850)
-        T2 = between(900, 2300)
-        pitch = Math.min(170, Math.max(95, pitch * between(0.94, 1.06)))
-      }
-      F1 += (T1 - F1) * 0.002
-      F2 += (T2 - F2) * 0.002
-      phase += pitch / RATE
-      const buzz = phase >= 1 ? (phase--, 1) : 0
-      const env = gap || t > end ? 0 : Math.sin((Math.PI * (t - syl)) / (sylEnd - syl)) ** 0.7
-      let v = (f1(buzz, F1) + 0.6 * f2(buzz, F2) + 0.02 * noise()) * env
-      low += (v - low) * 0.05
-      v = Math.tanh((v - low) * 8) // the radio's low cut, and its clipping
-      return 0.8 * v + (t < 0.015 ? 0.6 * noise() : 0) + (t > end ? 0.5 * noise() * Math.exp(-(t - end) * 12) : 0) + 0.04 * noise()
-    }), 0.4)
-  }
-  // in the suit: the radio's squelch, its status chirp, and (rarely) a moonquake, felt through your boots
-  const squelch = () => normalize(make(0.35, t => (t < 0.01 ? noise() : 0) + 0.5 * hissy() * Math.exp(-t * 10)), 0.35)
+  // outside, now and then: a moonquake, felt through your boots
   const quake = () => {
     const lo = lowpass(0.003, noise)
     return normalize(make(4, t => lo(t) * Math.sin((Math.PI * t) / 4) ** 2 * (1 + 0.5 * Math.sin(2 * Math.PI * 1.7 * t))), 0.9)
@@ -230,16 +226,6 @@ function moonSounds() {
   const station = make2(13, ch => {
     const air = lowpass(0.05, noise), pumps = lowpass(0.006, noise)
     return t => 0.5 * air(t) * (0.85 + 0.15 * Math.sin((2 * Math.PI * 2 * t) / 13 + ch * 2)) + 0.9 * pumps(t) * (0.7 + 0.3 * Math.sin((2 * Math.PI * 7 * t) / 13 + ch))
-  })
-  // The suit: its fan (a band of noise, and the motor's whine), the radio's open hiss with a crackle now and then.
-  const suit = make2(9, ch => {
-    const a = lowpass(0.15, noise), b = lowpass(0.03, noise), h = lowpass(0.9, noise)
-    let prev = 0
-    return t => {
-      const x = h(t), hiss = x - prev
-      prev = x
-      return 0.35 * (a(t) - b(t)) + 0.006 * sin(234 + ch / 9, t) + 0.012 * hiss + (Math.random() < 0.0003 ? 0.15 * noise() : 0)
-    }
   })
   // The module's echo: two seconds of noise dying away, darker as it goes (metal rooms keep the lows).
   const room = ctx.createBuffer(2, Math.ceil(2.2 * RATE), RATE)
@@ -254,15 +240,14 @@ function moonSounds() {
   }
   normalize(room, 0.25)
   return {
-    station, suit, room,
+    station, room,
     inside: [
       ...[1900, 2600, 3400].map(f => [ping(f), 0.07] as const),
       ...[[1.6, 60], [2.4, 45], [1.2, 85]].map(([s, r]) => [creak(s, r), 0.09] as const),
       [clunk(), 0.14], [clunk(), 0.1],
       ...[[1568, 2093], [2093, 1568, 2093], [1175, 1568], [2637, 2349]].map(hz => [beeps(hz), 0.05] as const),
-      [chatter(2.2), 0.05], [chatter(3.1), 0.05],
     ] as [AudioBuffer, number][],
-    outside: [[squelch(), 0.05], [squelch(), 0.05], [chatter(2.6), 0.07], [chatter(1.8), 0.07], [beeps([2637, 3520]), 0.035], [quake(), 0.3]] as [AudioBuffer, number][],
+    outside: [[quake(), 0.2]] as [AudioBuffer, number][],
   }
 }
 let moonBuffers: ReturnType<typeof moonSounds> | undefined
@@ -316,15 +301,15 @@ let playing = false, isOut = false
 function moonScape() {
   const s = (moonBuffers ??= moonSounds())
   const station = new GainNode(ctx), muffle = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000 })
-  const padLevel = new GainNode(ctx), suit = new GainNode(ctx, { gain: 0 })
+  const padLevel = new GainNode(ctx), quakes = new GainNode(ctx, { gain: 0 })
   const echo = new ConvolverNode(ctx, { buffer: s.room }), send = new GainNode(ctx, { gain: 0.6 })
   station.connect(muffle).connect(bedVolume)
   padLevel.connect(bedVolume)
-  suit.connect(bedVolume)
+  quakes.connect(bedVolume)
   send.connect(echo).connect(station)
-  const loops = [s.station, s.suit].map((buffer, i) => {
+  const loops = [s.station].map(buffer => {
     const src = new AudioBufferSourceNode(ctx, { buffer, loop: true })
-    src.connect(i ? suit : station)
+    src.connect(station)
     src.start()
     return src
   })
@@ -336,15 +321,15 @@ function moonScape() {
     o.start()
     return o
   })
-  // Something every few seconds: inside, from anywhere about the module, in its echo; outside, in your helmet.
+  // Something every few seconds inside, from anywhere about the module, in its echo; outside, rarely, a quake.
   let timer = 0
   const next = () => (timer = window.setTimeout(() => (fire(), next()), between(2.5, 9) * 1000))
   const fire = () => {
-    if (!playing || ctx.state !== 'running') return
+    if (!playing || ctx.state !== 'running' || (isOut && Math.random() > 0.1)) return
     const [buffer, volume] = pick(isOut ? s.outside : s.inside)
     const src = new AudioBufferSourceNode(ctx, { buffer, playbackRate: between(0.9, 1.1) })
     const panned = src.connect(new GainNode(ctx, { gain: volume })).connect(new StereoPannerNode(ctx, { pan: isOut ? 0 : between(-0.9, 0.9) }))
-    panned.connect(isOut ? suit : station)
+    panned.connect(isOut ? quakes : station)
     if (!isOut) panned.connect(send)
     src.start()
   }
@@ -354,14 +339,14 @@ function moonScape() {
       clearTimeout(timer)
       for (const l of [...loops, ...hum]) l.stop()
       stopPad()
-      for (const n of [station, muffle, padLevel, suit, echo, send]) n.disconnect()
+      for (const n of [station, muffle, padLevel, quakes, echo, send]) n.disconnect()
     },
     out(on: boolean) {
       const t = ctx.currentTime
       muffle.frequency.setTargetAtTime(on ? 180 : 20000, t, 0.4) // through your boots: only the low throb
-      station.gain.setTargetAtTime(on ? 0.6 : 1, t, 0.4)
-      padLevel.gain.setTargetAtTime(on ? 1 : 0.55, t, 0.8)
-      suit.gain.setTargetAtTime(on ? 1 : 0, t, 0.3)
+      station.gain.setTargetAtTime(on ? 0.3 : 1, t, 0.4)
+      padLevel.gain.setTargetAtTime(on ? 0.3 : 0.55, t, 0.8)
+      quakes.gain.setTargetAtTime(on ? 1 : 0, t, 0.3)
     },
   }
 }
@@ -376,38 +361,18 @@ export function ambient(map: MapId) {
 export const ambientOn = (on: boolean) => ((playing = on), bedVolume.gain.setTargetAtTime(on ? 0.6 : 0, ctx.currentTime, 0.4)) // ~1 s fade
 export const thunder = () => ctx.state === 'running' && start(SOUNDS.thunder, Math.random() * 0.6 + 0.4, undefined, false, bedVolume) // part of the background
 
-// Out on the regolith, in vacuum (the moon): the station falls to a rumble, your suit and the pad come up.
+// Out on the regolith, in vacuum (the moon): it goes quiet, the station only a faint rumble through your boots.
 export const outside = (on: boolean) => ((isOut = on), scape?.out(on))
 
-// Your breathing inside the helmet: in through the nose, out a little longer; three breaths, no two the same length
-// or depth, so the loop doesn't tick like a clock.
-const breath = (() => {
-  const air = lowpass(0.08, noise)
-  const lengths = [4, 4.4, 3.7], depths = [1, 0.85, 1.1]
-  return make(lengths[0] + lengths[1] + lengths[2], t => {
-    let k = 0, at = 0
-    while (k < 2 && t >= at + lengths[k]) at += lengths[k++]
-    const c = lengths[k], u = t - at
-    const inhale = u < 0.35 * c ? Math.sin((Math.PI * u) / (0.35 * c)) ** 2 : 0
-    const exhale = u > 0.4 * c && u < 0.9 * c ? Math.sin((Math.PI * (u - 0.4 * c)) / (0.5 * c)) ** 2 : 0
-    return air(t) * (0.5 * inhale + 0.7 * exhale) * depths[k]
-  })
-})()
-const breathVolume = new GainNode(ctx, { gain: 0 })
-breathVolume.connect(out)
-let breathing: AudioBufferSourceNode | undefined
-let breathFrom = 0 // ctx time the loop started
-export function breathe(on: boolean) {
-  if (on && !breathing && ctx.state === 'running') (breathing = new AudioBufferSourceNode(ctx, { buffer: breath, loop: true })).connect(breathVolume), breathing.start(), (breathFrom = ctx.currentTime)
-  breathVolume.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.3)
-}
-// How hard you're breathing out right now, 0..1, in step with the breath you hear (the visor mists as you do).
+// Your breathing in the helmet, for the visor's mist (main.ts): in through the nose, out a little longer; three breaths,
+// no two the same length. Not heard: a breath looped in your ears the whole time you're out was too much.
+const BREATHS = [4, 4.4, 3.7]
+// How hard you're breathing out right now, 0..1.
 export function exhale() {
-  const lengths = [4, 4.4, 3.7]
-  let u = breathing ? (ctx.currentTime - breathFrom) % 12.1 : (performance.now() / 1000) % 12.1
+  let u = (performance.now() / 1000) % (BREATHS[0] + BREATHS[1] + BREATHS[2])
   let k = 0
-  while (k < 2 && u >= lengths[k]) u -= lengths[k++]
-  const c = lengths[k]
+  while (k < 2 && u >= BREATHS[k]) u -= BREATHS[k++]
+  const c = BREATHS[k]
   return u > 0.4 * c && u < 0.9 * c ? Math.sin((Math.PI * (u - 0.4 * c)) / (0.5 * c)) ** 2 : 0
 }
 

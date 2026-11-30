@@ -127,6 +127,19 @@ socket.on('moves', (moves, at) => {
   for (const [id, a] of avatars) if (!seen.has(id)) a.c.group.visible = false
 })
 
+// At a console the camera leans in over it: anyone standing right there (at your elbow, or in the panel's way) is
+// veiled from your view meanwhile, on another layer, so they still count as seen and can still be aimed at after.
+const veiled = new Set<string>()
+export function veil(near?: { x: number; z: number }, r = 1.1) {
+  for (const [id, a] of avatars) {
+    const g = a.c.group
+    const hide = !!near && Math.hypot(g.position.x - near.x, g.position.z - near.z) < r
+    if (hide === veiled.has(id)) continue
+    hide ? veiled.add(id) : veiled.delete(id)
+    g.traverse(o => o.layers.set(hide ? 1 : 0))
+  }
+}
+
 export function updateAvatars(dt: number, t: number) {
   const k = 1 - Math.exp(-12 * dt)
   const then = clock === undefined ? 0 : performance.now() - clock - DELAY // the server time to draw
@@ -161,7 +174,7 @@ export function updateAvatars(dt: number, t: number) {
     const out = vacuum(a.style, g.position.x, g.position.z)
     a.phase += moved * STRIDE * (out ? 0.55 : 1) // in a sixth of the gravity: long, slow, bounding strides
     pose(a.c, a.phase, Math.min(a.speed / SPEED, 1) * (air > 0.05 ? 0.3 : 1), t)
-    if (g.visible && !out && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.6) // footsteps behind you are the scary part
+    if (g.visible && !out && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.3) // footsteps behind you are the scary part (but five bots about shouldn't be a racket)
   }
   for (const b of bodies.values()) {
     if (b.fall >= 1) continue

@@ -76,6 +76,10 @@ const checkWin = (r: Room) => {
 const deaths = (r: Room) => {
   for (const d of r.deaths.splice(0)) io.to(d.id).emit('killed', '', d.cause)
 }
+// Visual tasks the crew just finished: everyone in the room sees them happen.
+const visuals = (r: Room) => {
+  for (const f of r.fxs.splice(0)) io.to(r.code).emit('fx', f.station, f.by)
+}
 
 io.on('connection', socket => {
   const token = String(socket.handshake.auth?.token ?? '').slice(0, 64)
@@ -171,8 +175,27 @@ io.on('connection', socket => {
 
   socket.on('task', i => {
     if (!room?.task(me, i)) return
+    visuals(room)
     checkWin(room)
     sync(room)
+  })
+
+  // Team tasks and riddles: a duo's key held or let go, a readout or riddle read, a code entered, a page to your partner.
+  socket.on('hold', i => {
+    if (room?.hold(me, i === null ? null : Number(i), Date.now())) sync(room)
+  })
+  socket.on('read', i => {
+    if (room?.read(me, Number(i))) checkWin(room), sync(room)
+  })
+  socket.on('enter', (i, code) => {
+    if (room?.enter(me, Number(i), code, Date.now())) checkWin(room), sync(room)
+  })
+  socket.on('page', (text, ack) => {
+    if (typeof ack !== 'function' || !room) return
+    const sent = room.page(me, text, Date.now())
+    if (typeof sent === 'string') return ack(sent)
+    ack()
+    io.to(sent.to).emit('page', me, sent.text)
   })
 
   socket.on('meeting', body => {
@@ -227,6 +250,8 @@ setInterval(() => {
     if (r.tick(now)) deaths(r), checkWin(r), sync(r) // meeting stages, doors opening, timed sabotages running out
     const fx = stepBots(r, now)
     for (const [victim, by] of fx.killed) io.to(victim).emit('killed', by)
+    for (const [to, from, text] of fx.pages) io.to(to).emit('page', from, text)
+    visuals(r)
     if (fx.sync) checkWin(r), sync(r)
     if (fx.snap) snapAll(r)
     const living = r.moves(false)

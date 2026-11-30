@@ -2,9 +2,16 @@
 // 1 m grid (A*, the same walkable edges as maps.test.ts), do their tasks, fix what's broken, report bodies they see,
 // and vote for whoever they saw near the victim. Saboteur bots shadow a crewmate and kill only unwitnessed, then vent
 // away; now and then they cut the lights. Kept simple on purpose: bots fill space, people drive the game.
+// Team tasks: a bot holds its key till its partner turns theirs; reads a code and pages it; enters the first code its
+// partner pages it (digits anywhere in the message). A saboteur bot helps half the time; otherwise it stays away from
+// its key, or pages and enters wrong codes. A crew bot left waiting a minute on a partner who never does their half
+// suspects them: it presses the emergency button (if it still can) and votes them out. Riddles: a bot reads it and
+// walks straight to the cache.
+const STUCK = 90_000 // ms waiting on a partner before a crew bot suspects them
+const AGAIN = 90_000 // ms after a meeting over it before an idle crew bot calls another, if the named one's still about
 // They act through the Room's own methods (move, task, kill, vote…), so every rule and the speed cap hold for them too.
 import { STEP, grid, height, type GameMap } from '../../shared/maps'
-import { REACH } from '../../shared/types'
+import { CODE_LEN, REACH } from '../../shared/types'
 import type { Room } from './game'
 
 type P = { x: number; z: number }
@@ -18,10 +25,15 @@ type Brain = {
   vote?: number // ms timestamp to cast this meeting's vote
   suspect?: string // who they'll vote for
   skip: Set<number> // stations they couldn't find a way to
+  wait: Map<number, number> // station -> ms timestamp: not before then (a key whose partner didn't come)
+  paged: number // ms timestamp of the last page with the code (a reader pages it again now and then)
+  tried?: string // the code last entered at the keypad: wait for another page
+  coop: boolean // a saboteur bot this round: does its half of a team task (or right, at least)
+  stuck?: number // ms timestamp since when its team task is all that's left and the partner hasn't done theirs
 }
 type Snap = { t: number; at: Map<string, P & { alive: boolean }> }
-type Mind = { phase: Room['phase']; stage?: string; brains: Map<string, Brain>; history: Snap[]; bodies: Set<string> }
-export type Effects = { sync: boolean; snap: boolean; killed: [victim: string, by: string][] }
+type Mind = { phase: Room['phase']; stage?: string; brains: Map<string, Brain>; history: Snap[]; bodies: Set<string>; accused?: string; accusedAt: number }
+export type Effects = { sync: boolean; snap: boolean; killed: [victim: string, by: string][]; pages: [to: string, from: string, text: string][] }
 
 const minds = new WeakMap<Room, Mind>()
 const WITNESS = 8 // m from the victim: who a bot remembers being there
@@ -72,11 +84,26 @@ function makeNav(m: GameMap): Nav {
   return { W, links, cell, centre, walkable }
 }
 
+// The cell a point is on: its own, or, for a point just off the grid (a floor's edge: a cell is in only if its middle
+// is, so someone can stand where no cell is), the nearest cell within 2 m that is.
+function anchor(m: GameMap, p: P) {
+  const { at } = grid(m), { cell } = nav(m)
+  const x0 = Math.floor(p.x), z0 = Math.floor(p.z)
+  if (at(x0, z0)) return cell(p)
+  let best: number | undefined, d = Infinity
+  for (let z = z0 - 2; z <= z0 + 2; z++)
+    for (let x = x0 - 2; x <= x0 + 2; x++) {
+      const e = dist(p, { x: x + 0.5, z: z + 0.5 })
+      if (at(x, z) && e < d) (d = e), (best = cell({ x: x + 0.5, z: z + 0.5 }))
+    }
+  return best
+}
+
 // The way from a to b: cell centres, then straightened (a waypoint is dropped wherever you can walk straight past it).
 function route(m: GameMap, a: P, b: P): P[] | undefined {
   const { links, cell, centre, walkable } = nav(m)
-  const start = cell(a), goal = cell(b)
-  if (!grid(m).at(Math.floor(b.x), Math.floor(b.z))) return
+  const start = anchor(m, a), goal = anchor(m, b)
+  if (start === undefined || goal === undefined) return
   const g = new Map([[start, 0]])
   const from = new Map<number, number>()
   const open: [number, number][] = [[dist(a, b), start]] // a binary heap of [estimate, cell]
@@ -119,6 +146,7 @@ function route(m: GameMap, a: P, b: P): P[] | undefined {
   if (!g.has(goal)) return
   const cells: P[] = []
   for (let c = goal; c !== start; c = from.get(c)!) cells.unshift(centre(c))
+  if (start !== cell(a)) cells.unshift(centre(start)) // off the grid: step onto it first
   const path = [...cells.slice(0, -1), b]
   const out: P[] = []
   for (let i = -1, here = a; i < path.length - 1; ) {
@@ -142,16 +170,16 @@ function sees(m: GameMap, a: P, b: P, range: number) {
 
 // ---- The bots' turn, every server tick ---------------------------------------------------------------------------------
 export function stepBots(r: Room, now: number): Effects {
-  const fx: Effects = { sync: false, snap: false, killed: [] }
+  const fx: Effects = { sync: false, snap: false, killed: [], pages: [] }
   const bots = [...r.players.values()].filter(p => p.bot)
   if (!bots.length) return fx
   let mind = minds.get(r)
-  if (!mind) minds.set(r, (mind = { phase: r.phase, brains: new Map(), history: [], bodies: new Set() }))
-  const brain = (id: string) => mind.brains.get(id) ?? mind.brains.set(id, { path: [], planned: 0, busy: 0, hopped: false, last: now, skip: new Set() }).get(id)!
+  if (!mind) minds.set(r, (mind = { phase: r.phase, brains: new Map(), history: [], bodies: new Set(), accusedAt: 0 }))
+  const brain = (id: string) => mind.brains.get(id) ?? mind.brains.set(id, { path: [], planned: 0, busy: 0, hopped: false, last: now, skip: new Set(), wait: new Map(), paged: 0, coop: Math.random() < 0.5 }).get(id)!
   const stage = r.meeting?.stage
   if (r.phase !== mind.phase || stage !== mind.stage) {
     // Everyone's been moved (seated, or a new round): start every plan afresh. A new round forgets everything.
-    if (r.phase === 'playing' && mind.phase !== 'meeting') (mind.history = []), mind.bodies.clear(), mind.brains.clear()
+    if (r.phase === 'playing' && mind.phase !== 'meeting') (mind.history = []), mind.bodies.clear(), mind.brains.clear(), (mind.accused = undefined)
     for (const b of mind.brains.values()) Object.assign(b, { path: [], goal: undefined, busy: 0, hopped: false, last: now })
     if (stage === 'vote') for (const p of bots) if (p.alive) brain(p.id).vote = now + rand(2000, Math.min(8000, r.settings.vote * 1000 - 1500))
     if (r.phase === 'playing' && mind.phase === 'meeting') for (const b of mind.brains.values()) b.suspect = undefined
@@ -163,6 +191,8 @@ export function stepBots(r: Room, now: number): Effects {
       const b = brain(p.id)
       if (stage !== 'vote' || !p.alive || b.vote === undefined || now < b.vote) continue
       b.vote = undefined
+      // No suspect of its own: a crew bot mostly goes along with whoever was named for not doing their team task.
+      if (!b.suspect && !r.saboteurs.has(p.id) && mind.accused !== p.id && Math.random() < 0.75) b.suspect = mind.accused
       const s = b.suspect && r.players.get(b.suspect)?.alive ? b.suspect : null
       if (r.vote(p.id, s)) fx.sync = true
     }
@@ -202,15 +232,17 @@ export function stepBots(r: Room, now: number): Effects {
     }
   }
 
-  // Who fixes what: the nearest living crew bot takes each panel of the broken system (both, for a meltdown).
+  // Who fixes what: the nearest living crew bot takes each panel of the broken system (both, for a meltdown); one already
+  // on its way keeps it (two walking side by side would otherwise swap it every step, and neither get anywhere).
   const fixer = new Map<string, number>()
   const broken = r.broken
   if (broken && broken.kind !== 'flare') {
     const crew = bots.filter(p => p.alive && !r.saboteurs.has(p.id))
     m.fixes.forEach((f, i) => {
       if (f.kind !== broken.kind || (broken.room && f.room !== broken.room)) return
-      const free = crew.filter(p => !fixer.has(p.id)).sort((a, b) => dist(a, f) - dist(b, f))[0]
-      if (free) fixer.set(free.id, i)
+      const free = crew.filter(p => !fixer.has(p.id)).sort((a, b) => dist(a, f) - dist(b, f))
+      const who = free.find(p => mind.brains.get(p.id)?.goal === `fix:${i}`) ?? free[0]
+      if (who) fixer.set(who.id, i)
     })
   }
 
@@ -269,8 +301,8 @@ export function stepBots(r: Room, now: number): Effects {
         if (shelter && go('shelter', shelter)) continue
       }
       if (!sab) {
-        // A body in sight: walk up to it and report it.
-        const body = r.bodies.find(x => sees(m, p, x, vision(p.id)))
+        // A body in sight: walk up to it and report it (once on the way, see it through: a corner can hide it a step later).
+        const body = r.bodies.find(x => b.goal === `body:${x.id}`) ?? r.bodies.find(x => sees(m, p, x, vision(p.id)))
         if (body) {
           if (dist(p, body) <= REACH) {
             if (!r.callMeeting(p.id, body.id, now)) fx.sync = fx.snap = true
@@ -326,22 +358,98 @@ export function stepBots(r: Room, now: number): Effects {
       }
     } else if (sab && now >= r.sabAt && !r.broken && Math.random() < 0.004 && r.sabotage(p.id, 'lights', undefined, now)) fx.sync = true // a ghost saboteur still sabotages
 
+    // A reader whose partner hasn't entered the code yet pages it again now and then.
+    const duo = r.duoOf(p.id)
+    const helps = !sab || b.coop
+    const code = (wrong: boolean) => (wrong ? duo!.code.map(c => 1 + ((c + (Math.random() * 8) | 0) % 9)) : duo!.code).join(' ')
+    const page = (text: string) => {
+      const sent = r.page(p.id, text, now)
+      if (typeof sent !== 'string') fx.pages.push([sent.to, p.id, sent.text]), (b.paged = now)
+    }
+    if (duo?.kind === 'code' && duo.a === p.id && duo.read && p.alive && now - b.paged > 30_000) page(`Code: ${code(!helps)}`)
+    // The code to enter at my keypad: shown on it if the reader's gone, else the first digits in my partner's last page.
+    const entry = () => {
+      if (duo?.kind !== 'code' || duo.b !== p.id) return
+      if (r.gone(duo.a)) return duo.code
+      const digits = p.inbox?.match(/[1-9]/g)
+      const got = digits && digits.length >= CODE_LEN ? digits.slice(0, CODE_LEN).map(Number) : undefined
+      return got && got.join('') !== b.tried ? got : undefined
+    }
+    // All that's left is a team task the partner hasn't done (and any it can't get to): after a while, suspect them and
+    // call everyone together; most of the other crew bots take its word for it.
+    const mine = duo && (duo.a === p.id ? duo.sa : duo.sb)
+    if (!sab && p.alive && duo && mine !== undefined && p.todo.has(mine) && [...p.todo].every(i => i === mine || b.skip.has(i))) {
+      b.stuck ??= now
+      const partner = duo.a === p.id ? duo.b : duo.a
+      if (now - b.stuck >= STUCK) {
+        b.suspect = partner
+        if (p.button && !r.critical) {
+          if (r.keys.has(p.id)) r.hold(p.id, null, now), (fx.sync = true)
+          if (dist(p, m.spawn) > REACH) go('button', m.spawn)
+          else if (!r.callMeeting(p.id, null, now)) (fx.sync = fx.snap = true), (mind.accused = partner), (mind.accusedAt = now)
+          continue
+        }
+      }
+    } else b.stuck = undefined
+    // Done with everything, and someone was named and is still about: call it again (once per bot).
+    const named = mind.accused ? r.players.get(mind.accused) : undefined
+    if (!sab && p.alive && !p.todo.size && named?.alive && p.button && !r.critical && now - mind.accusedAt > AGAIN) {
+      if (dist(p, m.spawn) > REACH) go('button', m.spawn)
+      else if (!r.callMeeting(p.id, null, now)) (fx.sync = fx.snap = true), (mind.accusedAt = now)
+      continue
+    }
+    // Where each task is done now: its station; a riddle's cache once read; nowhere for a half that's waiting on the partner.
+    const where = (i: number): P | undefined => {
+      const s = m.stations[i]
+      if (b.skip.has(i) || (b.wait.get(i) ?? 0) > now || (r.broken?.kind === 'flare' && zone(s) === 'vacuum')) return
+      if (s.game === 'riddle' && p.hunt?.station === i) return p.hunt
+      if (s.game === 'keypad' && !entry()) return
+      if (s.game === 'readout' && duo?.read && !r.gone(duo.b)) return
+      if (s.game === 'key' && !helps) return
+      return s
+    }
     // Tasks (fake ones for saboteurs; ghosts finish theirs too): the nearest first. None outside during a flare.
-    const todo = [...p.todo].filter(i => !b.skip.has(i) && !(r.broken?.kind === 'flare' && zone(m.stations[i]) === 'vacuum')).sort((a, c) => dist(p, m.stations[a]) - dist(p, m.stations[c]))
+    // Team task halves first (someone's waiting on them), then the nearest.
+    const half = (i: number) => (m.stations[i].duo ? 0 : 1)
+    const todo = [...p.todo].filter(i => where(i)).sort((a, c) => half(a) - half(c) || dist(p, where(a)!) - dist(p, where(c)!))
     const i = b.goal?.startsWith('task:') && todo.includes(+b.goal.slice(5)) ? +b.goal.slice(5) : todo[0]
     if (i !== undefined) {
-      const s = m.stations[i]
-      if (!arrived(s, 1.5)) {
-        if (!go(`task:${i}`, s)) b.skip.add(i), done()
+      const s = m.stations[i], to = where(i)!
+      if (!arrived(to, 1.5)) {
+        if (r.keys.has(p.id)) r.hold(p.id, null, now), (fx.sync = true)
+        if (!go(`task:${i}`, to)) b.skip.add(i), done()
         continue
       }
-      if (!b.busy) b.busy = now + rand(3000, 8000)
+      if (s.game === 'key') {
+        // Hold it till the partner turns theirs (the duo's done and it leaves the list), or give up for a while.
+        if (!r.keys.has(p.id)) {
+          if (r.hold(p.id, i, now)) fx.sync = true
+          b.busy = now + 45_000
+        } else if (now >= b.busy && p.todo.size > 1) {
+          if (r.hold(p.id, null, now)) fx.sync = true
+          b.wait.set(i, now + rand(20_000, 40_000))
+          done()
+        }
+        continue
+      }
+      if (!b.busy) b.busy = now + (s.game === 'riddle' && p.hunt ? rand(600, 1500) : rand(3000, 8000))
       else if (now >= b.busy) {
-        if (r.task(p.id, i)) fx.sync = true
+        if (s.game === 'readout') {
+          if (r.read(p.id, i)) fx.sync = true
+          if (r.duoOf(p.id)?.read) page(`Code: ${code(!helps)}`)
+        } else if (s.game === 'keypad') {
+          const c = entry()!
+          b.tried = c.join('')
+          if (r.enter(p.id, i, helps ? c : c.map(d => (d % 9) + 1), now)) fx.sync = true // a saboteur bot not helping enters it wrong, once
+          if (!helps) b.skip.add(i)
+        } else if (s.game === 'riddle' && p.hunt?.station !== i) {
+          if (r.read(p.id, i)) fx.sync = true
+        } else if (r.task(p.id, i)) fx.sync = true
         done()
       }
       continue
     }
+    if (r.keys.has(p.id)) r.hold(p.id, null, now), (fx.sync = true)
     // Nothing to do: drift about between the task panels.
     if (b.goal === 'wander' && b.path.length) {
       go('wander', b.path.at(-1)!)

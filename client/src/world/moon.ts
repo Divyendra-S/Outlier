@@ -1069,14 +1069,15 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       return geo
     }
     const section = (y0: number, y1: number, t0 = 0, tl = Math.PI * 2) => part(new THREE.CylinderGeometry(R, R, y1 - y0, Math.max(4, Math.round((48 * tl) / (Math.PI * 2))), 1, true, t0, tl).translate(SX, (y0 + y1) / 2, SZ), y0, y1, t0, tl)
-    const ring: THREE.BufferGeometry[] = [section(2.4, FL), section(FL, FL + 0.95), section(FL + 2.25, 50)]
-    // the cabin's window band: hull between eight windows, glass in them
-    const WIN = 0.22
-    const glassBand: THREE.BufferGeometry[] = []
+    // the cabin is an observation deck: clear glass all the way round, from knee height to just under the ceiling, eight
+    // slim frames holding it
+    const G0 = FL + 0.45, G1 = FL + 3.0
+    const ring: THREE.BufferGeometry[] = [section(2.4, FL), section(FL, G0), section(G1, 50)]
+    const glassBand = [new THREE.CylinderGeometry(R + 0.01, R + 0.01, G1 - G0, 64, 1, true).translate(SX, (G0 + G1) / 2, SZ)]
+    const mullions: THREE.BufferGeometry[] = []
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2 + Math.PI / 8
-      ring.push(section(FL + 0.95, FL + 2.25, a + WIN / 2, Math.PI / 4 - WIN))
-      glassBand.push(new THREE.CylinderGeometry(R + 0.01, R + 0.01, 1.3, 3, 1, true, a - WIN / 2, WIN).translate(SX, FL + 1.6, SZ))
+      mullions.push(new THREE.BoxGeometry(0.07, G1 - G0, 0.2).rotateY(-a + Math.PI / 2).translate(SX + Math.cos(a) * (R - 0.07), (G0 + G1) / 2, SZ + Math.sin(a) * (R - 0.07)))
     }
     // the nose: an ogive up to the tip
     const nose = Array.from({ length: 17 }, (_, i) => new THREE.Vector2(Math.max(R * (1 - (i / 16) ** 2.1) ** 0.55, 0.001), 50 + (i / 16) * (TOP - 50)))
@@ -1084,8 +1085,10 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     group.add(hull$(new THREE.Mesh(mergeGeometries(ring.map(flat)), hull)))
     const panes = mergeGeometries(glassBand)
     group.add(
-      hull$(new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: glow(0xffc880, 0.9), transparent: true, opacity: 0.6, depthWrite: false, fog: false }))), // outside: the cabin lit behind them
-      new THREE.Mesh(panes, Object.assign(glass.clone(), { side: THREE.BackSide, fog: false })), // inside: clear, the view
+      hull$(new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: glow(0xffc880, 0.9), transparent: true, opacity: 0.28, depthWrite: false, fog: false }))), // outside: the cabin lit behind it
+      // inside: all but invisible, a faint sheen of the sky on it so you know it's there
+      new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.025, side: THREE.BackSide, depthWrite: false, fog: false, envMap: backdrop, combine: THREE.AddOperation, reflectivity: 0.05 })),
+      hull$(new THREE.Mesh(mergeGeometries(mullions), new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.6, fog: false }))),
     )
     // flaps: two big aft, two small forward, black; the engine skirt and three bells
     const flap = (y0: number, y1: number, w0: number, w1: number, a: number) => {
@@ -1108,14 +1111,13 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     group.add(hull$(new THREE.Mesh(mergeGeometries(legs), new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.4, metalness: 0.8, envMap: backdrop, fog: false }))))
     reds.push({ p: V(SX, TOP + 0.1, SZ) }, { p: V(SX + R, 50, SZ) }, { p: V(SX - R, 50, SZ) })
 
-    // Inside the cabin: a liner with the same windows, a ceiling, four couches facing out at the view, the ladder well.
-    const liner: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R - 0.15, R - 0.15, 0.95, 48, 1, true).translate(SX, FL + 0.475, SZ), new THREE.CylinderGeometry(R - 0.15, R - 0.15, 1.2, 48, 1, true).translate(SX, FL + 2.85, SZ)]
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + Math.PI / 8
-      liner.push(new THREE.CylinderGeometry(R - 0.15, R - 0.15, 1.3, 6, 1, true, a + WIN / 2, Math.PI / 4 - WIN).translate(SX, FL + 1.6, SZ))
-    }
-    liner.push(new THREE.CircleGeometry(R - 0.15, 48).rotateX(Math.PI / 2).translate(SX, FL + 3.45, SZ))
+    // Inside the cabin: a liner below and above the glass, a ceiling, four couches facing out at the view, the ladder well.
+    const liner: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R - 0.15, R - 0.15, G0 - FL, 48, 1, true).translate(SX, (FL + G0) / 2, SZ), new THREE.CylinderGeometry(R - 0.15, R - 0.15, FL + 3.45 - G1, 48, 1, true).translate(SX, (G1 + FL + 3.45) / 2, SZ)]
+    // the sill and the head of the glass: rings joining the liner to the hull
+    liner.push(new THREE.RingGeometry(R - 0.15, R + 0.01, 48).rotateX(Math.PI / 2).translate(SX, G0, SZ), new THREE.RingGeometry(R - 0.15, R + 0.01, 48).rotateX(-Math.PI / 2).translate(SX, G1, SZ))
     group.add(new THREE.Mesh(mergeGeometries(liner.map(flat)), new THREE.MeshStandardMaterial({ map: panelTex, side: THREE.BackSide, roughness: 0.6 })))
+    // the ceiling: darker and matte (the cabin's light hangs just under it), so it doesn't glare over the view
+    group.add(new THREE.Mesh(new THREE.CircleGeometry(R - 0.15, 48).rotateX(Math.PI / 2).translate(SX, FL + 3.45, SZ), new THREE.MeshStandardMaterial({ map: panelTex, color: 0x5a6068, roughness: 0.95 })))
     put(lit(0xdde8ff, 1.3), new THREE.TorusGeometry(2.6, 0.03, 4, 64).rotateX(Math.PI / 2).translate(SX, FL + 3.42, SZ))
     solid(steel, cyl(0.38, 3.45, 16).translate(SX, FL, SZ))
     for (const deg of [30, 150, 210, 330]) {
@@ -1141,8 +1143,11 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     const hatch = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.2), new THREE.MeshBasicMaterial({ color: glow(0xfff0d0, 1.1), fog: false }))
     hatch.position.set(L.x, FL + 1.15, SZ + R + 0.02)
     group.add(hatch)
-    const call = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.2), new THREE.MeshStandardMaterial({ map: plate('LIFT', '#ffb060', 128, 256, '▼ PAD'), roughness: 0.5 }))
-    call.position.set(L.x, FL + 1.05, SZ + R - 0.3)
+    // The call panel, on the glass beside the hatch, where you step out of the lift. Inside the cabin floor's last cell
+    // line: the invisible fence along it would catch your aim before a panel behind it.
+    const edge = Math.floor(L.stops[1][1]) + 1 // that line, just behind where the lift lets you off
+    const call = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.4, 0.08), new THREE.MeshStandardMaterial({ map: plate('LIFT', '#ffb060', 128, 256, '▼ PAD'), roughness: 0.5, emissive: 0xffb060, emissiveIntensity: 0.08 }))
+    call.position.set(L.x, FL + 1.25, edge - 0.06)
     call.userData.lift = true // ride down from the cabin
     colliders.add(call)
   }

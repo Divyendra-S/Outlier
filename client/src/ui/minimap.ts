@@ -546,14 +546,23 @@ export function showMap(m: GameMap) {
 
   marks = svg('g')
   you = svg('g')
-  you.append(
-    svg('path', { d: 'M0,0 L-3.2,-6.5 A7,7 0 0,1 3.2,-6.5 Z', fill: `url(#mm-fov-${id})`, class: 'fov' }),
-    svg('path', { d: 'M0,-1.8 L1.35,1.35 L0,0.6 L-1.35,1.35 Z', class: 'you' }),
-  )
+  // You: an arrow the way you face, in a soft pulsing halo. Drawn bigger on the corner minimap (the whole base in 256 px:
+  // map-sized, it'd be a speck) than on the full-size map.
+  me = svg('g')
+  me.append(svg('circle', { cx: 0, cy: 0, r: 2.2, class: 'halo' }), svg('path', { d: 'M0,-1.8 L1.35,1.35 L0,0.6 L-1.35,1.35 Z', class: 'you' }))
+  you.append(svg('path', { d: 'M0,0 L-3.2,-6.5 A7,7 0 0,1 3.2,-6.5 Z', fill: `url(#mm-fov-${id})`, class: 'fov' }), me)
   s.append(marks, you)
   box.replaceChildren(s)
+  meScale = ''
 }
-export const mapYou = (x: number, z: number, yaw: number) => you.setAttribute('transform', `translate(${x} ${z}) rotate(${(-yaw * 180) / Math.PI})`)
+let me: SVGGElement
+let meScale = ''
+const mapEl = document.getElementById('map')!
+export const mapYou = (x: number, z: number, yaw: number) => {
+  you.setAttribute('transform', `translate(${x} ${z}) rotate(${(-yaw * 180) / Math.PI})`)
+  const k = mapEl.classList.contains('big') ? 'scale(1.2)' : 'scale(2.4)'
+  if (k !== meScale) me.setAttribute('transform', (meScale = k))
+}
 export function mapMarks(tasks: { x: number; z: number }[], fixes: { x: number; z: number }[]) {
   marks.replaceChildren(
     ...tasks.map(p => svg('circle', { cx: p.x, cy: p.z, r: 1.1, class: 'task' })),

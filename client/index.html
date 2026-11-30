@@ -102,6 +102,32 @@
       /* In game */
       #crosshair { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #0008; pointer-events: none; transition: all 0.12s; }
       #crosshair.kill { width: 10px; height: 10px; margin: -5px; background: none; box-shadow: 0 0 0 2px var(--bad), 0 0 12px var(--bad); }
+      /* At a console: a ring that fills over a part you can press */
+      body.docked #crosshair { width: 12px; height: 12px; margin: -6px; background: none; box-shadow: 0 0 0 1.5px #ffffffd0, 0 0 0 3px #0006; }
+      body.docked #crosshair.over { width: 16px; height: 16px; margin: -8px; background: color-mix(in srgb, var(--accent) 35%, transparent); box-shadow: 0 0 0 2px var(--accent), 0 0 14px var(--accent); }
+      body.docked #prompt { top: auto; bottom: 108px; }
+      body.scoping #prompt { bottom: max(12px, calc(50vh - 46vmin)); } /* under the scope ring, clear of its meter */
+      /* Through a scope: the world in a circle, a reticle, the signal */
+      #scope { position: fixed; inset: 0; pointer-events: none; display: none; background: radial-gradient(circle at 50% 50%, transparent 0 36vmin, #000000f0 36.4vmin); }
+      body.scoping #scope { display: block; }
+      body.scoping #crosshair, body.scoping #visor { visibility: hidden; }
+      #scope::before, #scope::after { content: ''; position: fixed; left: 50%; top: 50%; background: #ffffffb0; box-shadow: 0 0 2px #000; }
+      #scope::before { width: 72vmin; height: 1px; transform: translate(-50%, -50%); background: linear-gradient(90deg, transparent, #ffffffb0 20%, transparent 46% 54%, #ffffffb0 80%, transparent); }
+      #scope::after { width: 1px; height: 72vmin; transform: translate(-50%, -50%); background: linear-gradient(transparent, #ffffffb0 20%, transparent 46% 54%, #ffffffb0 80%, transparent); }
+      #scope-ring { position: fixed; left: 50%; top: 50%; width: 5vmin; height: 5vmin; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid #ffffffc0; }
+      #scope-ring.lock { border-color: var(--ok); box-shadow: 0 0 12px var(--ok); }
+      #scope-meter { position: fixed; left: 50%; top: calc(50% + 30vmin); transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #dfe; text-shadow: 0 1px 2px #000; }
+      #scope-meter progress { width: 22vmin; height: 4px; }
+      #scope-lock::-webkit-progress-value { background: var(--accent); }
+      /* The pager: a few lines to and from your team-task partner */
+      #pager { position: fixed; left: 16px; bottom: 16px; width: 280px; display: grid; gap: 6px; padding: 10px 12px; font-size: 12px; }
+      #pager-head { display: flex; justify-content: space-between; color: var(--accent); }
+      #pager-log { display: grid; gap: 3px; }
+      #pager-log div { transition: opacity 1s; overflow-wrap: anywhere; }
+      #pager-log .them { color: #fff; font-weight: 600; } #pager-log .me { color: var(--dim); } #pager-log .err { color: var(--bad); }
+      #pager-log .old { opacity: 0.4; }
+      #pager-form input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: #fff; background: #000a; border: 1px solid var(--accent); border-radius: 2px; outline: none; }
+      @media (prefers-reduced-motion: no-preference) { #pager-log .them:last-child { animation: rise 0.35s both; } }
       #prompt { position: fixed; left: 50%; top: 57%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 8px; border-radius: 2px; background: #08080bd9; border: 1px solid var(--rule); font-size: 13px; pointer-events: none; white-space: nowrap; }
       .panel { background: #08080bd9; backdrop-filter: blur(6px); border: 1px solid var(--rule); border-radius: 3px; }
       #hud { position: fixed; left: 16px; top: 16px; width: 260px; display: grid; gap: 12px; padding: 14px 16px 16px; pointer-events: none; }
@@ -115,6 +141,8 @@
       #tasks { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 12px; }
       #tasks li { display: grid; grid-template-columns: 74px 1fr; gap: 0 8px; }
       #tasks li small { grid-column: 2; color: var(--warn); font-size: 10px; letter-spacing: 0.06em; }
+      #tasks li small.duo { color: var(--accent); }
+      #tasks li small.visual { color: #9ef0d0; letter-spacing: 0.1em; text-transform: uppercase; font-size: 9px; }
       #tasks b { color: var(--dim); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #map { position: fixed; right: 16px; top: 16px; width: 256px; padding: 8px 10px 8px; pointer-events: none; }
       .map-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 1px 6px; }
@@ -123,6 +151,9 @@
       #map svg { display: block; width: 100%; height: auto; }
       #map text { font: 700 2.0px var(--display); letter-spacing: 0.06em; text-transform: uppercase; fill: #f1efe9eb; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #05070be6; stroke-width: 0.65px; }
       #map .you { fill: #fff; stroke: #05070b; stroke-width: 0.45px; }
+      #map .halo { fill: #fff; opacity: 0.22; transform-box: fill-box; transform-origin: center; }
+      @media (prefers-reduced-motion: no-preference) { #map .halo { animation: halo 1.6s ease-out infinite; } }
+      @keyframes halo { from { transform: scale(0.7); opacity: 0.5; } to { transform: scale(1.5); opacity: 0; } }
       #map .task { fill: var(--warn); stroke: #ffc43d66; stroke-width: 1.4px; }
       #map .fix { fill: var(--bad); stroke: #ff335577; stroke-width: 1.6px; }
       @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix { animation: ping 1.2s ease-in-out infinite alternate; } }
@@ -175,42 +206,6 @@
       #game progress { width: 300px; height: 14px; }
       #game p { margin: 0; color: #c4c2c9; font-size: 12px; text-align: center; }
       .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-      .wire { position: absolute; width: 40px; height: 30px; padding: 0; border: 0; border-radius: 2px; }
-      .wire.l { left: 0; } .wire.r { right: 0; }
-      .wire.on { outline: 3px solid #fff; }
-      .card { appearance: none; width: 340px; height: 48px; padding: 0; border-radius: 2px; background: #15151c; }
-      .card::-webkit-slider-thumb { appearance: none; width: 70px; height: 44px; border-radius: 2px; background: var(--ink); cursor: grab; }
-      .card::-moz-range-thumb { width: 70px; height: 44px; border: 0; border-radius: 2px; background: var(--ink); cursor: grab; }
-      .grid { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; }
-      .grid button { height: 64px; padding: 0; }
-      .grid .on { background: var(--accent); color: #000; } .grid .bad { background: var(--bad); }
-      .grid button { font: 800 26px var(--display); }
-      .glyphs { grid-template-columns: repeat(3, 72px); }
-      .glyphs button { height: 72px; padding: 12px; }
-      .carving { width: 64px; height: 64px; padding: 8px; border: 1px solid var(--warn); background: #ffc43d14; }
-      #game .carving svg, #game .glyphs svg { position: static; width: 100%; height: 100%; } /* not the wires overlay */
-      .carving path, .glyphs path { fill: none; stroke: var(--warn); stroke-width: 0.22; stroke-linecap: round; }
-      .glyphs path { stroke: var(--ink); }
-      .switches { display: flex; gap: 14px; }
-      .switches input { appearance: none; width: 40px; height: 80px; margin: 0; padding: 0; border: 1px solid #ffffff40; border-radius: 2px; background: linear-gradient(#15151c 50%, var(--bad) 50%); cursor: pointer; }
-      .switches input:checked { background: linear-gradient(var(--ok) 50%, #15151c 50%); }
-      #game canvas { display: block; border: 1px solid var(--rule); border-radius: 2px; cursor: crosshair; }
-      .scrub { position: relative; width: 320px; height: 190px; }
-      .scrub canvas { position: absolute; inset: 0; }
-      #game .scrub canvas:last-child { cursor: grab; }
-      #game canvas.dial, .dial { width: 300px; }
-      .dial { appearance: none; height: 30px; padding: 0; border-radius: 15px; background: #15151c; }
-      .dial::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px #ffffff22; cursor: grab; }
-      .dial::-moz-range-thumb { width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--ink); cursor: grab; }
-      #game .spectrum svg, #game .spectra svg { position: static; display: block; }
-      .spectrum polyline, .spectra polyline { fill: none; stroke-width: 2; stroke-linejoin: round; }
-      .spectrum { padding: 4px 6px; border: 1px solid var(--warn); background: #ffc43d14; }
-      .spectrum polyline { stroke: var(--warn); }
-      .spectra { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-      .spectra button { display: grid; justify-items: center; gap: 2px; padding: 4px 6px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
-      .spectra polyline { stroke: var(--ink); }
-      .spectra button.bad { background: var(--bad); }
-      #game:has(.spectra) { height: auto; }
 
       /* Security cameras and the admin map */
       #cams { position: fixed; inset: 0; display: grid; grid-template: 1fr 1fr / 1fr 1fr; pointer-events: none; background: repeating-linear-gradient(transparent 0 2px, #00000030 2px 4px); }
@@ -333,6 +328,12 @@
       <div class="act sab" id="a-kill"><kbd>Q</kbd>Kill<b></b></div>
     </div>
     <div id="alert" hidden></div>
+    <div id="scope" aria-hidden="true"><div id="scope-ring"></div><div id="scope-meter"><span id="scope-label"></span><progress id="scope-signal" max="1" value="0" aria-label="Signal"></progress><progress id="scope-lock" max="1" value="0" aria-label="Lock"></progress></div></div>
+    <div id="pager" class="panel" hidden>
+      <div id="pager-head"><span class="label">📟 Pager</span><span id="pager-help" class="label"></span></div>
+      <div id="pager-log" aria-live="polite"></div>
+      <form id="pager-form" hidden><input id="pager-input" autocomplete="off" placeholder="Message your partner…" aria-label="Page your partner" /></form>
+    </div>
     <div id="cams" hidden><div></div><div></div><div></div><div></div><small>Esc to close</small></div>
     <div id="task" class="panel" hidden>
       <h2></h2>

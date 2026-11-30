@@ -123,7 +123,7 @@ test('kill: only a living saboteur, in range, off cooldown, on living crew', () 
 test('tasks: must be yours and you must be standing at it; fake tasks never fill the bar', () => {
   const { r, sab, crew } = game(3)
   const p = r.players.get(crew[0])!
-  const i = [...p.todo].find(i => !STATIONS[i].next)! // a single task, not the first step of a chain
+  const i = [...p.todo].find(i => !STATIONS[i].next && !STATIONS[i].duo && STATIONS[i].game !== 'riddle')! // a plain single task: not a chain's first step, a team half or a riddle
   const notMine = STATIONS.findIndex((_, j) => !p.todo.has(j))
   Object.assign(p, { x: STATIONS[i].x + 20, z: STATIONS[i].z })
   assert.equal(r.task(p.id, i), false, 'too far')
@@ -642,4 +642,163 @@ test('bots: join at the start, marked, count toward the minimum, leave with the 
   r.checkWin()
   r.reset()
   assert.equal(r.players.size, 1)
+})
+
+// ---- Team tasks, riddles, visual tasks ---------------------------------------------------------------------------------
+import { CODE_LEN, KEY_MS, type DuoView } from '../../shared/types'
+import { duos } from '../../shared/maps'
+// A moon round where the first duo is set to `kind` between players a and b (a reads the code, b enters it).
+function duo(kind: 'key' | 'code', n = 4) {
+  const g = moon(n)
+  const [sa, sb] = duos(M).find(([x]) => (M.stations[x].game === 'key') === (kind === 'key'))!
+  const d = g.r.duos[0]
+  for (const [id, i] of [[d.a, d.sa], [d.b, d.sb]] as const) g.P(id).todo.delete(i)
+  Object.assign(d, { kind, sa, sb, read: false, wrong: 0, done: false })
+  g.P(d.a).todo.add(sa)
+  g.P(d.b).todo.add(sb)
+  const at = (id: string, i: number) => place(g.r, id, M.stations[i].x, M.stations[i].z)
+  const view = (id: string) => g.r.state(id, 0).duo as DuoView
+  return { ...g, d, sa, sb, at, view }
+}
+
+test('duos: everyone paired (a saboteur always with a crewmate), one half each, never finished as a plain task', () => {
+  const { r, sab, P } = moon(7)
+  const two = new Set(r.duos.flatMap(d => [d.a, d.b]))
+  assert.equal(r.duos.length, 3, '7 players: three pairs, one odd one out')
+  for (const d of r.duos) assert.ok(!(r.saboteurs.has(d.a) && r.saboteurs.has(d.b)), 'never two saboteurs together')
+  assert.ok(two.has(sab), 'every saboteur has a partner')
+  for (const p of r.players.values()) {
+    assert.equal(p.todo.size, TASKS_PER_PLAYER)
+    const d = r.duoOf(p.id)
+    assert.equal(!!d, two.has(p.id))
+    if (!d) continue
+    const mine = d.a === p.id ? d.sa : d.sb
+    assert.ok(p.todo.has(mine))
+    Object.assign(p, { x: M.stations[mine].x, z: M.stations[mine].z })
+    assert.equal(r.task(p.id, mine), false, 'a duo half is done together, not alone')
+  }
+})
+
+test('duo keys: both held at once for KEY_MS by players at them; letting go or walking off resets; it counts for the crew', () => {
+  const { r, d, sa, sb, at, view, P } = duo('key')
+  at(d.a, sa)
+  at(d.b, sb)
+  assert.equal(r.hold(d.a, sb, 0), false, "not your partner's key")
+  assert.ok(r.hold(d.a, sa, 0))
+  assert.equal(view(d.b).held, true, 'the partner sees it held')
+  assert.equal(r.tick(KEY_MS * 2), false, 'one key alone does nothing')
+  assert.ok(r.hold(d.b, sb, 5000))
+  assert.equal(r.tick(5000 + KEY_MS - 1), false)
+  assert.ok(r.hold(d.b, null, 5000 + KEY_MS - 1), 'let go just before')
+  assert.ok(r.hold(d.b, sb, 8000))
+  place(r, d.b, M.spawn.x, M.spawn.z)
+  assert.equal(r.tick(8000 + KEY_MS), false, 'walked off holding it')
+  at(d.b, sb)
+  assert.ok(r.hold(d.b, sb, 9000))
+  const bar = r.taskBar()
+  assert.ok(r.tick(9000 + KEY_MS))
+  assert.ok(d.done && !P(d.a).todo.has(sa) && !P(d.b).todo.has(sb) && !r.keys.size)
+  assert.equal(r.duoOf(d.a), undefined)
+  const crew = [d.a, d.b].filter(id => !r.saboteurs.has(id)).length
+  assert.equal(r.taskBar(), bar + crew / (3 * TASKS_PER_PLAYER), "each crewmate's half counts, a saboteur's never")
+})
+
+test('duo code: the keypad waits for the reader; only the reader sees it; a wrong code shows on both; the right one does both', () => {
+  const { r, d, sa, sb, at, view, P } = duo('code')
+  at(d.a, sa)
+  at(d.b, sb)
+  const right = d.code
+  assert.equal(right.length, CODE_LEN)
+  assert.equal(r.enter(d.b, sb, right, 0), false, 'nothing to enter: the reader has not read it')
+  assert.equal(view(d.a).code, undefined)
+  assert.ok(r.read(d.a, sa))
+  assert.equal(r.read(d.a, sa), false, 'once is enough')
+  assert.deepEqual(view(d.a).code, right, 'the reader sees it')
+  assert.equal(view(d.b).code, undefined, 'the keypad never shows it')
+  assert.equal(view(d.b).read, true)
+  const wrong = right.map(c => (c % 9) + 1)
+  assert.ok(r.enter(d.b, sb, wrong, 10_000))
+  assert.equal(view(d.a).wrong, 1, 'the reader sees it went in wrong')
+  assert.equal(r.enter(d.b, sb, right, 10_500), false, 'no guessing: a pause between tries')
+  assert.equal(r.enter(d.b, sb, ['x'], 12_000), false, 'garbage')
+  assert.ok(r.enter(d.b, sb, right, 12_000))
+  assert.ok(d.done && !P(d.a).todo.has(sa) && !P(d.b).todo.has(sb))
+})
+
+test('duo code: a partner who has gone (left, or known dead) leaves the other to finish it alone', () => {
+  const g = duo('code')
+  g.at(g.d.a, g.sa)
+  g.at(g.d.b, g.sb)
+  Object.assign(g.P(g.d.a), { alive: false })
+  assert.equal(g.view(g.d.b).solo, undefined, 'dead but not found: nobody knows')
+  Object.assign(g.P(g.d.a), { revealed: true })
+  assert.equal(g.view(g.d.b).solo, true)
+  assert.deepEqual(g.view(g.d.b).code, g.d.code, 'the keypad shows the code now')
+  assert.ok(g.r.enter(g.d.b, g.sb, g.d.code, 0))
+  assert.ok(g.d.done)
+  // the reader alone: reading it is enough once the keypad's player has left
+  const h = duo('code')
+  h.at(h.d.a, h.sa)
+  h.r.leave(h.d.b)
+  assert.ok(h.r.read(h.d.a, h.sa))
+  assert.ok(h.d.done)
+  // keys: a partner gone counts as holding
+  const k = duo('key')
+  k.at(k.d.a, k.sa)
+  k.r.leave(k.d.b)
+  assert.ok(k.r.hold(k.d.a, k.sa, 0))
+  assert.ok(k.r.tick(KEY_MS))
+})
+
+test('pager: to your duo partner only; the living only; not with comms down; not too fast', () => {
+  const { r, d, P } = duo('code')
+  const sent = r.page(d.a, '  4  7 1 9 ', 0)
+  assert.deepEqual(sent, { to: d.b, text: '4 7 1 9' })
+  assert.equal(P(d.b).inbox, '4 7 1 9')
+  assert.equal(r.page(d.a, 'again', 100), 'Too fast')
+  assert.equal(typeof r.page(d.a, 'x'.repeat(200), 5000), 'object')
+  assert.equal(P(d.b).inbox!.length, 60)
+  const loner = [...r.players.keys()].find(id => !r.duoOf(id))
+  if (loner) assert.equal(r.page(loner, 'hi', 9000), 'No partner to page')
+  r.broken = { kind: 'comms', endAt: Infinity }
+  assert.equal(r.page(d.b, 'hi', 9000), 'No signal: comms are down')
+  r.broken = undefined
+  P(d.b).alive = false
+  assert.equal(r.page(d.b, 'it was them', 9000), 'No signal', 'a ghost cannot tell')
+})
+
+test('riddle: read at its station, about another room; its cache is in that room; finished there, not at the station', () => {
+  const { r, crew, P } = moon(4)
+  const i = M.stations.findIndex(s => s.game === 'riddle')
+  const c = P(crew[0])
+  c.todo.add(i)
+  place(r, c.id, M.spawn.x, M.spawn.z)
+  assert.equal(r.read(c.id, i), false, 'too far')
+  place(r, c.id, M.stations[i].x, M.stations[i].z)
+  assert.equal(r.task(c.id, i), false, 'not at the station')
+  assert.ok(r.read(c.id, i))
+  const h = c.hunt!
+  const answer = M.riddles.find(x => x.text === h.riddle)!
+  assert.notEqual(answer.room, M.stations[i].room)
+  assert.equal(grid(M).at(Math.floor(h.x), Math.floor(h.z))!.name, answer.room, 'the cache is in the room the riddle names')
+  assert.deepEqual(r.state(c.id, 0).hunt, h)
+  assert.equal(r.state(crew[1], 0).hunt, undefined, 'nobody else knows')
+  assert.equal(r.read(c.id, i), false, 'one riddle at a time')
+  assert.equal(r.task(c.id, i), false, 'still at the station')
+  place(r, c.id, h.x, h.z)
+  assert.ok(r.task(c.id, i))
+  assert.ok(!c.todo.has(i) && !c.hunt)
+})
+
+test('visual tasks: seen by everyone when a living crewmate does one; never when a saboteur fakes it, or a ghost does it', () => {
+  const { r, sab, crew, P } = moon(4)
+  const i = M.stations.findIndex(s => s.visual === 'scan')
+  for (const id of [sab, ...crew.slice(0, 2)]) P(id).todo.add(i), place(r, id, M.stations[i].x, M.stations[i].z)
+  assert.ok(r.task(sab, i))
+  assert.deepEqual(r.fxs, [], "a saboteur's fake shows nothing")
+  assert.ok(r.task(crew[0], i))
+  assert.deepEqual(r.fxs, [{ station: i, by: crew[0] }])
+  P(crew[1]).alive = false
+  assert.ok(r.task(crew[1], i))
+  assert.equal(r.fxs.length, 1, 'ghosts are unseen')
 })
