@@ -11,6 +11,8 @@ import {
   saboteurCount,
   shuffle,
   type Body,
+  type ClueClip,
+  type ClueMove,
   type Meeting,
   type Move,
   type PlayerInfo,
@@ -37,6 +39,7 @@ interface Player {
   chatAt: number // ms timestamp of the last chat message (spam limit)
   vent?: number // hiding in this vent (saboteurs)
   voice: boolean // voice chat on
+  cam: boolean // webcam on (VHS video meet)
   air: number // m off the floor, mid-hop (only for drawing them: the server keeps to the map's floor)
   suit: boolean // wearing a space suit (the moon); also only for drawing them
 }
@@ -51,6 +54,10 @@ const SLACK = 1.5 // m between centres beyond your aim reach: target size + the 
 const RANGE = REACH + SLACK
 const FIRST_KILL = 10_000 // ms into the round
 const CHAT_GAP = 500 // ms between one player's chat messages
+const CLUE_SAMPLE_MS = 200 // 5 Hz movement sampling for overhead CCTV clues
+const CLUE_WINDOW_MS = 30_000 // keep last 30 s of footage
+const CLUE_SKIP_MS = 4_000 // corrupted tape skip duration
+const CLUE_CAM_RADIUS = 14 // m around camera target
 const spawnAt = (s: { x: number; z: number }, i: number) => ({ x: s.x + 2 * Math.cos((i * Math.PI) / 5), z: s.z + 2 * Math.sin((i * Math.PI) / 5) })
 
 // One room's state. Pure (no sockets, time passed in) so it can be unit-tested.
@@ -68,6 +75,10 @@ export class Room {
   sabAt = 0 // ms timestamp when the next sabotage is ready
   winner: RoomState['winner']
   settings: Settings = { ...DEFAULTS }
+  private clueFrames: { at: number; moves: ClueMove[] }[] = []
+  private clueEvents: { at: number; x: number; z: number }[] = []
+  private lastClueAt = 0
+  clues: ClueClip[] = []
 
   constructor(
     public code: string,
@@ -89,7 +100,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, air: 0, suit: false }
+    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -168,6 +179,7 @@ export class Room {
     t.alive = false
     a.killAt = now + this.settings.killCooldown * 1000
     this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color })
+    this.clueEvents.push({ at: now, x: t.x, z: t.z })
   }
 
   // Report a body you're standing at, or (body null) press the emergency button at the table, once per round.
@@ -180,6 +192,8 @@ export class Room {
     if (body === null && this.broken?.kind === 'meltdown') return 'Not during a meltdown'
     if (this.dist(p, found ?? this.m.spawn) > RANGE) return 'Too far'
     if (body === null) p.button = false
+    this.recordClue(now, true)
+    this.clues = this.buildClues(now)
     this.phase = 'meeting'
     this.meeting = { caller: id, body: found?.id, stage: 'discuss', endAt: now + this.settings.discuss * 1000, votes: new Map() }
     this.bodies = []
@@ -201,6 +215,7 @@ export class Room {
 
   // Moves a meeting through its stages. Returns true when the stage changed (sync, then check for a win).
   tick(now: number): boolean {
+    if (this.phase === 'playing') this.recordClue(now)
     if (this.doors && now >= this.doors.endAt) return (this.doors = undefined), true
     if (this.phase === 'playing' && (this.broken?.endAt ?? Infinity) <= now) return true // meltdown: checkWin ends the round
     const m = this.meeting
@@ -216,8 +231,9 @@ export class Room {
       Object.assign(m, { stage: 'result', endAt: now + RESULT_MS, ejected: out?.id })
     } else if (m.stage === 'result' && now >= m.endAt) {
       this.meeting = undefined
+      this.clues = []
       this.phase = 'playing'
-      for (const p of this.players.values()) p.killAt = now + this.settings.killCooldown * 1000
+      for (const p of this.players.values()) (p.killAt = now + this.settings.killCooldown * 1000), (p.cam = false)
     } else return false
     return true
   }
@@ -234,7 +250,7 @@ export class Room {
   }
 
   // Saboteurs: hide in a vent you're standing on, hop to another vent of its group, or (null) climb out.
-  vent(id: string, i: number | null): boolean {
+  vent(id: string, i: number | null, now = Date.now()): boolean {
     const p = this.players.get(id)
     if (this.phase !== 'playing' || !p?.alive || !this.saboteurs.has(id)) return false
     if (i === null) {
@@ -246,6 +262,7 @@ export class Room {
     const from = p.vent === undefined ? undefined : this.m.vents[p.vent]
     if (!v || i === p.vent || (from ? from.group !== v.group : this.dist(p, v) > RANGE)) return false
     Object.assign(p, { vent: i, x: v.x, z: v.z })
+    this.clueEvents.push({ at: now, x: v.x, z: v.z })
     return true
   }
 
@@ -330,7 +347,66 @@ export class Room {
 
   private respawn() {
     this.seat()
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, todo: new Set() })
+    this.clueFrames = []
+    this.clueEvents = []
+    this.clues = []
+    this.lastClueAt = 0
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set() })
+  }
+
+  private recordClue(now: number, force = false) {
+    if (!force && now - this.lastClueAt < CLUE_SAMPLE_MS) return
+    this.lastClueAt = now
+    const moves: ClueMove[] = [...this.players.values()]
+      .filter(p => p.alive && p.vent === undefined)
+      .map(p => [p.color, p.x, p.z, p.yaw, p.air, p.suit ? 1 : 0])
+    this.clueFrames.push({ at: now, moves })
+    const cutoff = now - CLUE_WINDOW_MS
+    while (this.clueFrames.length && this.clueFrames[0].at < cutoff) this.clueFrames.shift()
+    while (this.clueEvents.length && this.clueEvents[0].at < cutoff) this.clueEvents.shift()
+  }
+
+  private buildClues(now: number): ClueClip[] {
+    if (this.clueFrames.length < 2 || !this.m.cams.length) return []
+    const start = this.clueFrames[0].at
+    const duration = Math.max(1000, now - start)
+    const scored = this.m.cams.map((c, cam) => {
+      let score = 0
+      let hotAt = start + duration * 0.5
+      let bestFrameScore = -1
+      for (const f of this.clueFrames) {
+        const near = f.moves.filter(([, x, z]) => Math.hypot(x - c.lx, z - c.lz) <= CLUE_CAM_RADIUS).length
+        score += near
+        if (near > bestFrameScore) {
+          bestFrameScore = near
+          hotAt = f.at
+        }
+      }
+      for (const ev of this.clueEvents) {
+        if (Math.hypot(ev.x - c.lx, ev.z - c.lz) <= CLUE_CAM_RADIUS) {
+          score += 25
+          hotAt = ev.at
+        }
+      }
+      return { cam, score, hotAt }
+    })
+    scored.sort((a, b) => b.score - a.score)
+    const picked = scored.filter(s => s.score > 0).slice(0, 2)
+    if (!picked.length) picked.push(scored[0])
+
+    return picked.map(({ cam, hotAt }, idx) => {
+      const skips =
+        duration >= 8_000
+          ? (() => {
+              const at = Math.round(Math.min(Math.max(hotAt - start - CLUE_SKIP_MS * 0.4, 2000), duration - CLUE_SKIP_MS - 1500))
+              return [{ at, to: at + CLUE_SKIP_MS }]
+            })()
+          : []
+      const frames = this.clueFrames
+        .map(f => ({ t: Math.round(f.at - start), moves: f.moves }))
+        .filter(f => !skips.some(s => f.t >= s.at && f.t < s.to))
+      return { id: `clue-${idx + 1}`, cam, duration: Math.round(duration), frames, skips }
+    })
   }
 
   // What one player is allowed to know.
@@ -343,7 +419,7 @@ export class Room {
     const result = m?.stage === 'result'
     const s = this.broken
     const players = [...this.players.values()].map(p => {
-      const info: PlayerInfo = { id: p.id, name: p.name, color: p.color, voice: p.voice }
+      const info: PlayerInfo = { id: p.id, name: p.name, color: p.color, voice: p.voice, cam: p.cam }
       if (seesRoles && this.saboteurs.has(p.id)) info.saboteur = true
       if ((seesDead || p === me || p.revealed) && !p.alive) info.dead = true
       return info
@@ -375,6 +451,7 @@ export class Room {
       sabIn: this.saboteurs.has(viewer) ? Math.max(0, this.sabAt - now) : 0,
       vent: me?.vent,
       winner: this.winner,
+      clues: this.phase === 'meeting' ? this.clues : undefined,
     }
   }
 

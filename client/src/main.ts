@@ -18,7 +18,8 @@ import { FinishShader, GRADES, adaptive } from './post'
 import { ambient, ambientOn, breathe, listener, outside, play, toggleMute } from './sound'
 import { renderHud, splash, taskLabel } from './ui/hud'
 import { flipVoice, renderRoom } from './ui/lobby'
-import { renderMeeting } from './ui/meeting'
+import { renderMeeting, setCluesOpener } from './ui/meeting'
+import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
 import { adminMap, mapMarks, mapYou, showMap, toggleMap } from './ui/minimap'
 import { updateVoice, voiceOn } from './voice'
@@ -310,6 +311,7 @@ const resume = () => {
   player.controls.lock() // allowed without a click, since we released the mouse ourselves
 }
 addEventListener('keydown', e => {
+  if (e.code === 'Escape' && isCluesOpen()) return closeClues()
   if (e.code === 'Escape' && busy()) return resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (!player.controls.isLocked) return
@@ -419,7 +421,10 @@ renderer.setAnimationLoop(t => {
   aim()
   if (watching === 'cams' && !camsBox.classList.contains('off')) renderCams()
   else composer.render()
+  if (isCluesOpen()) tickClues(dt)
 })
+
+setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
 
 if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer }) // console debugging
 
@@ -479,7 +484,7 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
     overlay.hidden = true
     return
   }
-  if (prev === 'meeting' || busy()) resume() // back in the game: grab the mouse again
+  if (prev === 'meeting' || busy()) closeClues(), resume() // back in the game: grab the mouse again
   if (r.phase === 'playing' && prev === 'meeting') return
   if (r.phase === 'playing' && me?.saboteur) {
     const allies = r.players.filter(p => p.saboteur && p !== me).map(p => p.name)

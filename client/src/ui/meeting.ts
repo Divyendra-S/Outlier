@@ -1,23 +1,73 @@
-import { COLORS, type RoomState } from '../../../shared/types'
+import { COLORS, type ClueClip, type RoomState } from '../../../shared/types'
 import { socket } from '../net'
+import { drawVhsFrame } from '../vhs'
+import { camOn, getLocalVideo, getRemoteVideo, toggleCam } from '../voice'
 import { splash } from './hud'
 import { hex } from './lobby'
 
-// Meeting panel: who called it, the stage timer, vote cards, chat. The server runs the stages.
+// Meeting panel: who called it, the stage timer, vote cards, VHS webcam feeds, clue tape launcher, chat.
 const $ = (id: string) => document.getElementById(id)!
 const box = $('meeting')
 const log = $('m-log')
 const skip = $('m-skip') as HTMLButtonElement
 const input = $('m-input') as HTMLInputElement
+const camBtn = $('m-cam') as HTMLButtonElement
+const cluesBtn = $('m-clues') as HTMLButtonElement
 const EJECT_MS = 5000 // the end of the result stage is the ejection screen
 let room: RoomState | undefined
 let endAt = 0 // this stage's end, on the local clock
+let openCluesCb: ((clips: ClueClip[]) => void) | undefined
+
+const videoEls = new Map<string, HTMLVideoElement>()
+const feedCanvases = new Map<string, HTMLCanvasElement>()
+
+export function setCluesOpener(cb: (clips: ClueClip[]) => void) {
+  openCluesCb = cb
+}
 
 const player = (id?: string) => room?.players.find(p => p.id === id)
 const name = (id?: string) => player(id)?.name ?? 'Someone'
 const ejecting = () => room?.meeting?.stage === 'result' && endAt - performance.now() < EJECT_MS
 const dots = (ids: string[]) =>
   ids.map(id => Object.assign(document.createElement('i'), { title: name(id), style: `background:${hex(COLORS[player(id)?.color ?? 8])}` }))
+
+camBtn.onclick = async () => {
+  camBtn.disabled = true
+  try {
+    await toggleCam()
+  } catch {
+    camBtn.textContent = 'VHS Cam: Blocked'
+  } finally {
+    camBtn.disabled = false
+    syncCamBtn()
+  }
+}
+
+cluesBtn.onclick = () => {
+  if (room?.clues?.length) openCluesCb?.(room.clues)
+}
+
+function syncCamBtn() {
+  const on = camOn()
+  camBtn.textContent = on ? 'VHS Cam: On' : 'VHS Cam: Off'
+  camBtn.classList.toggle('on', on)
+}
+
+function videoFor(id: string, stream: MediaStream): HTMLVideoElement {
+  let v = videoEls.get(id)
+  if (!v) {
+    v = document.createElement('video')
+    v.muted = true
+    v.playsInline = true
+    v.autoplay = true
+    videoEls.set(id, v)
+  }
+  if (v.srcObject !== stream) {
+    v.srcObject = stream
+    v.play().catch(() => {})
+  }
+  return v
+}
 
 $('m-form').onsubmit = e => {
   e.preventDefault()
@@ -46,27 +96,69 @@ setInterval(() => {
   splash(out ? `${out} was ejected` : 'No one was ejected', !out ? 'Tie or skipped.' : m.saboteur === undefined ? 'Their role stays secret.' : `${out} was ${m.saboteur ? '' : 'not '}a saboteur.`, m.saboteur ? 'sab' : '', EJECT_MS)
 }, 250)
 
+// Render live WebRTC webcams through the VHS filter at ~15 fps while the meeting panel is visible
+setInterval(() => {
+  if (box.hidden || !room?.meeting) return
+  for (const [id, canvas] of feedCanvases) {
+    const stream = id === room.you ? getLocalVideo() : getRemoteVideo(id)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) continue
+    if (!stream) {
+      drawVhsFrame(ctx, null, { glitch: 0.75, stamp: 'NO SIGNAL' })
+      continue
+    }
+    const v = videoFor(id, stream)
+    if (v.readyState >= 2) drawVhsFrame(ctx, v, { glitch: 0.04, stamp: id === room.you ? 'LIVE · YOU' : 'LIVE' })
+    else drawVhsFrame(ctx, null, { glitch: 0.5, stamp: 'SYNC...' })
+  }
+}, 66)
+
 export function renderMeeting(r: RoomState) {
   const m = r.meeting
   if (m && !room?.meeting) log.replaceChildren(), setTimeout(() => input.focus()) // a new meeting
   room = r
   endAt = performance.now() + (m?.endIn ?? 0)
   box.hidden = !m || ejecting()
-  if (!m) return
+  if (!m) {
+    feedCanvases.clear()
+    return
+  }
+  syncCamBtn()
+  cluesBtn.hidden = !r.clues?.length
+  cluesBtn.textContent = `CCTV Clues (${r.clues?.length ?? 0})`
+
   const me = player(r.you)
   const canVote = m.stage === 'vote' && !me?.dead && !m.voted.includes(r.you)
   const votersFor = (t: string) => Object.keys(m.votes ?? {}).filter(v => m.votes![v] === t)
   $('m-title').textContent = m.body ? `${name(m.caller)} found ${name(m.body)}'s body` : `${name(m.caller)} called an emergency meeting`
+
+  const nextIds = new Set<string>()
   $('m-cards').replaceChildren(
     ...r.players.map(p => {
       const b = Object.assign(document.createElement('button'), { className: (p.dead ? 'dead' : '') + (p.id === m.ejected ? ' out' : '') })
       b.style.setProperty('--c', hex(COLORS[p.color]))
       b.disabled = !canVote || !!p.dead
       b.onclick = () => socket.emit('vote', p.id)
-      b.append(p.name + (p.id === r.you ? ' (you)' : ''), m.voted.includes(p.id) ? ' ✓' : '', ...dots(votersFor(p.id)))
+
+      const row = Object.assign(document.createElement('span'), { className: 'card-row' })
+      row.append(p.name + (p.id === r.you ? ' (you)' : ''), m.voted.includes(p.id) ? ' ✓' : '', ...dots(votersFor(p.id)))
+      b.append(row)
+
+      const showCam = !!p.cam && (me?.dead || !p.dead)
+      if (showCam) {
+        nextIds.add(p.id)
+        let canvas = feedCanvases.get(p.id)
+        if (!canvas) {
+          canvas = Object.assign(document.createElement('canvas'), { className: 'vhs-feed', width: 180, height: 135 })
+          feedCanvases.set(p.id, canvas)
+        }
+        b.append(canvas)
+      }
       return b
     }),
   )
+  for (const id of feedCanvases.keys()) if (!nextIds.has(id)) feedCanvases.delete(id)
+
   skip.disabled = !canVote
   skip.replaceChildren('Skip vote', ...dots(votersFor('')))
   input.placeholder = me?.dead ? 'Ghost chat: only ghosts see this' : 'Chat'
