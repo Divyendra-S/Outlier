@@ -1,26 +1,96 @@
+import { MAPS, grid } from '../../shared/maps'
 import type { RoomState } from '../../shared/types'
 import { seen, socket } from './net'
+import { audioCtx as ctx, play, radioStatic } from './sound'
 
-// Proximity voice over a WebRTC mesh (fine for 10 players); the server only relays the handshake.
+// Proximity voice + optional VHS meeting webcam over a WebRTC mesh (fine for 10 players); the server only relays the handshake.
 // Who you hear: everyone in the lobby; in play, only people you can see, fading out with distance
 // (so the living never hear ghosts or a saboteur in a vent); in meetings the living hear the living, ghosts hear everyone.
+// On the Moon sound doesn't carry in vacuum: outside, nobody hears you near them. Anyone in a space suit is on the suit
+// radio instead, wherever they are: a narrow, crackly band, a squelch click as each transmission opens and closes,
+// static under it; the comms sabotage leaves only the static.
 // ponytail: STUN only, no TURN server, so a strict NAT (some phone hotspots, offices) can't connect; add TURN if someone can't hear.
 // ponytail: muting is done by the listener, so a hacked client could hear everyone.
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }]
 const RANGE = 9 // m
-type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement; chain: Promise<unknown> }
+// The radio: the voice through Web Audio (the <audio> element stays on, at volume 0: Chrome only feeds a remote
+// WebRTC stream to Web Audio while a media element plays it), band-limited and clipped, with a level gate to hear
+// when they start and stop talking. Made the first time it's needed.
+type Radio = { level: AnalyserNode; voice: GainNode; open: boolean; quiet: number; buf: Float32Array<ArrayBuffer> }
+type Peer = {
+  pc: RTCPeerConnection
+  audio: HTMLAudioElement
+  videoStream?: MediaStream
+  videoSender?: RTCRtpSender
+  chain: Promise<unknown>
+  radio?: Radio
+  on: boolean // on the suit radio
+}
 const peers = new Map<string, Peer>()
 let mic: MediaStream | undefined
+let camStream: MediaStream | undefined
 
 export const voiceOn = () => !!mic
+export const camOn = () => !!camStream
+export const getLocalVideo = () => camStream
+export const getRemoteVideo = (id: string) => peers.get(id)?.videoStream
 
 export async function toggleVoice() {
   if (mic) {
     for (const t of mic.getTracks()) t.stop()
     mic = undefined
-    for (const id of peers.keys()) drop(id)
-  } else mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    if (!camStream) for (const id of peers.keys()) drop(id)
+  } else {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    for (const [id, p] of peers) {
+      for (const t of mic.getTracks()) p.pc.addTrack(t, mic)
+      renegotiate(id, p)
+    }
+  }
   socket.emit('voice', !!mic)
+}
+
+export async function toggleCam() {
+  if (camStream) {
+    stopCamStream()
+  } else {
+    camStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 } },
+      audio: false,
+    })
+    const track = camStream.getVideoTracks()[0]
+    for (const [id, p] of peers) {
+      if (p.videoSender) await p.videoSender.replaceTrack(track)
+      else {
+        p.videoSender = p.pc.addTrack(track, camStream)
+        renegotiate(id, p)
+      }
+    }
+  }
+  socket.emit('cam', !!camStream)
+}
+
+export function stopCam() {
+  if (!camStream) return
+  stopCamStream()
+  socket.emit('cam', false)
+}
+
+function stopCamStream() {
+  if (!camStream) return
+  for (const t of camStream.getTracks()) t.stop()
+  camStream = undefined
+  for (const p of peers.values()) {
+    if (p.videoSender) p.videoSender.replaceTrack(null).catch(() => {})
+  }
+}
+
+function renegotiate(id: string, p: Peer) {
+  queue(p, async () => {
+    if (p.pc.signalingState !== 'stable') return
+    await p.pc.setLocalDescription()
+    socket.emit('signal', id, { sdp: p.pc.localDescription!.toJSON() })
+  })
 }
 
 function peer(id: string): Peer {
@@ -29,11 +99,23 @@ function peer(id: string): Peer {
   const pc = new RTCPeerConnection({ iceServers: ICE })
   const audio = new Audio() // a media element (not Web Audio), so the browser's echo cancellation works on speakers
   audio.autoplay = true
-  pc.ontrack = e => (audio.srcObject = e.streams[0])
+  p = { pc, audio, chain: Promise.resolve(), on: false }
+  pc.ontrack = e => {
+    const stream = e.streams[0] ?? new MediaStream([e.track])
+    if (e.track.kind === 'audio') {
+      p!.audio.srcObject = stream
+      p!.radio?.voice.disconnect() // a new stream: plug the radio into it afresh
+      p!.radio = undefined
+    } else if (e.track.kind === 'video') p!.videoStream = stream
+  }
   pc.onicecandidate = e => e.candidate && socket.emit('signal', id, { candidate: e.candidate.toJSON() })
   pc.onconnectionstatechange = () => pc.connectionState === 'failed' && drop(id) // the lower id calls again on the next update
-  for (const t of mic!.getTracks()) pc.addTrack(t, mic!)
-  peers.set(id, (p = { pc, audio, chain: Promise.resolve() }))
+  if (mic) for (const t of mic.getTracks()) pc.addTrack(t, mic)
+  if (camStream) {
+    const vt = camStream.getVideoTracks()[0]
+    if (vt) p.videoSender = pc.addTrack(vt, camStream)
+  }
+  peers.set(id, p)
   return p
 }
 
@@ -42,16 +124,68 @@ function drop(id: string) {
   if (!p) return
   p.pc.close()
   p.audio.srcObject = null
+  p.videoStream = undefined
+  p.radio?.voice.disconnect()
   peers.delete(id)
 }
+
+// The radio's band: 300-3000 Hz, a little overdriven.
+const curve = new Float32Array(Array.from({ length: 257 }, (_, i) => Math.tanh(((i - 128) / 128) * 2.2) / Math.tanh(2.2)))
+function radio(p: Peer): Radio | undefined {
+  const stream = p.audio.srcObject
+  if (p.radio || !(stream instanceof MediaStream) || !stream.getAudioTracks().length) return p.radio
+  const src = ctx.createMediaStreamSource(stream)
+  const level = new AnalyserNode(ctx, { fftSize: 512 })
+  const voice = new GainNode(ctx, { gain: 0 })
+  src.connect(level)
+  src
+    .connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: 300, Q: 0.7 }))
+    .connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 3000, Q: 0.7 }))
+    .connect(new GainNode(ctx, { gain: 2.5 }))
+    .connect(new WaveShaperNode(ctx, { curve, oversample: '2x' }))
+    .connect(voice)
+    .connect(ctx.destination)
+  return (p.radio = { level, voice, open: false, quiet: 0, buf: new Float32Array(512) })
+}
+// The static under transmissions: one loop for everyone, up while anyone's on air.
+let hiss: GainNode | undefined
+const staticBed = () => {
+  if (hiss) return hiss
+  hiss = new GainNode(ctx, { gain: 0 })
+  const src = new AudioBufferSourceNode(ctx, { buffer: radioStatic(), loop: true })
+  src.connect(new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 1800, Q: 0.6 })).connect(hiss).connect(ctx.destination)
+  src.start()
+  return hiss
+}
+let jammed = false // comms down: static only
+// Twenty times a second: who's talking on the radio (a level gate, held open through the gaps between words).
+setInterval(() => {
+  let live = 0
+  for (const p of peers.values()) {
+    const r = p.radio
+    if (!r) continue
+    if (!p.on) {
+      if (r.open) r.open = false
+      continue
+    }
+    r.level.getFloatTimeDomainData(r.buf)
+    let sum = 0
+    for (const v of r.buf) sum += v * v
+    const loud = Math.sqrt(sum / r.buf.length) > 0.02
+    r.quiet = loud ? 0 : r.quiet + 50
+    const open = loud || (r.open && r.quiet < 400)
+    if (open !== r.open) (r.open = open), play('click', undefined, jammed ? 0.5 : 0.3)
+    if (open) live++
+  }
+  if (hiss || live) staticBed().gain.setTargetAtTime(live ? (jammed ? 0.35 : 0.04) : 0, ctx.currentTime, 0.05)
+}, 50)
 
 // Signals are handled one at a time per peer, in order: a candidate must not land before its offer.
 const queue = (p: Peer, f: () => Promise<unknown>) => (p.chain = p.chain.then(f).catch(() => {}))
 
 socket.on('signal', (from, data) => {
-  if (!mic || typeof data !== 'object' || !data) return
+  if (typeof data !== 'object' || !data) return
   const { sdp, candidate } = data as { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
-  if (sdp?.type === 'offer') drop(from) // a fresh call: start clean
   const p = peer(from)
   queue(p, async () => {
     if (candidate) return p.pc.addIceCandidate(candidate)
@@ -63,10 +197,23 @@ socket.on('signal', (from, data) => {
   })
 })
 
-// A few times a second: call whoever turned voice on (the lower id calls, so two never call each other), hang up on
-// whoever turned it off, and set each voice's volume.
-export function updateVoice(r: RoomState | undefined, x: number, z: number) {
-  const want = new Set(mic && r ? r.players.filter(p => p.voice && p.id !== r.you).map(p => p.id) : [])
+// A few times a second: call whoever turned voice or meeting cam on (the lower id calls, so two never call each other),
+// hang up on whoever turned it off, and set each voice's volume. suit: you're in a space suit (so on the radio).
+export function updateVoice(r: RoomState | undefined, x: number, z: number, suit = false) {
+  if (r && r.phase !== 'meeting' && camStream) stopCam()
+  const me = r?.players.find(p => p.id === r.you)
+  const inMeeting = r?.phase === 'meeting'
+  const myCam = inMeeting && !!camStream
+  const myVoice = !!mic
+  const want = new Set<string>()
+  if (r) {
+    for (const p of r.players) {
+      if (p.id === r.you) continue
+      const theirCam = inMeeting && !!p.cam
+      const bothVoice = myVoice && !!p.voice
+      if (bothVoice || myCam || theirCam) want.add(p.id)
+    }
+  }
   for (const id of peers.keys()) if (!want.has(id)) drop(id)
   for (const id of want)
     if (!peers.has(id) && r!.you < id) {
@@ -77,13 +224,24 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number) {
       })
     }
   if (!r) return
-  const me = r.players.find(p => p.id === r.you)
-  const near = new Map(seen().map(p => [p.id, Math.hypot(p.x - x, p.z - z)]))
+  const { at } = grid(MAPS[r.map])
+  const vacuum = (x: number, z: number) => at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
+  const out = vacuum(x, z)
+  const others = new Map(seen().map(p => [p.id, p]))
+  jammed = r.sabotage?.kind === 'comms'
   for (const [id, p] of peers) {
     const them = r.players.find(o => o.id === id)
+    const o = others.get(id)
+    // On the radio: in play, both of you suited and alive (the living only ever see the living: never a ghost's radio).
+    p.on = !!mic && r.phase === 'playing' && suit && !me?.dead && !!o?.suit && !o.ghost
+    const near = o && !out && !vacuum(o.x, o.z) ? Math.max(0, 1 - Math.hypot(o.x - x, o.z - z) / RANGE) : 0 // no air, no sound
     p.audio.volume =
-      r.phase === 'lobby' || r.phase === 'over' ? 1
+      !mic ? 0
+      : r.phase === 'lobby' || r.phase === 'over' ? 1
       : r.phase === 'meeting' ? (me?.dead || !them?.dead ? 1 : 0)
-      : Math.max(0, 1 - (near.get(id) ?? Infinity) / RANGE)
+      : p.on ? 0 // the radio carries it (both at once would echo)
+      : near
+    const set = p.on ? radio(p) : p.radio
+    set?.voice.gain.setTargetAtTime(p.on && !jammed ? 1 : 0, ctx.currentTime, 0.05)
   }
 }

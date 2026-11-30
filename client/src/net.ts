@@ -17,21 +17,35 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 const DELAY = 100 // ms behind the server: two ticks
 let clock: number | undefined // our clock minus the server's, as of the quickest update lately
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
-type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[] }
+type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
 
-function nameTag(text: string, data: object) {
-  const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 64 })
+// A name tag: the name on a dark pill, a dot of their color. Below the bloom threshold, so tags don't glow.
+function nameTag(text: string, color: number, data: object) {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 512, height: 96 })
   const g = canvas.getContext('2d')!
-  g.font = 'bold 36px system-ui, sans-serif'
-  g.textAlign = 'center'
-  g.fillStyle = '#ccc' // below the bloom threshold, so tags don't glow
-  g.fillText(text, 128, 44)
-  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) }))
-  tag.scale.set(1, 0.25, 1)
-  tag.position.y = 2.25
+  g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
+  const name = text.length > 16 ? text.slice(0, 15) + '…' : text
+  const w = Math.min(500, g.measureText(name).width + 84)
+  const x = (512 - w) / 2
+  g.fillStyle = 'rgba(8, 10, 16, 0.62)'
+  g.beginPath()
+  g.roundRect(x, 14, w, 68, 34)
+  g.fill()
+  g.fillStyle = '#' + new THREE.Color(color).getHexString()
+  g.beginPath()
+  g.arc(x + 36, 48, 11, 0, Math.PI * 2)
+  g.fill()
+  g.fillStyle = '#d8dce4'
+  g.textBaseline = 'middle'
+  g.fillText(name, x + 60, 50)
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }))
+  tag.scale.set(1.2, 0.225, 1)
+  tag.position.y = 2.28
   tag.userData = data
   return tag
 }
@@ -45,10 +59,10 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
     if (!a) {
       const data = { id: p.id } // for aiming (kills)
       const c = character(style, COLORS[p.color], data)
-      c.group.add(nameTag(p.name, data))
+      c.group.add(nameTag(p.name, COLORS[p.color], data))
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [] }))
+      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }))
     }
     a.c.suit.color.setHex(COLORS[p.color])
     a.ghost = !!p.dead // other ghosts, as seen by a ghost
@@ -56,8 +70,9 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
   }
 }
 
-// Where the people you can see are (the server only sends you those): for voice and the admin map.
-export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(([id, a]) => ({ id, x: a.x, z: a.z }))
+// Where the people you can see are (the server only sends you those): for voice and the admin map. suit: in a space
+// suit, so on the radio.
+export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(([id, a]) => ({ id, x: a.x, z: a.z, suit: a.suit, ghost: a.ghost }))
 export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
 
 // Bodies fall where the kill happened and lie there until the next meeting.
@@ -69,11 +84,13 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
   const added = list.filter(b => !bodies.has(b.id))
   for (const b of added) {
     const c = character(style, COLORS[b.color], { body: b.id }) // for aiming (reports)
-    c.legs[0].rotation.x = 0.4
-    c.arms[1].rotation.x = -1.2
+    c.dead()
+    c.legs[0].rotation.x = 0.3 // a knee up, one arm flung over the head, the other out to the side
+    c.arms[1].rotation.x = 2.9
+    c.arms[0].rotation.z = -0.7
     c.group.position.y = -0.9 // pivot round the waist, so it falls onto the spot
     const pivot = new THREE.Group().add(c.group)
-    pivot.rotation.order = 'YXZ' // fall forward first, then face a random way
+    pivot.rotation.order = 'YXZ' // fall over backward first (face up: you see the crossed-out eyes), then face a random way
     pivot.rotation.y = Math.random() * Math.PI * 2
     c.suited(vacuum(style, b.x, b.z))
     const y = grid(MAPS[style]).h(b.x, b.z) ?? 0
@@ -90,12 +107,13 @@ socket.on('moves', (moves, at) => {
   const now = performance.now()
   clock = clock === undefined ? now - at : Math.min(now - at, clock + 0.5) // a quicker update takes over; a slower route creeps it up
   const seen = new Set<string>()
-  for (const [id, x, z, yaw, air = 0, suit = 0] of moves) {
+  for (const [id, x, z, yaw, air = 0, suit = 0, carry = ''] of moves) {
     const a = avatars.get(id)
     if (!a) continue
     seen.add(id)
-    Object.assign(a, { x, z, yaw })
+    Object.assign(a, { x, z, yaw, suit: !!suit })
     a.c.suited(!!suit)
+    a.c.carry(carry || undefined)
     const g = a.c.group
     const last = a.snaps.at(-1)
     if (!g.visible || !last || Math.hypot(x - last.x, z - last.z) > 3) {
@@ -108,6 +126,19 @@ socket.on('moves', (moves, at) => {
   }
   for (const [id, a] of avatars) if (!seen.has(id)) a.c.group.visible = false
 })
+
+// At a console the camera leans in over it: anyone standing right there (at your elbow, or in the panel's way) is
+// veiled from your view meanwhile, on another layer, so they still count as seen and can still be aimed at after.
+const veiled = new Set<string>()
+export function veil(near?: { x: number; z: number }, r = 1.1) {
+  for (const [id, a] of avatars) {
+    const g = a.c.group
+    const hide = !!near && Math.hypot(g.position.x - near.x, g.position.z - near.z) < r
+    if (hide === veiled.has(id)) continue
+    hide ? veiled.add(id) : veiled.delete(id)
+    g.traverse(o => o.layers.set(hide ? 1 : 0))
+  }
+}
 
 export function updateAvatars(dt: number, t: number) {
   const k = 1 - Math.exp(-12 * dt)
@@ -127,6 +158,7 @@ export function updateAvatars(dt: number, t: number) {
     a.y += (floor - a.y) * Math.min(1, dt * 15) // up ramps, down off ledges
     const turn = B.yaw - A.yaw
     g.rotation.y = A.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * f // shortest way round
+    a.c.blob.visible = !a.ghost
     if (a.ghost) {
       g.position.y = a.y + 0.3 + Math.sin(t * 2 + a.seed) * 0.1 // ghosts float, silently
       pose(a.c, 0, 0, t)
@@ -134,19 +166,21 @@ export function updateAvatars(dt: number, t: number) {
     }
     const air = A.air + (B.air - A.air) * f
     g.position.y = a.y + air
+    a.c.blob.position.y = -air // stays on the floor under a hop, fading as they rise
+    a.c.blob.scale.setScalar(1 / (1 + air))
     const moved = Math.hypot(dx, dz)
     a.speed += (moved / Math.max(dt, 1e-3) - a.speed) * k
     const step = Math.floor(a.phase / Math.PI)
     const out = vacuum(a.style, g.position.x, g.position.z)
     a.phase += moved * STRIDE * (out ? 0.55 : 1) // in a sixth of the gravity: long, slow, bounding strides
     pose(a.c, a.phase, Math.min(a.speed / SPEED, 1) * (air > 0.05 ? 0.3 : 1), t)
-    if (g.visible && !out && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.6) // footsteps behind you are the scary part
+    if (g.visible && !out && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.3) // footsteps behind you are the scary part (but five bots about shouldn't be a racket)
   }
   for (const b of bodies.values()) {
     if (b.fall >= 1) continue
     b.fall = Math.min(1, b.fall + dt * 2.5)
     const e = b.fall * b.fall // falls faster and faster
-    b.pivot.rotation.x = (-Math.PI / 2) * e
-    b.pivot.position.y = b.y + 0.9 - 0.72 * e
+    b.pivot.rotation.x = (Math.PI / 2) * e
+    b.pivot.position.y = b.y + 0.9 - 0.62 * e // lying on the backpack
   }
 }

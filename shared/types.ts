@@ -1,5 +1,5 @@
 // Constants, rules and socket.io event maps shared by client and server. Map layouts: maps.ts.
-import type { MapId } from './maps'
+import type { Item, MapId } from './maps'
 export const SPEED = 4 // m/s walk speed; the server's speed cap is derived from it
 export const TICK_HZ = 20 // position updates per second, both directions
 export const MAX_PLAYERS = 10
@@ -8,12 +8,18 @@ export const MIN_PLAYERS = 3 // override on the server with MIN_PLAYERS=1 for so
 export const COLORS = [0xe53935, 0x1e88e5, 0x43a047, 0xfdd835, 0x8e24aa, 0xfb8c00, 0x00acc1, 0xf06292, 0xeeeeee, 0x6d4c41]
 
 export const REACH = 2 // m along your aim, to use a panel
-export const END_MS = 8000 // game-over screen, then everyone is back in the lobby
 export const INTRO_MS = 9000 // a story map's opening cutscene (the crash): nobody moves, kills or calls a meeting till it's over
+export const OVER_MS = 90_000 // game over: the replay plays until the host takes everyone back to the lobby, or this long
 export const RESULT_MS = 8000 // votes revealed, then the ejection screen; then play resumes
 export const SAB_COOLDOWN = 30_000 // ms between sabotages, shared by all saboteurs (the first is ready 10 s in)
 export const MELTDOWN_MS = 45_000 // fix the reactor in time or the saboteurs win
 export const DOORS_MS = 10_000 // a locked room stays shut this long
+export const LOCKOUT_MS = 15_000 // the moon: every airlock's outer door sealed this long, suit or not
+export const FLARE_MS = 30_000 // the moon: get indoors (or into an airlock) before the solar flare hits
+export const FLARE_COOLDOWN = 60_000 // a flare can kill several at once: the next sabotage waits longer
+export const BREACH_MS = 40_000 // the moon: patch the hull before the module's air is gone
+export const AIRLOCKS = 'Airlocks' // the doors sabotage's pseudo-room on maps with airlocks: the lockout
+export const PRINT_CAP = 6000 // boot prints kept per round; past it the oldest go
 // wanted 0 = auto (1, or 2 from 7 players). Always fewer than half, and 0 below 3 players, so a solo test round doesn't end instantly.
 export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted || (players >= 7 ? 2 : 1), Math.floor((players - 1) / 2))
 
@@ -29,12 +35,20 @@ export const SETTINGS = {
   discuss: ['Discussion', 15, 0, 60, 5, 's'], // meeting: talk first, voting opens after this
   vote: ['Voting', 30, 10, 120, 5, 's'], // closes early once every living player has voted
   reveal: ['Eject reveals role', 1, 0, 1, 1, ''],
+  bots: ['Bots', 0, 0, 6, 1, ''], // fill seats at the start: play or practise with fewer people
 } as const
 export type Settings = Record<keyof typeof SETTINGS, number>
 export const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v[1]])) as Settings
 
-export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order'
-export type Sabotage = 'lights' | 'comms' | 'meltdown'
+// Every task is done in the world, at a 3D rig on its console (client/src/rigs.ts). key, readout and keypad are the two
+// halves of a duo task (two players, two stations); riddle reads a riddle whose answer is a room, with a cache hidden in it.
+export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order' | 'aim' | 'scrub' | 'valve' | 'sample' | 'key' | 'readout' | 'keypad' | 'riddle'
+export const KEY_MS = 2000 // a duo's keys: both held this long
+export const CODE_LEN = 4 // a duo's code: this many digits, 1-9
+export const PAGE_LEN = 60 // a pager message's most characters
+// lights and comms stay broken till fixed; meltdown, flare and breach are timed (critical). Maps list theirs (sabotages).
+export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach'
+export type Death = 'flare' | 'breach' // killed by the station, not by a saboteur
 export function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
     const j = (Math.random() * (i + 1)) | 0
@@ -51,12 +65,31 @@ export interface PlayerInfo {
   saboteur?: boolean
   dead?: boolean
   voice?: boolean // has voice chat on
+  cam?: boolean // has webcam on (VHS video meet)
+  bot?: boolean // run by the server
+}
+export type ClueMove = [color: number, x: number, z: number, yaw: number, air: number, suit: 0 | 1]
+export interface ClueFrame {
+  t: number // ms offset from clip start
+  moves: ClueMove[]
+}
+export interface ClueSkip {
+  at: number // ms offset where VHS tape glitches/skips
+  to: number // ms offset it jumps to
+}
+export interface ClueClip {
+  id: string
+  cam: number // index into map.cams
+  duration: number // total tape length in ms
+  frames: ClueFrame[] // redacted: frames inside [skip.at, skip.to) removed on server
+  skips: ClueSkip[]
 }
 export interface Body {
   id: string
   x: number
   z: number
   color: number
+  cause?: Death // not a kill: caught out in a flare, or in a breached module without a suit
 }
 // Each player gets their own copy: the server leaves out what they mustn't know.
 export interface RoomState {
@@ -74,12 +107,38 @@ export interface RoomState {
   killIn: number // ms until your kill is ready
   button: boolean // you still have your emergency meeting
   meeting?: Meeting
-  sabotage?: { kind: Sabotage; endIn?: number; held?: number } // meltdown: ms left, panels held (of 2)
+  sabotage?: { kind: Sabotage; endIn?: number; held?: number; room?: string } // timed ones: ms left; meltdown: panels held (of 2); breach: which module
   doors?: { room: string; endIn: number } // locked by the saboteurs
   sabIn: number // saboteurs: ms until the next sabotage
   introIn: number // ms until the opening cutscene ends (a story map; 0 = none, or over)
   vent?: number // the vent you're hiding in
   winner?: 'crew' | 'saboteurs'
+  clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
+  duo?: DuoView // your team task, till it's done
+  hunt?: Hunt // a riddle you've read, till you find its cache
+  overIn?: number // game over: ms until everyone is back in the lobby (the host can go sooner)
+}
+// A team task: you and a partner at two stations. key: both hold your keys at once. code: the reader sees a code at
+// theirs (readout) and must get it to the other, who enters it at the keypad. The partner may be a saboteur, who can
+// help (it counts for the crew) or not: stay away, or lie about the code. Gone (left, or known to be dead): you finish it alone.
+export interface DuoView {
+  station: number // yours
+  other: number // theirs
+  partner: string // their id
+  kind: 'key' | 'code'
+  held?: boolean // key: they're holding theirs now
+  read?: boolean // code: the reader has seen it
+  code?: number[] // code: the reader, once read; the keypad, if the reader's gone
+  wrong: number // code: wrong entries so far
+  solo?: boolean // they're gone: yours alone does it
+}
+// A riddle read at its station: its answer is a room, where a cache is hidden (you alone see it) at x, z.
+// ponytail: x, z are sent with the riddle, so a hacked client can skip solving it; send them on arrival if that matters.
+export interface Hunt {
+  station: number
+  riddle: string
+  x: number
+  z: number
 }
 export interface Meeting {
   caller: string
@@ -91,13 +150,45 @@ export interface Meeting {
   ejected?: string // result: who was voted out; none = nobody (tie or skip)
   saboteur?: boolean // result: whether they were a saboteur
 }
-export type Move = [id: string, x: number, z: number, yaw: number, air: number, suit: 0 | 1] // air: m off the floor (a moon hop); suit: in a space suit
+// air: m off the floor (a moon hop); suit: in a space suit; carry: what they're carrying between two steps of a task
+export type Move = [id: string, x: number, z: number, yaw: number, air: number, suit: 0 | 1, carry: Item | '']
+
+// After a round: everyone's path and what happened, for the replay. Only sent once the round is over.
+// frames: every STEP ms of play (meetings skipped), one number per player in `players` order: -1 if they'd left, else
+// ((round(x * 10) * 2000 + round(z * 10)) * 4 + flags), flags: 1 dead, 2 in a vent.
+export interface Replay {
+  map: MapId
+  winner?: 'crew' | 'saboteurs'
+  step: number
+  players: { id: string; name: string; color: number; saboteur: boolean; bot?: boolean }[]
+  frames: number[]
+  events: ReplayEvent[]
+}
+// t: ms of play. kill: a killed b; death: b died of `what` (flare/breach); vent: a went in, hopped or (what 'out') came
+// out at x,z; sabotage: a broke `what` (room: where); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b
+// was voted out (none: nobody).
+export interface ReplayEvent {
+  t: number
+  kind: 'kill' | 'death' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
+  a?: string
+  b?: string
+  x?: number
+  z?: number
+  what?: string
+  room?: string
+}
+export const pack = (x: number, z: number, dead: boolean, vent: boolean) => (Math.round(x * 10) * 2000 + Math.round(z * 10)) * 4 + (dead ? 1 : 0) + (vent ? 2 : 0)
+export const unpack = (v: number) => ({ x: Math.floor(v / 8000) / 10, z: (Math.floor(v / 4) % 2000) / 10, dead: !!(v & 1), vent: !!(v & 2) })
 
 export interface ServerToClient {
   room: (state: RoomState) => void
   moves: (moves: Move[], at: number) => void // at: the server's clock (ms, monotonic), for smooth interpolation
   teleport: (x: number, z: number) => void
-  killed: (by: string) => void
+  killed: (by: string, cause?: Death) => void // by: the saboteur ('' for a flare or a breach)
+  prints: (list: number[], from: number) => void // boot prints [x, z, yaw, foot, …]; from: the first one's number this round (0: start afresh)
+  replay: (r: Replay) => void // at game over, and on rejoining before the next round
+  fx: (station: number, by: string) => void // a crewmate finished a visual task there: everyone sees it (never a saboteur's)
+  page: (from: string, text: string) => void // your duo partner paged you
   chat: (from: string, text: string, ghost: boolean) => void
   signal: (from: string, data: unknown) => void // voice chat handshake, relayed from another player
   lost: () => void // you have no seat (server restarted, or you were gone over 30 s)
@@ -109,6 +200,7 @@ export interface ClientToServer {
   settings: (s: Partial<Settings>) => void // host, in the lobby
   move: (x: number, z: number, yaw: number, air?: number, suit?: boolean) => void
   start: (ack: (error?: string) => void) => void
+  lobby: () => void // host, at game over: everyone back to the lobby now
   kill: (target: string) => void
   task: (station: number) => void
   meeting: (body: string | null) => void // report this body, or null = press the emergency button
@@ -116,7 +208,12 @@ export interface ClientToServer {
   chat: (text: string) => void
   vent: (vent: number | null) => void // saboteurs: hide in or hop to this vent, null = climb out
   sabotage: (kind: Sabotage | 'doors', room?: string) => void
-  fix: (panel: number | null) => void // index into FIXES: finished its panel; meltdown: holding it (null = let go)
+  fix: (panel: number | null) => void // index into the map's fixes: finished its panel; meltdown: holding it (null = let go)
+  hold: (station: number | null) => void // a duo's key: holding it (null = let go)
+  read: (station: number) => void // a duo's readout (see the code) or a riddle (get it, and its cache)
+  enter: (station: number, code: number[]) => void // a duo's keypad
+  page: (text: string, ack: (error?: string) => void) => void // a short message to your duo partner
   voice: (on: boolean) => void
+  cam: (on: boolean) => void
   signal: (to: string, data: unknown) => void // WebRTC offer/answer/ICE for one player in your room
 }

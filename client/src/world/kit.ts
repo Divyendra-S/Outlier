@@ -23,7 +23,7 @@ export interface Kit extends Omit<Grid, 'W' | 'D'> {
 }
 export interface Theme {
   sky: number // fog, and the backdrop's horizon
-  backdrop: THREE.Texture // equirect sky past the fog: skyline, mountains
+  backdrop: THREE.Texture // the sky past the fog (equirect, or a cube map: skybox): skyline, mountains
   moon: { color: number; intensity: number; dir: [number, number, number] } // the one shadow-casting light
   floor: (a: Area) => THREE.Material // UVs are in metres
   ground: THREE.Material // land and rooftops
@@ -36,6 +36,7 @@ export interface Theme {
   relief?: (x: number, z: number) => number // m added to the ground at a grid corner where no area is: hills and craters (0 next to any area)
   update?: (t: number, eye: THREE.Vector3, look: THREE.Vector3, suited: boolean) => void // animation, every frame: where you are and look, whether you're in a space suit
   wreck?: Wreck // a story map's helicopter
+  cine?: { ship: THREE.Mesh[]; sky: THREE.Object3D; pad: [number, number]; ground: THREE.Material; earth: THREE.Vector3 } // the moon: what the ejection's launch shot reuses (launch.ts); earth: which way it hangs
 }
 // A story map's helicopter (the jungle). story.ts crashes it at the start of every round; it stands wrecked on its pad
 // and comes back together as the crew's tasks fill, and if the crew win they fly out in it.
@@ -81,6 +82,45 @@ export function equirect(draw: (g: CanvasRenderingContext2D) => void) {
   const t = canvasTexture(4096, 2048, draw)
   t.mapping = THREE.EquirectangularReflectionMapping
   return t
+}
+
+// The renderer, for textures painted on the GPU (skybox): main.ts hands it over before the first map is built.
+let gpu: THREE.WebGLRenderer | undefined
+export const useRenderer = (r: THREE.WebGLRenderer) => void (gpu = r)
+
+// A sky painted once on the GPU into a cube map, for skies too fine for a canvas: `glsl` defines vec3 sky(vec3 d), the
+// linear color along unit direction d (y up), and may read `texel` (radians a texel spans). Nothing to pay per frame
+// after. Stored 8-bit sRGB, where the bits go to the darks, and dithered, so a night sky's gradients don't band.
+// Disposing the texture frees its target.
+export function skybox(size: number, glsl: string, uniforms: Record<string, THREE.IUniform>) {
+  const target = new THREE.WebGLCubeRenderTarget(size, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: false, minFilter: THREE.LinearFilter, depthBuffer: false })
+  const material = new THREE.ShaderMaterial({
+    uniforms: { ...uniforms, texel: { value: Math.PI / 2 / size } },
+    vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec3 vDir;
+      uniform float texel;
+      ${glsl}
+      void main() {
+        vec3 s = pow(max(sky(normalize(vDir)), 0.0), vec3(1.0 / 2.2)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+        gl_FragColor = vec4(pow(max(s, 0.0), vec3(2.2)), 1.0);
+      }`,
+    side: THREE.BackSide,
+    depthTest: false,
+    depthWrite: false,
+  })
+  const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material)
+  new THREE.CubeCamera(0.1, 10, target).update(gpu!, box)
+  box.geometry.dispose()
+  material.dispose()
+  const texture = target.texture
+  let live = true
+  texture.dispose = () => {
+    if (!live) return
+    live = false
+    THREE.Texture.prototype.dispose.call(texture) // lets go of what was made from it (the reflections' blurred copy)
+    target.dispose()
+  }
+  return texture
 }
 
 // Solid props: shapes grouped by material and merged into one mesh each (the octree can't see instanced copies).

@@ -4,6 +4,7 @@ import { socket } from '../net'
 import { toggleVoice, voiceOn } from '../voice'
 import { splash } from './hud'
 import { plan } from './minimap'
+import { hasReplay, openReplay } from './replay'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const nameInput = $<HTMLInputElement>('name')
@@ -35,6 +36,7 @@ const cards = Object.entries(MAPS).map(([id, m]) => {
   return b
 })
 $('maps').append(...cards)
+$('watch').onclick = () => openReplay()
 $('copy').onclick = e => navigator.clipboard?.writeText(location.href).then(() => ((e.target as HTMLElement).textContent = 'Copied')) // the ?room= link
 startBtn.onclick = () => socket.emit('start', err => (error.textContent = err ?? ''))
 
@@ -75,11 +77,14 @@ export function renderRoom(r: RoomState) {
     else li.style.setProperty('--c', hex(COLORS[color]))
     return li
   }
-  const open = lobby ? Math.max(0, r.minPlayers - r.players.length) : 0 // empty seats until there are enough to start
+  const bots = lobby ? Math.min(r.settings.bots, MAX_PLAYERS - r.players.length) : 0 // they take their seats at the start
+  const open = lobby ? Math.max(0, r.minPlayers - r.players.length - bots) : 0 // empty seats until there are enough to start
   $('players').replaceChildren(
-    ...r.players.map(p => row(p.name, [p.id === r.hostId && 'host', p.id === r.you && 'you'].filter(Boolean).join(' · '), p.color)),
+    ...r.players.map(p => row(p.name, [p.id === r.hostId && 'host', p.id === r.you && 'you', p.bot && 'bot'].filter(Boolean).join(' · '), p.color)),
+    ...Array.from({ length: bots }, () => row('Bot', 'joins at the start')),
     ...Array.from({ length: open }, () => row('Waiting for a player…', '')),
   )
+  $('watch').hidden = !lobby || !hasReplay()
   $('colors').replaceChildren(
     ...COLORS.map((c, i) => {
       const b = document.createElement('button')
@@ -101,7 +106,7 @@ export function renderRoom(r: RoomState) {
     value.textContent = show(key, r.settings[key])
   }
   const host = r.hostId === r.you
-  const need = r.minPlayers - r.players.length
+  const need = r.minPlayers - r.players.length - bots
   startBtn.hidden = !lobby
   startBtn.disabled = !host || need > 0
   startBtn.textContent = !host ? 'Host starts' : need > 0 ? `Need ${need} more` : 'Start game'

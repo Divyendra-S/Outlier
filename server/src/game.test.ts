@@ -50,7 +50,7 @@ test('move: a moon hop and a space suit are passed on to the others, within reas
   const r = new Room('ABCD', 1)
   r.join('a', 'A', 0)
   const { x, z } = r.players.get('a')!
-  const seen = () => r.moves(false).find(([id]) => id === 'a')!.slice(4)
+  const seen = () => r.moves(false).find(([id]) => id === 'a')!.slice(4, 6)
   assert.deepEqual(seen(), [0, 0]) // an old client sends neither: on the ground, no suit
   r.move('a', x, z, 0, 50, 1.4, true)
   assert.deepEqual(seen(), [1.4, 1])
@@ -123,7 +123,7 @@ test('kill: only a living saboteur, in range, off cooldown, on living crew', () 
 test('tasks: must be yours and you must be standing at it; fake tasks never fill the bar', () => {
   const { r, sab, crew } = game(3)
   const p = r.players.get(crew[0])!
-  const i = [...p.todo][0]
+  const i = [...p.todo].find(i => !STATIONS[i].next && !STATIONS[i].duo && STATIONS[i].game !== 'riddle')! // a plain single task: not a chain's first step, a team half or a riddle
   const notMine = STATIONS.findIndex((_, j) => !p.todo.has(j))
   Object.assign(p, { x: STATIONS[i].x + 20, z: STATIONS[i].z })
   assert.equal(r.task(p.id, i), false, 'too far')
@@ -422,4 +422,427 @@ test('story: maps without one start at once', () => {
   const { r, sab, crew } = game(4)
   assert.equal(r.state(crew[0], 0).introIn, 0)
   assert.equal(r.state(sab, 0).killIn, 10_000)
+})
+
+test('clues: records movement, redacts corrupted skip window on server, clears after meeting', () => {
+  const r = new Room('ABCD', 4)
+  for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
+  assert.equal(r.start('a', 0), undefined)
+  const sab = [...r.saboteurs][0]
+  const crew = [...r.players.keys()].filter(id => id !== sab)
+  const cam = r.m.cams[0]
+  Object.assign(r.players.get(sab)!, { x: cam.lx, z: cam.lz })
+  Object.assign(r.players.get(crew[0])!, { x: cam.lx + 1, z: cam.lz })
+  for (let t = 1_000; t <= 12_000; t += 250) r.tick(t)
+  assert.equal(r.kill(sab, crew[0], 11_000), undefined)
+  assert.equal(r.callMeeting(crew[1], null, 12_500), undefined)
+
+  const st = r.state(crew[1], 12_500)
+  assert.ok(st.clues && st.clues.length >= 1, 'clues generated at meeting start')
+  const clip = st.clues[0]
+  assert.equal(clip.skips.length, 1, 'corrupted skip window created')
+  const [skip] = clip.skips
+  assert.ok(
+    clip.frames.every(f => f.t < skip.at || f.t >= skip.to),
+    'frames inside corrupted skip window are redacted on the server',
+  )
+
+  // End meeting: clues and cam flags reset
+  r.players.get(crew[1])!.cam = true
+  r.tick(12_500 + DISCUSS_MS)
+  for (const id of r.players.keys()) r.vote(id, null)
+  r.tick(12_500 + DISCUSS_MS)
+  r.tick(12_500 + DISCUSS_MS + RESULT_MS)
+  assert.equal(r.phase, 'playing')
+  assert.equal(r.state(crew[1], 0).clues, undefined)
+  assert.equal(r.players.get(crew[1])!.cam, false)
+})
+
+// ---- Boot prints, task chains, the Moon's sabotages, the replay --------------------------------------------------------
+import { AIRLOCKS, BREACH_MS, FLARE_COOLDOWN, FLARE_MS, LOCKOUT_MS, PRINT_CAP, unpack } from '../../shared/types'
+import { chains, grid } from '../../shared/maps'
+import { REPLAY_STEP } from './game'
+
+// A started moon round with n players (all crew if n < 3).
+function moon(n: number) {
+  const r = new Room('ABCD', 1)
+  for (let i = 0; i < n; i++) r.join(`p${i}`, `P${i}`, 0)
+  r.setMap('p0', 'moon')
+  r.start('p0', 0)
+  const sab = [...r.saboteurs][0]
+  const crew = [...r.players.keys()].filter(id => !r.saboteurs.has(id))
+  return { r, sab, crew, P: (id: string) => r.players.get(id)! }
+}
+const M = MAPS.moon
+const place = (r: Room, id: string, x: number, z: number) => Object.assign(r.players.get(id)!, { x, z, budget: 0, t: 0, print: undefined })
+// Walk in a straight line at walking pace (20 Hz), from where they are.
+function walk(r: Room, id: string, dx: number, dz: number, t0: number, air = 0) {
+  const p = r.players.get(id)!
+  const n = Math.ceil(Math.hypot(dx, dz) / 0.18)
+  let t = t0
+  for (let i = 1; i <= n; i++) r.move(id, p.x + dx / n, p.z + dz / n, 0, (t += 50), air)
+  return t
+}
+
+test('prints: on the regolith only, by the living on the ground, 0.7 m apart, the same for all; reset clears', () => {
+  const { r, crew, P } = moon(2)
+  const [a, b] = crew
+  place(r, a, 60, 62) // in the hub: no prints
+  let t = walk(r, a, 3, 0, 0)
+  assert.equal(r.prints.length, 0, 'none indoors')
+  place(r, a, 50, 22) // out on the launch pad
+  t = walk(r, a, 7, 0, t)
+  const n = r.printCount
+  assert.ok(n >= 8 && n <= 10, `about one per 0.7 m: ${n}`)
+  for (let i = 0; i < n; i++) {
+    const [x, z, yaw, left] = r.prints.slice(i * 4, i * 4 + 4)
+    assert.equal(grid(M).at(Math.floor(x), Math.floor(z))?.zone, 'vacuum')
+    assert.ok(Math.abs(Math.abs(z - 22) - 0.12) < 0.02, 'either side of the line walked')
+    assert.ok(Math.abs(yaw + Math.PI / 2) < 0.01, 'pointing the way they walked (+x)')
+    if (i) assert.notEqual(left, r.prints[(i - 1) * 4 + 3], 'left, right, left…')
+  }
+  t = walk(r, a, 4, 0, t, 1.2) // mid-hop: nothing
+  assert.equal(r.printCount, n)
+  P(b).alive = false
+  place(r, b, 52, 24)
+  walk(r, b, 5, 0, t)
+  assert.equal(r.printCount, n, 'ghosts leave none')
+  r.reset()
+  assert.equal(r.printCount, 0)
+})
+
+test('prints: the oldest go past the cap', () => {
+  const { r, crew } = moon(1)
+  for (let i = 0; i < PRINT_CAP + 5; i++) place(r, crew[0], 50 + (i % 2) * 0.8, 22), r.players.get(crew[0])!.print = { x: 50 + ((i + 1) % 2) * 0.8, z: 22, left: false }, r.move(crew[0], 50 + (i % 2) * 0.8, 22, 0, 0)
+  assert.equal(r.prints.length, PRINT_CAP * 4)
+  assert.equal(r.printCount, PRINT_CAP + 5)
+  assert.equal(r.dropped, 5)
+})
+
+test('chains: only first steps are dealt, one chain each; step 2 replaces step 1; the bar moves at the end', () => {
+  const { r, sab, crew, P } = moon(5)
+  const links = chains(M)
+  for (const p of r.players.values()) {
+    assert.equal(p.todo.size, TASKS_PER_PLAYER)
+    assert.ok([...p.todo].every(i => links[i].step === 0), 'never a later step on its own')
+    assert.equal([...p.todo].filter(i => links[i].steps > 1).length, 1, 'one chain each')
+  }
+  const c = P(crew[0])
+  const head = [...c.todo].find(i => links[i].steps > 1)!
+  const next = M.stations.findIndex(s => s.name === M.stations[head].next)
+  Object.assign(c, { x: M.stations[next].x, z: M.stations[next].z })
+  assert.equal(r.task(c.id, next), false, 'not step 2 first')
+  Object.assign(c, { x: M.stations[head].x, z: M.stations[head].z })
+  const bar = r.taskBar()
+  assert.ok(r.task(c.id, head))
+  assert.ok(c.todo.has(next) && !c.todo.has(head) && c.todo.size === TASKS_PER_PLAYER)
+  assert.equal(r.taskBar(), bar, 'the bar waits for the whole chain')
+  assert.equal(r.moves(false).find(([id]) => id === c.id)![6], links[head].carry, 'carrying it, for all to see')
+  // finish the chain (the star charts run three steps)
+  for (let i = next; i >= 0; ) {
+    Object.assign(c, { x: M.stations[i].x, z: M.stations[i].z })
+    assert.ok(r.task(c.id, i))
+    const n = M.stations[i].next
+    i = n === undefined ? -1 : M.stations.findIndex(s => s.name === n)
+  }
+  assert.equal(c.todo.size, TASKS_PER_PLAYER - 1)
+  assert.equal(r.taskBar(), bar + 1 / (4 * TASKS_PER_PLAYER))
+  assert.equal(r.moves(false).find(([id]) => id === c.id)![6], '', 'empty-handed again')
+  // a saboteur's fake chain carries too, and never counts
+  const s = P(sab)
+  const fake = [...s.todo].find(i => links[i].steps > 1)!
+  Object.assign(s, { x: M.stations[fake].x, z: M.stations[fake].z })
+  assert.ok(r.task(sab, fake))
+  assert.equal(r.moves(false).find(([id]) => id === sab)![6], links[fake].carry)
+  assert.equal(r.taskBar(), bar + 1 / (4 * TASKS_PER_PLAYER))
+})
+
+test('flare: kills the living outside (not in an airlock), saboteurs too; no win by itself; a report ends it', () => {
+  const { r, sab, crew, P } = moon(5)
+  const [a, b, c, d] = crew
+  place(r, a, 60, 22) // launch pad
+  place(r, sab, 62, 22)
+  place(r, b, 60, 32) // airlock N
+  place(r, c, 60, 62) // hub
+  assert.ok(r.sabotage(sab, 'flare', undefined, 20_000))
+  assert.equal(r.state(c, 21_000).sabotage!.endIn, FLARE_MS - 1000)
+  assert.equal(r.state(sab, 20_000).sabIn, FLARE_COOLDOWN)
+  Object.assign(P(d), M.spawn)
+  assert.equal(r.callMeeting(d, null, 21_000), 'Not during a solar flare')
+  assert.equal(r.tick(20_000 + FLARE_MS - 1), false)
+  assert.ok(r.tick(20_000 + FLARE_MS))
+  assert.deepEqual([a, sab, b, c].map(id => P(id).alive), [false, false, true, true])
+  assert.deepEqual(r.deaths.map(x => x.id).sort(), [a, sab].sort())
+  assert.ok(r.bodies.every(x => x.cause === 'flare'))
+  assert.equal(r.broken, undefined)
+  assert.ok(r.checkWin(20_000 + FLARE_MS), 'the only saboteur died: crew win')
+  assert.equal(r.winner, 'crew')
+
+  const g = moon(5)
+  place(g.r, g.crew[0], 60, 22)
+  place(g.r, g.sab, 60, 62) // indoors
+  assert.ok(g.r.sabotage(g.sab, 'flare', undefined, 20_000))
+  g.r.tick(20_000 + FLARE_MS)
+  assert.equal(g.r.checkWin(20_000 + FLARE_MS), false, 'a flare running out is not a saboteur win')
+  // a report stops one
+  assert.ok(g.r.sabotage(g.sab, 'flare', undefined, 200_000))
+  const [x, y] = g.crew.slice(1)
+  place(g.r, x, 60, 62)
+  place(g.r, y, 60, 62)
+  const body = g.crew[0]
+  place(g.r, x, g.r.bodies[0].x, g.r.bodies[0].z)
+  assert.equal(g.r.callMeeting(x, body, 201_000), undefined)
+  assert.equal(g.r.broken, undefined)
+})
+
+test('lockout: every airlock for 15 s; never at the same time as a flare', () => {
+  const { r, sab } = moon(5)
+  assert.equal(r.sabotage(sab, 'doors', AIRLOCKS, 20_000), true)
+  assert.equal(r.state(sab, 20_000).doors!.endIn, LOCKOUT_MS)
+  assert.equal(r.sabotage(sab, 'flare', undefined, 60_000), false, 'not during a lockout')
+  r.tick(20_000 + LOCKOUT_MS)
+  assert.ok(r.sabotage(sab, 'flare', undefined, 60_000))
+  assert.equal(r.sabotage(sab, 'doors', AIRLOCKS, 200_000), false, 'not during a flare')
+  const c = game(5)
+  assert.equal(c.r.sabotage(c.sab, 'doors', AIRLOCKS, 20_000), false, 'no airlocks in the city')
+})
+
+test('breach: kills only the unsuited in that module; patched at its panel; the map lists its sabotages', () => {
+  const { r, sab, crew, P } = moon(5)
+  const [a, b, c, d] = crew
+  assert.equal(r.sabotage(sab, 'breach', 'Hub', 20_000), false, 'not a module that can breach')
+  assert.ok(r.sabotage(sab, 'breach', 'Biolab', 20_000))
+  assert.deepEqual(r.state(a, 20_000).sabotage, { kind: 'breach', endIn: BREACH_MS, room: 'Biolab' })
+  place(r, a, 84, 57)
+  place(r, b, 85, 58)
+  P(b).suit = true
+  place(r, c, 60, 62)
+  const panel = M.fixes.findIndex(f => f.kind === 'breach' && f.room === 'Biolab')
+  const other = M.fixes.findIndex(f => f.kind === 'breach' && f.room === 'Greenhouse')
+  place(r, d, M.fixes[other].x, M.fixes[other].z)
+  assert.equal(r.fix(d, other), false, "another module's panel")
+  r.tick(20_000 + BREACH_MS)
+  assert.deepEqual([a, b, c].map(id => P(id).alive), [false, true, true])
+  assert.deepEqual(r.deaths, [{ id: a, cause: 'breach' }])
+
+  const g = moon(5)
+  assert.ok(g.r.sabotage(g.sab, 'breach', 'Biolab', 20_000))
+  place(g.r, g.crew[0], M.fixes[panel].x, M.fixes[panel].z)
+  assert.ok(g.r.fix(g.crew[0], panel))
+  assert.equal(g.r.broken, undefined, 'patched')
+  const city = game(5)
+  for (const k of ['flare', 'breach'] as const) assert.equal(city.r.sabotage(city.sab, k, 'Docks', 20_000), false, `no ${k} in the city`)
+})
+
+test('replay: positions only while playing, every kind of event, and nothing until the round is over', () => {
+  const { r, sab, crew, P } = moon(5)
+  const [a, b] = crew
+  r.tick(0)
+  place(r, sab, 60, 62)
+  place(r, a, 61, 62)
+  r.tick(10_000)
+  const frames = r.rec!.frames.length
+  assert.equal(frames, (10_000 / REPLAY_STEP + 1) * 5)
+  r.kill(sab, a, 10_000)
+  const v = M.vents.findIndex(v => v.room === 'Hub')
+  place(r, sab, M.vents[v].x, M.vents[v].z)
+  r.vent(sab, v)
+  r.vent(sab, null)
+  r.sabotage(sab, 'lights', undefined, 10_000)
+  place(r, b, M.fixes[0].x, M.fixes[0].z)
+  r.fix(b, 0)
+  place(r, b, 61, 62)
+  r.callMeeting(b, a, 11_000)
+  r.tick(100_000) // the meeting's clock doesn't count
+  r.tick(100_000 + DISCUSS_MS)
+  for (const id of r.players.keys()) r.vote(id, sab)
+  r.tick(200_000)
+  assert.equal(r.replay, undefined, 'nothing sent mid-round')
+  r.tick(200_000 + RESULT_MS)
+  assert.ok(r.checkWin(200_000 + RESULT_MS))
+  const rp = r.replay!
+  assert.equal(rp.winner, 'crew')
+  assert.deepEqual(rp.events.map(e => e.kind), ['kill', 'vent', 'vent', 'sabotage', 'fix', 'meeting', 'eject'])
+  assert.equal(rp.frames.length, (11_000 / REPLAY_STEP + 1) * 5, 'the meeting is skipped')
+  const i = rp.players.findIndex(p => p.id === a)
+  const last = unpack(rp.frames[rp.frames.length - 5 + i])
+  assert.ok(last.dead)
+  assert.ok(rp.players.find(p => p.id === sab)!.saboteur)
+  r.reset()
+  assert.ok(r.replay, 'kept for the lobby')
+  r.start('p0', 0)
+  assert.equal(r.replay, undefined, 'gone with the next round')
+})
+
+test('bots: join at the start, marked, count toward the minimum, leave with the round', () => {
+  const r = new Room('ABCD', 4)
+  r.join('h', 'Ada', 0)
+  r.setSettings('h', { bots: 5 })
+  assert.equal(r.start('h', 0), undefined)
+  assert.equal(r.players.size, 6)
+  assert.ok(r.state('h', 0).players.filter(p => p.bot).length === 5)
+  assert.ok(!r.state('h', 0).players.some(p => p.bot && p.name === 'Ada'), 'no clash with a person')
+  assert.equal(r.humans, 1)
+  r.checkWin()
+  r.reset()
+  assert.equal(r.players.size, 1)
+})
+
+// ---- Team tasks, riddles, visual tasks ---------------------------------------------------------------------------------
+import { CODE_LEN, KEY_MS, type DuoView } from '../../shared/types'
+import { duos } from '../../shared/maps'
+// A moon round where the first duo is set to `kind` between players a and b (a reads the code, b enters it).
+function duo(kind: 'key' | 'code', n = 4) {
+  const g = moon(n)
+  const [sa, sb] = duos(M).find(([x]) => (M.stations[x].game === 'key') === (kind === 'key'))!
+  const d = g.r.duos[0]
+  for (const [id, i] of [[d.a, d.sa], [d.b, d.sb]] as const) g.P(id).todo.delete(i)
+  Object.assign(d, { kind, sa, sb, read: false, wrong: 0, done: false })
+  g.P(d.a).todo.add(sa)
+  g.P(d.b).todo.add(sb)
+  const at = (id: string, i: number) => place(g.r, id, M.stations[i].x, M.stations[i].z)
+  const view = (id: string) => g.r.state(id, 0).duo as DuoView
+  return { ...g, d, sa, sb, at, view }
+}
+
+test('duos: everyone paired (a saboteur always with a crewmate), one half each, never finished as a plain task', () => {
+  const { r, sab, P } = moon(7)
+  const two = new Set(r.duos.flatMap(d => [d.a, d.b]))
+  assert.equal(r.duos.length, 3, '7 players: three pairs, one odd one out')
+  for (const d of r.duos) assert.ok(!(r.saboteurs.has(d.a) && r.saboteurs.has(d.b)), 'never two saboteurs together')
+  assert.ok(two.has(sab), 'every saboteur has a partner')
+  for (const p of r.players.values()) {
+    assert.equal(p.todo.size, TASKS_PER_PLAYER)
+    const d = r.duoOf(p.id)
+    assert.equal(!!d, two.has(p.id))
+    if (!d) continue
+    const mine = d.a === p.id ? d.sa : d.sb
+    assert.ok(p.todo.has(mine))
+    Object.assign(p, { x: M.stations[mine].x, z: M.stations[mine].z })
+    assert.equal(r.task(p.id, mine), false, 'a duo half is done together, not alone')
+  }
+})
+
+test('duo keys: both held at once for KEY_MS by players at them; letting go or walking off resets; it counts for the crew', () => {
+  const { r, d, sa, sb, at, view, P } = duo('key')
+  at(d.a, sa)
+  at(d.b, sb)
+  assert.equal(r.hold(d.a, sb, 0), false, "not your partner's key")
+  assert.ok(r.hold(d.a, sa, 0))
+  assert.equal(view(d.b).held, true, 'the partner sees it held')
+  assert.equal(r.tick(KEY_MS * 2), false, 'one key alone does nothing')
+  assert.ok(r.hold(d.b, sb, 5000))
+  assert.equal(r.tick(5000 + KEY_MS - 1), false)
+  assert.ok(r.hold(d.b, null, 5000 + KEY_MS - 1), 'let go just before')
+  assert.ok(r.hold(d.b, sb, 8000))
+  place(r, d.b, M.spawn.x, M.spawn.z)
+  assert.equal(r.tick(8000 + KEY_MS), false, 'walked off holding it')
+  at(d.b, sb)
+  assert.ok(r.hold(d.b, sb, 9000))
+  const bar = r.taskBar()
+  assert.ok(r.tick(9000 + KEY_MS))
+  assert.ok(d.done && !P(d.a).todo.has(sa) && !P(d.b).todo.has(sb) && !r.keys.size)
+  assert.equal(r.duoOf(d.a), undefined)
+  const crew = [d.a, d.b].filter(id => !r.saboteurs.has(id)).length
+  assert.equal(r.taskBar(), bar + crew / (3 * TASKS_PER_PLAYER), "each crewmate's half counts, a saboteur's never")
+})
+
+test('duo code: the keypad waits for the reader; only the reader sees it; a wrong code shows on both; the right one does both', () => {
+  const { r, d, sa, sb, at, view, P } = duo('code')
+  at(d.a, sa)
+  at(d.b, sb)
+  const right = d.code
+  assert.equal(right.length, CODE_LEN)
+  assert.equal(r.enter(d.b, sb, right, 0), false, 'nothing to enter: the reader has not read it')
+  assert.equal(view(d.a).code, undefined)
+  assert.ok(r.read(d.a, sa))
+  assert.equal(r.read(d.a, sa), false, 'once is enough')
+  assert.deepEqual(view(d.a).code, right, 'the reader sees it')
+  assert.equal(view(d.b).code, undefined, 'the keypad never shows it')
+  assert.equal(view(d.b).read, true)
+  const wrong = right.map(c => (c % 9) + 1)
+  assert.ok(r.enter(d.b, sb, wrong, 10_000))
+  assert.equal(view(d.a).wrong, 1, 'the reader sees it went in wrong')
+  assert.equal(r.enter(d.b, sb, right, 10_500), false, 'no guessing: a pause between tries')
+  assert.equal(r.enter(d.b, sb, ['x'], 12_000), false, 'garbage')
+  assert.ok(r.enter(d.b, sb, right, 12_000))
+  assert.ok(d.done && !P(d.a).todo.has(sa) && !P(d.b).todo.has(sb))
+})
+
+test('duo code: a partner who has gone (left, or known dead) leaves the other to finish it alone', () => {
+  const g = duo('code')
+  g.at(g.d.a, g.sa)
+  g.at(g.d.b, g.sb)
+  Object.assign(g.P(g.d.a), { alive: false })
+  assert.equal(g.view(g.d.b).solo, undefined, 'dead but not found: nobody knows')
+  Object.assign(g.P(g.d.a), { revealed: true })
+  assert.equal(g.view(g.d.b).solo, true)
+  assert.deepEqual(g.view(g.d.b).code, g.d.code, 'the keypad shows the code now')
+  assert.ok(g.r.enter(g.d.b, g.sb, g.d.code, 0))
+  assert.ok(g.d.done)
+  // the reader alone: reading it is enough once the keypad's player has left
+  const h = duo('code')
+  h.at(h.d.a, h.sa)
+  h.r.leave(h.d.b)
+  assert.ok(h.r.read(h.d.a, h.sa))
+  assert.ok(h.d.done)
+  // keys: a partner gone counts as holding
+  const k = duo('key')
+  k.at(k.d.a, k.sa)
+  k.r.leave(k.d.b)
+  assert.ok(k.r.hold(k.d.a, k.sa, 0))
+  assert.ok(k.r.tick(KEY_MS))
+})
+
+test('pager: to your duo partner only; the living only; not with comms down; not too fast', () => {
+  const { r, d, P } = duo('code')
+  const sent = r.page(d.a, '  4  7 1 9 ', 0)
+  assert.deepEqual(sent, { to: d.b, text: '4 7 1 9' })
+  assert.equal(P(d.b).inbox, '4 7 1 9')
+  assert.equal(r.page(d.a, 'again', 100), 'Too fast')
+  assert.equal(typeof r.page(d.a, 'x'.repeat(200), 5000), 'object')
+  assert.equal(P(d.b).inbox!.length, 60)
+  const loner = [...r.players.keys()].find(id => !r.duoOf(id))
+  if (loner) assert.equal(r.page(loner, 'hi', 9000), 'No partner to page')
+  r.broken = { kind: 'comms', endAt: Infinity }
+  assert.equal(r.page(d.b, 'hi', 9000), 'No signal: comms are down')
+  r.broken = undefined
+  P(d.b).alive = false
+  assert.equal(r.page(d.b, 'it was them', 9000), 'No signal', 'a ghost cannot tell')
+})
+
+test('riddle: read at its station, about another room; its cache is in that room; finished there, not at the station', () => {
+  const { r, crew, P } = moon(4)
+  const i = M.stations.findIndex(s => s.game === 'riddle')
+  const c = P(crew[0])
+  c.todo.add(i)
+  place(r, c.id, M.spawn.x, M.spawn.z)
+  assert.equal(r.read(c.id, i), false, 'too far')
+  place(r, c.id, M.stations[i].x, M.stations[i].z)
+  assert.equal(r.task(c.id, i), false, 'not at the station')
+  assert.ok(r.read(c.id, i))
+  const h = c.hunt!
+  const answer = M.riddles.find(x => x.text === h.riddle)!
+  assert.notEqual(answer.room, M.stations[i].room)
+  assert.equal(grid(M).at(Math.floor(h.x), Math.floor(h.z))!.name, answer.room, 'the cache is in the room the riddle names')
+  assert.deepEqual(r.state(c.id, 0).hunt, h)
+  assert.equal(r.state(crew[1], 0).hunt, undefined, 'nobody else knows')
+  assert.equal(r.read(c.id, i), false, 'one riddle at a time')
+  assert.equal(r.task(c.id, i), false, 'still at the station')
+  place(r, c.id, h.x, h.z)
+  assert.ok(r.task(c.id, i))
+  assert.ok(!c.todo.has(i) && !c.hunt)
+})
+
+test('visual tasks: seen by everyone when a living crewmate does one; never when a saboteur fakes it, or a ghost does it', () => {
+  const { r, sab, crew, P } = moon(4)
+  const i = M.stations.findIndex(s => s.visual === 'scan')
+  for (const id of [sab, ...crew.slice(0, 2)]) P(id).todo.add(i), place(r, id, M.stations[i].x, M.stations[i].z)
+  assert.ok(r.task(sab, i))
+  assert.deepEqual(r.fxs, [], "a saboteur's fake shows nothing")
+  assert.ok(r.task(crew[0], i))
+  assert.deepEqual(r.fxs, [{ station: i, by: crew[0] }])
+  P(crew[1]).alive = false
+  assert.ok(r.task(crew[1], i))
+  assert.equal(r.fxs.length, 1, 'ghosts are unseen')
 })

@@ -160,7 +160,7 @@ export function buildWorld(id: MapId) {
   const lights = mainRects(m).map(a => {
     const light = new THREE.PointLight(a.color, theme.light, Math.max(a.w, a.d), 1) // range-capped: no shadows, so keep light from leaking through walls; decay 1 reaches the walls of a big room
     light.position.set(a.x + a.w / 2, a.y + (a.kind === 'cave' ? 2.4 : 2.8), a.z + a.d / 2)
-    light.userData = { color: a.color, intensity: theme.light }
+    light.userData = { color: a.color, intensity: theme.light, room: a.name, lock: a.zone === 'lock' }
     group.add(light)
     return light
   })
@@ -177,6 +177,7 @@ export function buildWorld(id: MapId) {
   s.camera.updateProjectionMatrix()
   s.bias = -0.0005
   s.normalBias = 0.03
+  s.radius = 2.5 // soft edges: the same five taps, spread wider
   group.add(moon, moon.target)
 
   const consoleGeo = new THREE.BoxGeometry(1.2, 1, 0.7).translate(0, 0.5, 0)
@@ -252,12 +253,12 @@ export function buildWorld(id: MapId) {
   button.userData.button = true
   colliders.add(table, button)
 
-  // Lit surfaces cast and catch the moon's shadows; glowing ones (neon, screens, doors) don't.
+  // Lit surfaces cast and catch the moon's shadows; glowing ones (neon, screens, doors) don't, nor what's too small to (noShadow).
   group.traverse(o => {
-    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = o.receiveShadow = true
+    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !o.userData.noShadow)
   })
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
 }
 
 // Free the GPU side of a world we're leaving.

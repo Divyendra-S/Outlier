@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { LUNAR_G, height, isFloor, mainRects, type Area } from '../../../shared/maps'
-import { WALL_H, box, canvasTexture, cyl, equirect, floorMat, glow, instances, paint, rand, seeded, slats, solids, surfaces, type Kit, type Theme } from './kit'
+import { WALL_H, box, canvasTexture, cyl, floorMat, glow, instances, paint, rand, seeded, skybox, slats, solids, surfaces, type Kit, type Theme } from './kit'
+import { MOON_SKY } from './moonsky'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const FOG = '#05070b' // the dark: past your lamp and the station's lights the regolith fades into it, under a black sky
@@ -25,8 +26,6 @@ const S = SKY / 92 // their sizes, as designed at 92 m
 type List = Parameters<typeof instances>[2]
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 2 // about a standard normal
 const smooth = THREE.MathUtils.smoothstep
-// Where a direction lands on the 4096 x 2048 equirect backdrop (as jungle.ts places its moon).
-const px = (d: THREE.Vector3) => [(Math.atan2(d.z, d.x) / (2 * Math.PI) + 0.5) * 4096, (0.5 - Math.asin(THREE.MathUtils.clamp(d.y, -1, 1)) / Math.PI) * 2048] as const
 // Draw something on a tiling canvas of size s: again on the far side of any edge it crosses.
 const wrap = (s: number, x: number, y: number, r: number, draw: (x: number, y: number) => void) => {
   for (const ox of [0, -s, s]) for (const oy of [0, -s, s]) if (x + ox > -r && x + ox < s + r && y + oy > -r && y + oy < s + r) draw(x + ox, y + oy)
@@ -59,115 +58,21 @@ const plate = (text: string, color = '#e8eef8', w = 512, h = 112, sub = '') =>
 // pad, solar towers catching the sun on the horizon, the observatory on its mesa, the ice mine in the dark crater floor.
 export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders, spots, rng }: Kit): Theme {
   // ---- The sky -------------------------------------------------------------------------------------------------
-  // Painted: the Milky Way, the Sun's corona and zodiacal light over the south-west horizon, the far massifs with the
-  // peaks of eternal light. Real objects: the stars (crisp, no twinkle: there's no air), Earth, the galaxies.
-  const backdrop = equirect(g => {
-    const sky = g.createLinearGradient(0, 0, 0, 1024)
-    sky.addColorStop(0, '#000003')
-    sky.addColorStop(0.85, '#020308')
-    sky.addColorStop(1, '#05070d')
-    g.fillStyle = sky
-    g.fillRect(0, 0, 4096, 1024)
-    const blob = (d: THREE.Vector3, r: number, rgb: string, a: number) => {
-      const [x, y] = px(d)
-      const sx = 1 / Math.max(Math.cos(Math.asin(d.y)), 0.25) // equirect stretches toward the poles
-      for (const ox of [0, -4096, 4096]) {
-        if (x + ox + r * sx < 0 || x + ox - r * sx > 4096) continue
-        g.save()
-        g.translate(x + ox, y)
-        g.scale(sx, 1)
-        const grad = g.createRadialGradient(0, 0, 0, 0, 0, r)
-        grad.addColorStop(0, `rgba(${rgb},${a})`)
-        grad.addColorStop(1, `rgba(${rgb},0)`)
-        g.fillStyle = grad
-        g.fillRect(-r, -r, 2 * r, 2 * r)
-        g.restore()
-      }
-    }
-    // The Milky Way: soft light along the band, brightest and warmest at the core, then its dark dust lanes, then
-    // dense star clouds, and pink nebulae where stars are being born.
-    g.globalCompositeOperation = 'lighter'
-    for (let i = 0; i < 3200; i++) {
-      const a = CORE + gauss() * 1.4 + (Math.random() < 0.4 ? rand(-Math.PI, Math.PI) : 0)
-      const near = Math.max(0, Math.cos(a - CORE))
-      const d = band(a, gauss() * (0.03 + 0.05 * near))
-      if (d.y < -0.02) continue
-      blob(d, rand(8, 30) * (1 + 0.8 * near), near > 0.75 && Math.random() < 0.7 ? '255,226,190' : '190,206,255', rand(0.012, 0.03) * (0.4 + 1.4 * near ** 3))
-    }
-    g.globalCompositeOperation = 'source-over'
-    for (let i = 0; i < 700; i++) {
-      const a = CORE + gauss() * 0.9
-      const d = band(a, 0.012 + gauss() * 0.02)
-      if (d.y > -0.02) blob(d, rand(6, 22), '0,0,3', rand(0.08, 0.22))
-    }
-    g.globalCompositeOperation = 'lighter'
-    for (let i = 0; i < 26000; i++) {
-      const a = CORE + gauss() * 1.6 + (Math.random() < 0.3 ? rand(-Math.PI, Math.PI) : 0)
-      const d = band(a, gauss() * 0.07)
-      if (d.y < 0 || d.y > 0.94) continue
-      const [x, y] = px(d)
-      g.fillStyle = `rgba(${Math.random() < 0.3 ? '255,236,214' : '214,224,255'},${rand(0.1, 0.55)})`
-      g.fillRect(x, y, rand(0.6, 1.6) / Math.max(Math.cos(Math.asin(d.y)), 0.3), rand(0.6, 1.6))
-    }
-    for (const [a, off, r, rgb] of [[CORE + 0.35, 0.03, 34, '255,90,140'], [CORE - 0.55, -0.02, 26, '255,110,150'], [CORE + 0.95, 0.01, 22, '255,80,120'], [CORE - 1.3, 0.04, 30, '120,200,255']] as const)
-      for (let k = 0; k < 14; k++) blob(band(a + gauss() * 0.04, off + gauss() * 0.02), r * rand(0.3, 1), rgb, 0.07)
-    // the faint dust of stars everywhere (the Points carry the bright ones)
-    for (let i = 0; i < 9000; i++) {
-      const y = rand(0, 1) ** 1.2 * 1000
-      if (y < 180) continue // near the zenith the equirect smears dots into streaks
-      g.fillStyle = `rgba(220,228,255,${rand(0.05, 0.35)})`
-      g.fillRect(rand(0, 4096), y, rand(0.6, 1.4), rand(0.6, 1.4))
-    }
-    // The Sun, just below the south-west horizon: its pearly corona and the zodiacal light leaning up the ecliptic.
-    const [sx] = px(SUN)
-    for (const ox of [0, -4096, 4096]) {
-      const corona = g.createRadialGradient(sx + ox, 1040, 0, sx + ox, 1040, 220)
-      corona.addColorStop(0, 'rgba(255,240,214,0.55)')
-      corona.addColorStop(0.15, 'rgba(255,226,180,0.22)')
-      corona.addColorStop(1, 'rgba(255,226,180,0)')
-      g.fillStyle = corona
-      g.fillRect(sx + ox - 220, 820, 440, 230)
-      g.save()
-      g.translate(sx + ox, 1030)
-      g.rotate(-0.42)
-      g.scale(1, 4.2)
-      const zodi = g.createRadialGradient(0, 0, 0, 0, 0, 130)
-      zodi.addColorStop(0, 'rgba(255,232,200,0.13)')
-      zodi.addColorStop(1, 'rgba(255,232,200,0)')
-      g.fillStyle = zodi
-      g.fillRect(-130, -130, 260, 130)
-      g.restore()
-    }
-    // The far massifs, two ranges. Where a slope faces the Sun near its azimuth, its top catches the light: the
-    // peaks of eternal light, gold over the dark plain. A few peaks stand taller, lit all over the top.
-    g.globalCompositeOperation = 'source-over'
-    for (const [base, amp, color, ks, glint] of [[26, 64, '#16181e', [3, 7, 19], 1], [9, 26, '#0c0d11', [5, 13, 37], 0.55]] as const) {
-      const ph = ks.map(() => rand(0, 6))
-      const hAt = (x: number) => base + amp * ks.reduce((s, k, i) => s + (1 - Math.abs(Math.sin((Math.PI * k * x) / 4096 + ph[i]))) / (i + 1.4), 0) ** 1.6
-      g.fillStyle = color
-      g.beginPath()
-      g.moveTo(0, 1060)
-      for (let x = 0; x <= 4096; x += 4) g.lineTo(x, 1024 - hAt(x))
-      g.lineTo(4096, 1060)
-      g.fill()
-      for (let x = 0; x < 4096; x += 2) {
-        let dx = x - sx
-        dx -= Math.round(dx / 4096) * 4096 // the short way round to the Sun
-        const facing = (hAt(x + 2) - hAt(x - 2)) * Math.sign(dx) < 0 // this slope looks toward the Sun
-        const lit = glint * Math.exp(-((dx / 700) ** 2)) * (facing ? 1 : 0.15) * smooth(hAt(x), base + amp * 0.4, base + amp * 1.3)
-        if (lit < 0.03) continue
-        const y = 1024 - hAt(x)
-        const k = g.createLinearGradient(0, y, 0, y + 6 + 16 * lit)
-        k.addColorStop(0, `rgba(255,214,150,${Math.min(1, lit * 1.2)})`)
-        k.addColorStop(1, 'rgba(255,170,90,0)')
-        g.fillStyle = k
-        g.fillRect(x, y, 2, 6 + 16 * lit)
-      }
-    }
-    g.fillStyle = FOG
-    g.fillRect(0, 1024, 4096, 1024)
+  // Painted once on the GPU (moonsky.ts): the Milky Way and its dust, the galaxies, faint stars by the million, the
+  // corona and zodiacal light, the far massifs and their sunlit peaks. Live over it: the bright stars (crisp, no
+  // twinkle: there's no air), Earth, the relay satellite.
+  const backdrop = skybox(1536, MOON_SKY, {
+    pole: { value: GALAXY },
+    bandA: { value: BAND_A },
+    bandB: { value: BAND_B },
+    core: { value: CORE },
+    sun: { value: SUN },
+    earth: { value: EARTH },
+    lmc: { value: V(-0.3, 0.93, -0.15).normalize() },
+    smc: { value: V(-0.05, 0.9, -0.42).normalize() },
+    spiral: { value: V(0.86, 0.42, 0.22).normalize() },
+    fog: { value: new THREE.Color(FOG) },
   })
-
   const sky = new THREE.Group() // follows your eye: the stars, Earth, the galaxies are infinitely far
   const dot = canvasTexture(32, 32, g => {
     const r = g.createRadialGradient(16, 16, 0, 16, 16, 16)
@@ -184,7 +89,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     for (let i = 0; i < n; i++) {
       let d: THREE.Vector3
       do d = Math.random() < 0.45 ? band(rand(0, Math.PI * 2), gauss() * 0.12) : V(gauss(), gauss(), gauss()).normalize()
-      while (d.y < 0.07) // none at the horizon: the far hills would show them through
+      while (d.y < 0.22) // none down by the horizon: the far hills would show them through (the faint ones there are painted, behind the hills)
       p.set(d.multiplyScalar(SKY + 3).toArray(), i * 3)
       const col = new THREE.Color(TEMPS[(Math.random() ** 1.5 * TEMPS.length) | 0]).multiplyScalar(bright * rand(0.35, 1))
       c.set([col.r, col.g, col.b], i * 3)
@@ -272,68 +177,6 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   planet.position.copy(EARTH).multiplyScalar(SKY - 2 * S)
   sky.add(planet)
 
-  // Galaxies, painted: the Large Magellanic Cloud (its bar, the pink Tarantula), the small one, and a spiral far off.
-  const smudge = (w: number, hh: number, draw: (g: CanvasRenderingContext2D) => void) => {
-    const t = canvasTexture(w, hh, draw)
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping
-    return t
-  }
-  const lmc = smudge(256, 256, g => {
-    g.translate(128, 128)
-    g.rotate(0.5)
-    const halo = g.createRadialGradient(0, 0, 0, 0, 0, 120)
-    halo.addColorStop(0, '#c8d2ff38')
-    halo.addColorStop(1, '#c8d2ff00')
-    g.fillStyle = halo
-    g.fillRect(-128, -128, 256, 256)
-    for (let i = 0; i < 2600; i++) {
-      const bar = Math.random() < 0.5
-      g.fillStyle = `rgba(${210 + rand(0, 45)},${212 + rand(0, 40)},255,${rand(0.12, 0.7)})`
-      g.fillRect(gauss() * (bar ? 40 : 52), gauss() * (bar ? 11 : 36), rand(0.8, 2), rand(0.8, 2))
-    }
-    for (const [x, y, r] of [[-36, -16, 16], [12, 20, 8], [30, -28, 6], [-8, 30, 5]]) {
-      const k = g.createRadialGradient(x, y, 0, x, y, r)
-      k.addColorStop(0, '#ff8ab0c0')
-      k.addColorStop(1, '#ff6a9a00')
-      g.fillStyle = k
-      g.fillRect(x - r, y - r, 2 * r, 2 * r)
-    }
-  })
-  const smc = smudge(128, 128, g => {
-    const halo = g.createRadialGradient(64, 64, 0, 64, 64, 60)
-    halo.addColorStop(0, '#d0d8ff40')
-    halo.addColorStop(1, '#d0d8ff00')
-    g.fillStyle = halo
-    g.fillRect(0, 0, 128, 128)
-    for (let i = 0; i < 700; i++) (g.fillStyle = `rgba(225,230,255,${rand(0.12, 0.6)})`), g.fillRect(64 + gauss() * 20, 64 + gauss() * 13, rand(0.8, 1.8), rand(0.8, 1.8))
-  })
-  const spiral = smudge(512, 512, g => {
-    g.translate(256, 256)
-    g.scale(1, 0.36)
-    const bulge = g.createRadialGradient(0, 0, 0, 0, 0, 90)
-    bulge.addColorStop(0, '#fff4e0ff')
-    bulge.addColorStop(0.25, '#ffe2b880')
-    bulge.addColorStop(1, '#ffe2b800')
-    g.fillStyle = bulge
-    g.fillRect(-256, -256, 512, 512)
-    for (let arm = 0; arm < 2; arm++)
-      for (let i = 0; i < 1400; i++) {
-        const t = Math.random() ** 0.8 * 3.6, a = arm * Math.PI + t * 1.85, r = 26 + t * 60
-        g.fillStyle = Math.random() < 0.08 ? `rgba(255,140,190,${rand(0.3, 0.7)})` : `rgba(190,210,255,${rand(0.08, 0.45)})`
-        g.fillRect(Math.cos(a) * r + gauss() * 8, Math.sin(a) * r + gauss() * 8, rand(1, 2.6), rand(1, 2.6))
-      }
-    g.strokeStyle = '#05050a80'
-    g.lineWidth = 7
-    g.beginPath()
-    g.ellipse(0, -14, 150, 70, 0, Math.PI * 1.05, Math.PI * 1.95)
-    g.stroke()
-  })
-  for (const [map, d, s, turn] of [[lmc, V(-0.3, 0.93, -0.15), 19, 0.3], [smc, V(-0.05, 0.9, -0.42), 7, 0], [spiral, V(0.86, 0.46, 0.22), 15, -0.5]] as const) {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, rotation: turn, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }))
-    sprite.position.copy(d).normalize().multiplyScalar(SKY + 1)
-    sprite.scale.set(s * S, s * S, 1)
-    sky.add(sprite)
-  }
   // A satellite (the relay that carries the base's link round to Earth) slides across now and then, catching the Sun.
   const satellite = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: new THREE.Color(1.6, 1.55, 1.45), transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }))
   satellite.scale.setScalar(0.55 * S)
@@ -437,6 +280,21 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   })
   regolithTex.repeat.set(1 / 8, 1 / 8)
   const regolith = new THREE.MeshStandardMaterial({ map: regolithTex, bumpMap: regolithTex, bumpScale: 1.2, roughness: 1, color: 0xc4c0b8 })
+  // No tile repeating every 8 m: the same dust twice more, turned and scaled, shades it (a 21 m copy breaks the repeat,
+  // a 2.6 m one adds grit at your boots), and broad patches of lighter and darker ground (fresher ejecta, older dust)
+  // come and go over tens of metres. Three more texture reads, on the ground only.
+  regolith.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      vec3 third = vec3(1.0 / 3.0);
+      float mid = dot(texture2D(map, mat2(0.8, -0.6, 0.6, 0.8) * vMapUv * 0.37 + vec2(0.13, 0.41)).rgb, third);
+      float grit = dot(texture2D(map, mat2(0.8, 0.6, -0.6, 0.8) * vMapUv * 3.1 + vec2(0.31, 0.67)).rgb, third);
+      float broad = dot(texture2D(map, vMapUv * 0.043 + vec2(0.5, 0.2)).rgb, third);
+      diffuseColor.rgb *= (0.6 + 1.9 * mid) * (0.7 + 1.4 * grit) * (0.8 + 0.45 * smoothstep(0.13, 0.27, broad));`,
+    )
+  }
+  regolith.customProgramCacheKey = () => 'regolith'
   const rockTex = canvasTexture(256, 256, g => {
     g.fillStyle = '#56544f'
     g.fillRect(0, 0, 256, 256)
@@ -703,17 +561,47 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       boulders.push({ p: V(bx, groundAt(bx, bz), bz), s: V(1, rand(0.45, 0.8), 1).multiplyScalar(rand(0.25, 0.7)), r: rand(0, 6) })
     }
   }
+  const open = (x: number, z: number) => !cell(Math.floor(x), Math.floor(z)) || cell(Math.floor(x), Math.floor(z))!.kind === 'land' // regolith, no path or pad
   for (let i = 0; i < 700; i++) {
     const x = rand(-margin, W + margin), z = rand(-margin, D + margin)
-    if (cell(Math.floor(x), Math.floor(z)) && cell(Math.floor(x), Math.floor(z))!.kind !== 'land') continue
+    if (!open(x, z)) continue
     const s = rand(0, 1) ** 4 * 2.6 + 0.15
     boulders.push({ p: V(x, groundAt(x, z) - s * 0.2, z), s: V(1, rand(0.5, 0.9), 1).multiplyScalar(s), r: rand(0, 6) })
   }
+  // Pebbles and cobbles strewn over the open ground round the base (the paths and pads are swept), too small to throw
+  // a shadow worth drawing.
+  const pebbles: List = []
+  for (let i = 0; i < 7000; i++) {
+    const x = rand(-14, W + 14), z = rand(-14, D + 14)
+    if (!open(x, z)) continue
+    const s = rand(0, 1) ** 3 * 0.2 + 0.035
+    pebbles.push({ p: V(x, groundAt(x, z) - s * 0.2, z), s: V(1, rand(0.45, 0.8), 1).multiplyScalar(s), r: rand(0, 6) })
+  }
+  // A rock: a lumpy icosphere cut by a few planes into the flat faces of broken stone, its underside sunk flat into the
+  // dust. Moved by position only, so the copies of a vertex on its faces stay together.
+  const rockShape = (seed: number, detail: number) => {
+    const r = seeded(seed)
+    const g = new THREE.IcosahedronGeometry(1, detail)
+    const p = g.attributes.position, v = new THREE.Vector3()
+    const cuts = Array.from({ length: 5 }, () => [V(r() * 2 - 1, r() * 1.4 - 0.4, r() * 2 - 1).normalize(), 0.55 + r() * 0.3] as const)
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i)
+      v.multiplyScalar(1 + 0.2 * Math.sin(v.x * 3.1 + seed) * Math.sin(v.y * 2.7 + seed * 1.7) * Math.sin(v.z * 3.3 + seed * 2.3))
+      for (const [n, d] of cuts) v.addScaledVector(n, -Math.max(0, v.dot(n) - d))
+      p.setXYZ(i, v.x, Math.max(v.y, -0.35), v.z)
+    }
+    g.computeVertexNormals()
+    return g
+  }
+  const rockMat = new THREE.MeshStandardMaterial({ map: rockTex, color: 0xb0aca4, roughness: 1, flatShading: true })
+  const pebbleMesh = instances(rockShape(7, 0), rockMat, pebbles)
+  pebbleMesh.userData.noShadow = true
   const beaconMesh = instances(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }), beacons)
   group.add(
     instances(new THREE.CylinderGeometry(0.035, 0.05, 1, 6).translate(0, 0.5, 0), steel, posts),
     beaconMesh,
-    instances(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ map: rockTex, color: 0xb0aca4, roughness: 1, flatShading: true }), boulders),
+    ...[3, 11, 29].map((seed, k) => instances(rockShape(seed, 1), rockMat, boulders.filter((_, i) => i % 3 === k))), // three shapes: no two neighbours alike
+    pebbleMesh,
   )
 
   // ---- Props along the walls ------------------------------------------------------------------------------------------
@@ -1129,6 +1017,8 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   // gantry at the hatch (main.ts rides it). Floodlights wash it from below; red lights blink at the top.
   const ship = room('Rocket'), [SX, SZ] = centre(ship), R = 4.5, FL = ship.y, TOP = 58
   const reds: List = []
+  const shipParts: THREE.Mesh[] = [] // its outside: main.ts films it lifting off when someone's voted out
+  const hull$ = <T extends THREE.Mesh>(mesh: T) => (shipParts.push(mesh), mesh)
   {
     const hullTex = canvasTexture(1024, 2048, g => {
       const base = g.createLinearGradient(0, 0, 1024, 0)
@@ -1179,33 +1069,38 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       return geo
     }
     const section = (y0: number, y1: number, t0 = 0, tl = Math.PI * 2) => part(new THREE.CylinderGeometry(R, R, y1 - y0, Math.max(4, Math.round((48 * tl) / (Math.PI * 2))), 1, true, t0, tl).translate(SX, (y0 + y1) / 2, SZ), y0, y1, t0, tl)
-    const ring: THREE.BufferGeometry[] = [section(2.4, FL), section(FL, FL + 0.95), section(FL + 2.25, 50)]
-    // the cabin's window band: hull between eight windows, glass in them
-    const WIN = 0.22
-    const glassBand: THREE.BufferGeometry[] = []
+    // The cabin is an observation deck in a glass nose: from knee height up, the whole nose is clear glass (walls and
+    // roof), on eight slim ribs running up to the tip, so from inside it's all sky.
+    const G0 = FL + 0.45
+    const ring: THREE.BufferGeometry[] = [section(2.4, FL), section(FL, G0)]
+    group.add(hull$(new THREE.Mesh(mergeGeometries(ring.map(flat)), hull)))
+    // the nose's profile, an ogive up to the tip: radius at each height
+    const nose = Array.from({ length: 17 }, (_, i) => new THREE.Vector2(Math.max(R * (1 - (i / 16) ** 2.1) ** 0.55, 0.001), 50 + (i / 16) * (TOP - 50)))
+    const profile = [new THREE.Vector2(R, G0), ...nose]
+    const panes = new THREE.LatheGeometry(profile.map(v => new THREE.Vector2(v.x + 0.01, v.y)), 64).translate(SX, 0, SZ)
+    const ribs: THREE.BufferGeometry[] = [new THREE.TorusGeometry(R - 0.03, 0.045, 6, 64).rotateX(Math.PI / 2).translate(SX, 50, SZ)]
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2 + Math.PI / 8
-      ring.push(section(FL + 0.95, FL + 2.25, a + WIN / 2, Math.PI / 4 - WIN))
-      glassBand.push(new THREE.CylinderGeometry(R + 0.01, R + 0.01, 1.3, 3, 1, true, a - WIN / 2, WIN).translate(SX, FL + 1.6, SZ))
+      const pts = [...Array.from({ length: 8 }, (_, i) => new THREE.Vector2(R, G0 + ((50 - G0) * i) / 8)), ...nose.slice(0, 16)]
+      const path = new THREE.CatmullRomCurve3(pts.map(v => V(SX + Math.cos(a) * Math.max(v.x - 0.03, 0.05), v.y, SZ + Math.sin(a) * Math.max(v.x - 0.03, 0.05))), false, 'centripetal')
+      ribs.push(new THREE.TubeGeometry(path, 48, 0.04, 5))
     }
-    // the nose: an ogive up to the tip
-    const nose = Array.from({ length: 17 }, (_, i) => new THREE.Vector2(Math.max(R * (1 - (i / 16) ** 2.1) ** 0.55, 0.001), 50 + (i / 16) * (TOP - 50)))
-    ring.push(part(new THREE.LatheGeometry(nose, 48).translate(SX, 0, SZ), 50, TOP))
-    group.add(new THREE.Mesh(mergeGeometries(ring.map(flat)), hull))
-    const panes = mergeGeometries(glassBand)
     group.add(
-      new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: glow(0xffc880, 0.9), transparent: true, opacity: 0.6, depthWrite: false, fog: false })), // outside: the cabin lit behind them
-      new THREE.Mesh(panes, Object.assign(glass.clone(), { side: THREE.BackSide, fog: false })), // inside: clear, the view
+      // outside: glass, a sheen of the sky on it, the cabin showing through
+      hull$(new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.05, depthWrite: false, fog: false, envMap: backdrop, combine: THREE.AddOperation, reflectivity: 0.22 }))),
+      // inside: as near nothing as glass gets, the faintest sheen so it isn't quite thin air
+      new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.012, side: THREE.BackSide, depthWrite: false, fog: false, envMap: backdrop, combine: THREE.AddOperation, reflectivity: 0.03 })),
+      hull$(new THREE.Mesh(mergeGeometries(ribs.map(flat)), new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.6, fog: false }))),
     )
     // flaps: two big aft, two small forward, black; the engine skirt and three bells
     const flap = (y0: number, y1: number, w0: number, w1: number, a: number) => {
       const shape = new THREE.Shape([new THREE.Vector2(0, y0), new THREE.Vector2(w0, y0 + 0.6), new THREE.Vector2(w1, y1), new THREE.Vector2(0, y1)])
       return new THREE.ExtrudeGeometry(shape, { depth: 0.28, bevelEnabled: false }).translate(R - 0.1, 0, -0.14).rotateY(-a).translate(SX, 0, SZ)
     }
-    group.add(new THREE.Mesh(mergeGeometries([flap(4, 14, 2.6, 1.3, 0.1), flap(4, 14, 2.6, 1.3, Math.PI + 0.1), flap(47, 52, 1.7, 0.6, 0.15), flap(47, 52, 1.7, 0.6, Math.PI + 0.15)].map(flat)), black))
+    group.add(hull$(new THREE.Mesh(mergeGeometries([flap(4, 14, 2.6, 1.3, 0.1), flap(4, 14, 2.6, 1.3, Math.PI + 0.1), flap(47, 52, 1.7, 0.6, 0.15), flap(47, 52, 1.7, 0.6, Math.PI + 0.15)].map(flat)), black)))
     const engine: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R, R * 0.85, 1.2, 48).translate(SX, 1.8, SZ)]
     for (let k = 0; k < 3; k++) engine.push(new THREE.CylinderGeometry(0.45, 1.05, 1.5, 20, 1, true).translate(SX + Math.cos((k * Math.PI * 2) / 3) * 1.6, 0.55, SZ + Math.sin((k * Math.PI * 2) / 3) * 1.6))
-    group.add(new THREE.Mesh(mergeGeometries(engine.map(flat)), new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6, metalness: 0.6, side: THREE.DoubleSide, fog: false })))
+    group.add(hull$(new THREE.Mesh(mergeGeometries(engine.map(flat)), new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6, metalness: 0.6, side: THREE.DoubleSide, fog: false }))))
     // six legs splayed out to footpads on the pad
     const legs: THREE.BufferGeometry[] = []
     for (let k = 0; k < 6; k++) {
@@ -1215,19 +1110,16 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       strut(legs, V(SX + c * (R - 0.2), 3.5, SZ + s * (R - 0.2)), foot, 0.2)
       solid(steel, cyl(0.6, 0.3, 16).translate(foot.x, 0, foot.z))
     }
-    group.add(new THREE.Mesh(mergeGeometries(legs), new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.4, metalness: 0.8, envMap: backdrop, fog: false })))
+    group.add(hull$(new THREE.Mesh(mergeGeometries(legs), new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.4, metalness: 0.8, envMap: backdrop, fog: false }))))
     reds.push({ p: V(SX, TOP + 0.1, SZ) }, { p: V(SX + R, 50, SZ) }, { p: V(SX - R, 50, SZ) })
 
-    // Inside the cabin: a liner with the same windows, a ceiling, four couches facing out at the view, the ladder well.
-    const liner: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R - 0.15, R - 0.15, 0.95, 48, 1, true).translate(SX, FL + 0.475, SZ), new THREE.CylinderGeometry(R - 0.15, R - 0.15, 1.2, 48, 1, true).translate(SX, FL + 2.85, SZ)]
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + Math.PI / 8
-      liner.push(new THREE.CylinderGeometry(R - 0.15, R - 0.15, 1.3, 6, 1, true, a + WIN / 2, Math.PI / 4 - WIN).translate(SX, FL + 1.6, SZ))
-    }
-    liner.push(new THREE.CircleGeometry(R - 0.15, 48).rotateX(Math.PI / 2).translate(SX, FL + 3.45, SZ))
+    // Inside the cabin: a liner up to the sill, four couches facing out at the view, and in the middle a low plinth (the
+    // ladder well's head) with a ring of light round its top: nothing overhead but glass and sky.
+    const liner: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R - 0.15, R - 0.15, G0 - FL, 48, 1, true).translate(SX, (FL + G0) / 2, SZ)]
+    liner.push(new THREE.RingGeometry(R - 0.15, R + 0.01, 48).rotateX(Math.PI / 2).translate(SX, G0, SZ)) // the sill
     group.add(new THREE.Mesh(mergeGeometries(liner.map(flat)), new THREE.MeshStandardMaterial({ map: panelTex, side: THREE.BackSide, roughness: 0.6 })))
-    put(lit(0xdde8ff, 1.3), new THREE.TorusGeometry(2.6, 0.03, 4, 64).rotateX(Math.PI / 2).translate(SX, FL + 3.42, SZ))
-    solid(steel, cyl(0.38, 3.45, 16).translate(SX, FL, SZ))
+    solid(steel, cyl(0.38, 1.0, 16).translate(SX, FL, SZ))
+    put(lit(0xdde8ff, 0.9), new THREE.TorusGeometry(0.39, 0.025, 4, 32).rotateX(Math.PI / 2).translate(SX, FL + 1.0, SZ))
     for (const deg of [30, 150, 210, 330]) {
       const a = (deg * Math.PI) / 180, x = SX + Math.cos(a) * 2.7, z = SZ + Math.sin(a) * 2.7
       const seat = props.at(x, z, [Math.cos(a), Math.sin(a)], Math.PI, FL)
@@ -1251,10 +1143,11 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     const hatch = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.2), new THREE.MeshBasicMaterial({ color: glow(0xfff0d0, 1.1), fog: false }))
     hatch.position.set(L.x, FL + 1.15, SZ + R + 0.02)
     group.add(hatch)
-    // deep enough to stand proud of the cabin's fence (the floor's outline ends at a whole metre, short of the hull),
-    // which would otherwise catch the aim first and hide the panel
-    const call = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.7), new THREE.MeshStandardMaterial({ map: plate('LIFT', '#ffb060', 128, 256, '▼ PAD'), roughness: 0.5 }))
-    call.position.set(L.x, FL + 1.05, SZ + R - 0.5)
+    // The call panel, on the glass beside the hatch, where you step out of the lift. Inside the cabin floor's last cell
+    // line: the invisible fence along it would catch your aim before a panel behind it.
+    const edge = Math.floor(L.stops[1][1]) + 1 // that line, just behind where the lift lets you off
+    const call = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.4, 0.08), new THREE.MeshStandardMaterial({ map: plate('LIFT', '#ffb060', 128, 256, '▼ PAD'), roughness: 0.5, emissive: 0xffb060, emissiveIntensity: 0.08 }))
+    call.position.set(L.x, FL + 1.25, edge - 0.06)
     call.userData.lift = true // ride down from the cabin
     colliders.add(call)
   }
@@ -1267,7 +1160,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   }
   // The pad: scorched round the mount, a landing ring painted round it, the pad's name.
   {
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.9, map: canvasTexture(1024, 1024, g => {
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.9, map: canvasTexture(1024, 1024, g => { // paint: no depth, or it'd hide the boot prints
       g.translate(512, 512)
       const burn = g.createRadialGradient(0, 0, 200, 0, 0, 470)
       burn.addColorStop(0, '#0c0b0aee')
@@ -1408,7 +1301,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   // ---- You: a lamp on your helmet, dust kicked up from your boots -------------------------------------------------------
   // The lamp lights only outside (in a suit). Lunar dust has no air to hang in: each grain flies a clean arc and drops,
   // a sixth as fast as on Earth.
-  const lamp = new THREE.SpotLight(0xfff0dc, 0, 24, 0.5, 0.55, 1.5)
+  const lamp = new THREE.SpotLight(0xfff0dc, 0, 24, 0.5, 0.55, 1) // decay 1: no glare on someone a metre off, the same light a few metres out
   group.add(lamp, lamp.target)
   const DUST = 360
   const dust = new Float32Array(DUST * 3).fill(-999)
@@ -1445,6 +1338,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     hatch: new THREE.MeshStandardMaterial({ map: slats('#8a9098', '#1a1d22'), roughness: 0.5, metalness: 0.5 }),
     light: 7,
     relief,
+    cine: { ship: shipParts, sky, pad: [SX, SZ], ground: regolith, earth: EARTH.clone() },
     update(t, eye, look, suited) {
       const dt = Math.min(0.05, Math.max(0, t - last))
       last = t
@@ -1501,7 +1395,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       // your helmet lamp and the dust at your boots, outside
       const here = at(Math.floor(eye.x), Math.floor(eye.z))
       const out = here?.zone === 'vacuum'
-      lamp.intensity += ((out ? 18 : 0) - lamp.intensity) * Math.min(1, dt * 6) // about the earthlight on a wall a few metres off; hot only up close
+      lamp.intensity += ((out ? 9 : 0) - lamp.intensity) * Math.min(1, dt * 6) // about the earthlight on a wall a few metres off
       lamp.position.copy(eye).addScaledVector(look, 0.2)
       lamp.position.y -= 0.1
       lamp.target.position.copy(eye).addScaledVector(look, 8)

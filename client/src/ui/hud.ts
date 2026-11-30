@@ -1,14 +1,49 @@
-import { MAPS, type GameMap } from '../../../shared/maps'
+import { ITEMS, MAPS, chains, type GameMap } from '../../../shared/maps'
 import type { PlayerInfo, RoomState } from '../../../shared/types'
 
 const $ = (id: string) => document.getElementById(id)!
-export const taskLabel = (m: GameMap, i: number) => `${m.stations[i].room}: ${m.stations[i].name}`
+// A step of a chain says which: "Melt the ice core for water (2/2)".
+const step = (m: GameMap, i: number) => {
+  const l = chains(m)[i]
+  return l && l.steps > 1 ? ` (${l.step + 1}/${l.steps})` : ''
+}
+export const taskLabel = (m: GameMap, i: number) => `${m.stations[i].room}: ${m.stations[i].name}${step(m, i)}`
+// What you're carrying, if you're partway along a chain: "with the ice core".
+export const carryLabel = (m: GameMap, i: number) => {
+  const l = chains(m)[i]
+  return l?.step && l.carry ? `with the ${ITEMS[l.carry]}` : ''
+}
 const li = (...kids: (string | Node)[]) => {
   const el = document.createElement('li')
   el.append(...kids)
   return el
 }
-const task = (m: GameMap, i: number) => li(Object.assign(document.createElement('b'), { textContent: m.stations[i].room }), m.stations[i].name)
+const small = (text: string, cls = '') => Object.assign(document.createElement('small'), { textContent: text, className: cls })
+// A team task says who with, where their half is and how it's going; a riddle you've read shows the riddle itself; a
+// visual task says so (to a saboteur: that faking it shows nothing).
+const task = (r: RoomState, me: PlayerInfo, i: number) => {
+  const m = MAPS[r.map]
+  const s = m.stations[i]
+  const hunt = r.hunt?.station === i ? r.hunt : undefined
+  const item = hunt ? li(Object.assign(document.createElement('b'), { textContent: 'Riddle' }), `“${hunt.riddle}”`) : li(Object.assign(document.createElement('b'), { textContent: s.room }), s.name + step(m, i))
+  if (hunt) item.append(small('find what it hides there', 'duo'))
+  const d = r.duo?.station === i ? r.duo : undefined
+  if (d) {
+    const who = r.players.find(p => p.id === d.partner)?.name ?? 'your partner'
+    const where = m.stations[d.other].room
+    const text =
+      d.solo ? `${who} is gone: finish it alone`
+      : d.kind === 'key' ? `with ${who} (key in ${where})${d.held ? ' · holding now!' : ''}`
+      : s.game === 'readout' ? `${who} enters it in ${where}${d.wrong ? ` · ${d.wrong} wrong` : ''}`
+      : d.read ? `${who} has the code (in ${where})${d.wrong ? ` · ${d.wrong} wrong` : ''}`
+      : `${who} must read it first (in ${where})`
+    item.append(small(text, 'duo'))
+  }
+  if (s.visual) item.append(small(me.saboteur ? 'visual · a fake shows nothing' : 'visual · others see it done', 'visual'))
+  const what = carryLabel(m, i)
+  if (what) item.append(small(what))
+  return item
+}
 
 // Top-left: role, crew task bar, your task list. Bottom-right: the action buttons (main.ts lights them up as you aim).
 export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
@@ -20,7 +55,7 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   role.className = me.saboteur ? 'sab' : ''
   ;($('bar') as HTMLProgressElement).value = r.taskBar
   $('tasks-title').textContent = me.saboteur ? 'Fake tasks (blend in)' : 'Tasks'
-  const list = r.sabotage?.kind === 'comms' ? [li('Comms down: task list offline')] : r.tasks.length ? r.tasks.map(i => task(MAPS[r.map], i)) : [li('All done ✓')]
+  const list = r.sabotage?.kind === 'comms' ? [li('Comms down: task list offline')] : r.tasks.length ? r.tasks.map(i => task(r, me, i)) : [li('All done ✓')]
   $('tasks').replaceChildren(...list)
   $('a-kill').hidden = $('a-vent').hidden = !me.saboteur || !!me.dead
   $('a-sab').hidden = !me.saboteur

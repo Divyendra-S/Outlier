@@ -29,6 +29,7 @@ export class Player {
   octree?: Octree // the map's walls and props
   door?: Octree // a locked room's doors
   seal?: Octree // airlocks' outer doors, shut to you without a space suit
+  breach?: Octree // a breached module's doors, shut to you without a space suit
   ground?: (x: number, z: number) => number | undefined // floor height, if there's floor here
   gravity = GRAVITY // m/s², where you are
   hop = false // Space hops (outside on the Moon)
@@ -91,7 +92,7 @@ export class Player {
       for (let pass = 0, hit = true; pass < 4 && hit; pass++) {
         hit = false
         for (let k = 0; k < BODY; k++)
-          for (const tree of [this.octree, this.door, this.seal]) {
+          for (const tree of [this.octree, this.door, this.seal, this.breach]) {
             ball.center.lerpVectors(this.collider.start, this.collider.end, k / (BODY - 1))
             const h = tree?.sphereIntersect(ball)
             if (!h) continue

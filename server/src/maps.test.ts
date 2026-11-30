@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAPS, STEP, grid, height, roomsOf } from '../../shared/maps'
+import { MAPS, STEP, breachRooms, chains, duos, grid, height, mainRects, roomsOf } from '../../shared/maps'
 
 // Catches layout typos: a panel inside a wall, a room you can't walk to, a ledge in the only way there.
 for (const [id, m] of Object.entries(MAPS))
@@ -84,4 +84,51 @@ for (const [id, m] of Object.entries(MAPS).filter(([, m]) => m.areas.some(a => a
       }
     for (const [name, sides] of locks) assert.deepEqual([...sides].sort(), ['air', 'vacuum'], `${name} doesn't lead from the base outside`)
     assert.ok(locks.size >= 2, 'at least two airlocks')
+  })
+
+// Task chains, minigame variety and each map's sabotages.
+for (const [id, m] of Object.entries(MAPS))
+  test(`map ${id}: chains lead somewhere, few "hold" tasks, the sabotages it lists can be fixed`, () => {
+    const names = new Set(m.stations.map(s => s.name))
+    assert.equal(names.size, m.stations.length, 'station names are unique (chains name the next step)')
+    const links = chains(m)
+    m.stations.forEach((s, i) => {
+      if (s.next !== undefined) assert.ok(names.has(s.next), `${s.name} leads to ${s.next}, which isn't a station`)
+      assert.ok(links[i], `${s.name} is in a loop`)
+      if (links[i].steps > 1 && links[i].step === 0) assert.ok(s.carry, `${s.name} starts a chain but carries nothing`)
+    })
+    const paired = new Set(duos(m).flat())
+    assert.ok(m.stations.filter((_, i) => links[i].steps === 1 && !paired.has(i)).length >= 7, 'enough single tasks for the most a player can be dealt')
+    // Team tasks: halves name each other, a key with a key, a readout with a keypad; none is part of a chain.
+    for (const [i, s] of m.stations.entries()) {
+      if (!s.duo) continue
+      const o = m.stations.find(x => x.name === s.duo)
+      assert.ok(o && o.duo === s.name, `${s.name} and ${s.duo} must name each other`)
+      assert.ok(s.game === 'key' ? o.game === 'key' : (s.game === 'readout' && o.game === 'keypad') || (s.game === 'keypad' && o.game === 'readout'), `${s.name}: a key pairs with a key, a readout with a keypad`)
+      assert.ok(links[i].steps === 1 && !s.next, `${s.name}: a duo half is not part of a chain`)
+      assert.notEqual(s.room, o.room, `${s.name}: the halves are in different rooms`)
+    }
+    for (const s of m.stations) if (s.game === 'key' || s.game === 'readout' || s.game === 'keypad') assert.ok(s.duo, `${s.name} needs a partner station`)
+    assert.ok(duos(m).length >= 2, 'at least two team tasks')
+    assert.ok(m.stations.some(s => s.visual), 'at least one visual task')
+    // Riddles: each answer a room with floor; more than one, so the riddle station's own room can be left out.
+    assert.ok(m.stations.some(s => s.game === 'riddle'))
+    const { W, D, at } = grid(m)
+    for (const r of m.riddles) {
+      let cells = 0
+      for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) cells += at(x, z)?.name === r.room ? 1 : 0
+      assert.ok(cells >= 4, `${r.room}: a riddle's answer must be a room on this map`)
+    }
+    assert.ok(m.riddles.length >= 6)
+    assert.ok(m.stations.some(s => s.next), 'at least one chain')
+    assert.ok(m.stations.filter(s => s.game === 'hold').length <= m.stations.length / 5, 'at most 1 in 5 stations is the hold game')
+    const out = m.areas.some(a => a.zone === 'vacuum')
+    assert.ok(m.sabotages.includes('lights') && m.sabotages.includes('comms') && m.sabotages.includes('meltdown'))
+    assert.equal(m.sabotages.includes('flare'), out, 'a solar flare needs somewhere outside')
+    if (m.sabotages.includes('breach')) {
+      const rooms = breachRooms(m)
+      assert.ok(rooms.length >= 2)
+      for (const f of m.fixes.filter(f => f.kind === 'breach')) assert.ok(f.game, `${f.room}'s breach panel needs a game`)
+      for (const r of rooms) assert.ok(mainRects(m).some(a => a.name === r && !a.zone), `${r} is a pressurized module`)
+    }
   })

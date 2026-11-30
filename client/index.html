@@ -84,7 +84,7 @@
       #maps { display: grid; grid-template-columns: 100% 100%; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px; }
       @media (max-width: 1300px) { #maps { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
       .map-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 10px; text-align: left; border-color: var(--rule); background: #00000040; }
-      .map-card svg { width: 112px; height: 88px; }
+      .map-card svg { width: 112px; height: 88px; border: 1px solid var(--rule); border-radius: 2px; background: #05070b; }
       .map-card b { display: block; font: 800 24px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
       .map-card span { display: block; margin-top: 6px; color: var(--dim); font-size: 11px; line-height: 1.45; }
       .map-card[aria-pressed='true'] { border-color: var(--ink); background: #ffffff0f; box-shadow: inset 3px 0 var(--signal); }
@@ -105,6 +105,32 @@
       /* In game */
       #crosshair { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #0008; pointer-events: none; transition: all 0.12s; }
       #crosshair.kill { width: 10px; height: 10px; margin: -5px; background: none; box-shadow: 0 0 0 2px var(--bad), 0 0 12px var(--bad); }
+      /* At a console: a ring that fills over a part you can press */
+      body.docked #crosshair { width: 12px; height: 12px; margin: -6px; background: none; box-shadow: 0 0 0 1.5px #ffffffd0, 0 0 0 3px #0006; }
+      body.docked #crosshair.over { width: 16px; height: 16px; margin: -8px; background: color-mix(in srgb, var(--accent) 35%, transparent); box-shadow: 0 0 0 2px var(--accent), 0 0 14px var(--accent); }
+      body.docked #prompt { top: auto; bottom: 108px; }
+      body.scoping #prompt { bottom: max(12px, calc(50vh - 46vmin)); } /* under the scope ring, clear of its meter */
+      /* Through a scope: the world in a circle, a reticle, the signal */
+      #scope { position: fixed; inset: 0; pointer-events: none; display: none; background: radial-gradient(circle at 50% 50%, transparent 0 36vmin, #000000f0 36.4vmin); }
+      body.scoping #scope { display: block; }
+      body.scoping #crosshair, body.scoping #visor { visibility: hidden; }
+      #scope::before, #scope::after { content: ''; position: fixed; left: 50%; top: 50%; background: #ffffffb0; box-shadow: 0 0 2px #000; }
+      #scope::before { width: 72vmin; height: 1px; transform: translate(-50%, -50%); background: linear-gradient(90deg, transparent, #ffffffb0 20%, transparent 46% 54%, #ffffffb0 80%, transparent); }
+      #scope::after { width: 1px; height: 72vmin; transform: translate(-50%, -50%); background: linear-gradient(transparent, #ffffffb0 20%, transparent 46% 54%, #ffffffb0 80%, transparent); }
+      #scope-ring { position: fixed; left: 50%; top: 50%; width: 5vmin; height: 5vmin; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid #ffffffc0; }
+      #scope-ring.lock { border-color: var(--ok); box-shadow: 0 0 12px var(--ok); }
+      #scope-meter { position: fixed; left: 50%; top: calc(50% + 30vmin); transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: #dfe; text-shadow: 0 1px 2px #000; }
+      #scope-meter progress { width: 22vmin; height: 4px; }
+      #scope-lock::-webkit-progress-value { background: var(--accent); }
+      /* The pager: a few lines to and from your team-task partner */
+      #pager { position: fixed; left: 16px; bottom: 16px; width: 280px; display: grid; gap: 6px; padding: 10px 12px; font-size: 12px; }
+      #pager-head { display: flex; justify-content: space-between; color: var(--accent); }
+      #pager-log { display: grid; gap: 3px; }
+      #pager-log div { transition: opacity 1s; overflow-wrap: anywhere; }
+      #pager-log .them { color: #fff; font-weight: 600; } #pager-log .me { color: var(--dim); } #pager-log .err { color: var(--bad); }
+      #pager-log .old { opacity: 0.4; }
+      #pager-form input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: #fff; background: #000a; border: 1px solid var(--accent); border-radius: 2px; outline: none; }
+      @media (prefers-reduced-motion: no-preference) { #pager-log .them:last-child { animation: rise 0.35s both; } }
       #prompt { position: fixed; left: 50%; top: 57%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 8px; border-radius: 2px; background: #08080bd9; border: 1px solid var(--rule); font-size: 13px; pointer-events: none; white-space: nowrap; }
       .panel { background: #08080bd9; backdrop-filter: blur(6px); border: 1px solid var(--rule); border-radius: 3px; }
       #hud { position: fixed; left: 16px; top: 16px; width: 260px; display: grid; gap: 12px; padding: 14px 16px 16px; pointer-events: none; }
@@ -116,19 +142,28 @@
       progress::-webkit-progress-value { background: var(--ok); transition: width 0.4s; }
       progress::-moz-progress-bar { background: var(--ok); }
       #tasks { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 12px; }
-      #tasks li { display: grid; grid-template-columns: 74px 1fr; gap: 8px; }
+      #tasks li { display: grid; grid-template-columns: 74px 1fr; gap: 0 8px; }
+      #tasks li small { grid-column: 2; color: var(--warn); font-size: 10px; letter-spacing: 0.06em; }
+      #tasks li small.duo { color: var(--accent); }
+      #tasks li small.visual { color: #9ef0d0; letter-spacing: 0.1em; text-transform: uppercase; font-size: 9px; }
       #tasks b { color: var(--dim); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #map { position: fixed; right: 16px; top: 16px; width: 220px; padding: 8px 8px 6px; pointer-events: none; transition: width 0.2s; }
+      #map { position: fixed; right: 16px; top: 16px; width: 256px; padding: 8px 10px 8px; pointer-events: none; }
+      .map-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 1px 6px; }
+      #map-name { color: var(--accent); font-weight: 600; }
+      #map-plan { border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; background: #05070b; }
       #map svg { display: block; width: 100%; height: auto; }
-      #map text { display: none; font: 800 2.4px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #fff; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000a; stroke-width: 0.5px; }
-      #map .you { fill: #fff; stroke: #000; stroke-width: 0.4px; }
-      #map .task { fill: var(--warn); stroke: #ffc43d55; stroke-width: 1.4px; }
-      #map .fix { fill: var(--bad); stroke: #ff335566; stroke-width: 1.6px; }
+      #map text { font: 700 2.0px var(--display); letter-spacing: 0.06em; text-transform: uppercase; fill: #f1efe9eb; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #05070be6; stroke-width: 0.65px; }
+      #map .you { fill: #fff; stroke: #05070b; stroke-width: 0.45px; }
+      #map .halo { fill: #fff; opacity: 0.22; transform-box: fill-box; transform-origin: center; }
+      @media (prefers-reduced-motion: no-preference) { #map .halo { animation: halo 1.6s ease-out infinite; } }
+      @keyframes halo { from { transform: scale(0.7); opacity: 0.5; } to { transform: scale(1.5); opacity: 0; } }
+      #map .task { fill: var(--warn); stroke: #ffc43d66; stroke-width: 1.4px; }
+      #map .fix { fill: var(--bad); stroke: #ff335577; stroke-width: 1.6px; }
       @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix { animation: ping 1.2s ease-in-out infinite alternate; } }
       @keyframes ping { from { stroke-width: 0.2px; } }
-      #map p { margin: 6px 2px 0; }
+      #map p { margin: 7px 1px 0; font-size: 10px; }
       #map.big { right: 50%; top: 50%; transform: translate(50%, -50%); width: min(84vw, 118vh); padding: 14px; }
-      #map.big text { display: block; }
+      #map.big text { font-size: 1.85px; fill: #fff; }
       #actions { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; pointer-events: none; }
       .act { position: relative; width: 78px; height: 78px; display: grid; place-content: center; justify-items: center; gap: 8px; border-radius: 3px; background: #08080bcc; border: 1px solid var(--rule); color: #ffffff4d; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; transition: color 0.15s, border-color 0.15s, box-shadow 0.15s; }
       .act kbd { color: inherit; border-color: currentColor; }
@@ -148,6 +183,10 @@
       #visor span { position: absolute; top: 9%; font: 500 10px var(--mono); letter-spacing: 0.12em; color: #b4ccffaa; text-shadow: 0 0 6px #6a9aff80; }
       #visor .l { left: 13%; } #visor .r { right: 13%; text-align: right; }
       body.suited #visor { display: block; }
+      /* comms down: the visor's readouts stutter, and the link light goes */
+      @media (prefers-reduced-motion: no-preference) { body.comms #visor span { animation: stutter 1.3s steps(1) infinite; } }
+      @keyframes stutter { 10%, 14%, 52%, 55%, 80% { opacity: 0.1; } 12%, 53%, 82% { opacity: 1; transform: translateX(2px); } }
+      body.comms #visor .r::after { content: ' ✕ NO LINK'; color: #ff6a7a; }
       body.hit::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(transparent 30%, #ff0022aa); animation: hit 0.6s ease-out forwards; }
       @keyframes hit { to { opacity: 0; } }
       #splash { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; background: radial-gradient(ellipse, #000000d0, transparent 65%); }
@@ -174,27 +213,8 @@
       #game { position: relative; width: 380px; height: 260px; display: grid; place-content: center; justify-items: center; gap: 12px; user-select: none; }
       #game svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       #game progress { width: 300px; height: 14px; }
-      #game p { margin: 0; color: #c4c2c9; font-size: 12px; }
+      #game p { margin: 0; color: #c4c2c9; font-size: 12px; text-align: center; }
       .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-      .wire { position: absolute; width: 40px; height: 30px; padding: 0; border: 0; border-radius: 2px; }
-      .wire.l { left: 0; } .wire.r { right: 0; }
-      .wire.on { outline: 3px solid #fff; }
-      .card { appearance: none; width: 340px; height: 48px; padding: 0; border-radius: 2px; background: #15151c; }
-      .card::-webkit-slider-thumb { appearance: none; width: 70px; height: 44px; border-radius: 2px; background: var(--ink); cursor: grab; }
-      .card::-moz-range-thumb { width: 70px; height: 44px; border: 0; border-radius: 2px; background: var(--ink); cursor: grab; }
-      .grid { display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; }
-      .grid button { height: 64px; padding: 0; }
-      .grid .on { background: var(--accent); color: #000; } .grid .bad { background: var(--bad); }
-      .grid button { font: 800 26px var(--display); }
-      .glyphs { grid-template-columns: repeat(3, 72px); }
-      .glyphs button { height: 72px; padding: 12px; }
-      .carving { width: 64px; height: 64px; padding: 8px; border: 1px solid var(--warn); background: #ffc43d14; }
-      #game .carving svg, #game .glyphs svg { position: static; width: 100%; height: 100%; } /* not the wires overlay */
-      .carving path, .glyphs path { fill: none; stroke: var(--warn); stroke-width: 0.22; stroke-linecap: round; }
-      .glyphs path { stroke: var(--ink); }
-      .switches { display: flex; gap: 14px; }
-      .switches input { appearance: none; width: 40px; height: 80px; margin: 0; padding: 0; border: 1px solid #ffffff40; border-radius: 2px; background: linear-gradient(#15151c 50%, var(--bad) 50%); cursor: pointer; }
-      .switches input:checked { background: linear-gradient(var(--ok) 50%, #15151c 50%); }
 
       /* Security cameras and the admin map */
       #cams { position: fixed; inset: 0; display: grid; grid-template: 1fr 1fr / 1fr 1fr; pointer-events: none; background: repeating-linear-gradient(transparent 0 2px, #00000030 2px 4px); }
@@ -211,13 +231,63 @@
       .admin text { font: 800 2.4px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #fff; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000a; stroke-width: 0.5px; }
       .admin g circle { fill: var(--ok); stroke: #000; stroke-width: 0.3px; }
 
+      /* Replay, after a round */
+      body.cine #crosshair, body.cine #visor, body.cine #prompt { display: none !important; }
+      #replay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax #000000b0; width: min(1180px, 96vw); max-height: 94vh; box-sizing: border-box; display: grid; grid-template-rows: auto 1fr auto auto; gap: 12px; padding: 18px 22px; }
+      .r-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+      .r-head h2 { margin: 0; font: 800 30px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; }
+      .r-body { display: grid; grid-template-columns: 1fr 280px; gap: 18px; min-height: 0; }
+      .r-map svg { display: block; width: 100%; height: auto; max-height: 62vh; }
+      .replay-plan text { font: 800 2.2px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #ffffff99; text-anchor: middle; dominant-baseline: middle; }
+      .replay-plan circle.dead { fill-opacity: 0.25; stroke-dasharray: 0.5 0.4; }
+      .replay-plan circle.vent { stroke: #fff; stroke-dasharray: 0.6 0.4; fill-opacity: 0.5; }
+      .replay-plan .mark path { stroke-width: 0.55; stroke-linecap: round; }
+      .replay-plan .kill path { stroke: var(--bad); }
+      .replay-plan .death path { stroke: var(--warn); }
+      .replay-plan .vent circle { fill: none; stroke: #fff; stroke-width: 0.35; stroke-dasharray: 0.6 0.5; }
+      .r-side { display: grid; grid-template-rows: auto 1fr; gap: 12px; min-height: 0; }
+      .r-players, .r-events { margin: 0; padding: 0; list-style: none; }
+      .r-players li { display: grid; grid-template-columns: 5px 1fr auto; align-items: center; gap: 8px; height: 22px; font: 700 15px var(--display); letter-spacing: 0.02em; }
+      .r-players li i { height: 13px; background: var(--c); }
+      .r-players li small { font: 600 9px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bad); }
+      .r-players li.dead { opacity: 0.4; text-decoration: line-through; }
+      .r-events { overflow-y: auto; max-height: 46vh; border-top: 1px solid var(--rule); padding-top: 6px; }
+      .r-events button { display: grid; grid-template-columns: 38px 1fr; gap: 6px; width: 100%; padding: 4px 6px; border: 0; background: none; text-align: left; font-size: 11px; color: var(--dim); }
+      .r-events li.past button { color: var(--ink); }
+      .r-events li[data-now] button { background: #ffffff10; }
+      .r-events b { font-weight: 500; color: var(--dim); }
+      .r-events .kill, .r-events .death { box-shadow: inset 2px 0 var(--bad); }
+      .r-events .meeting, .r-events .eject { box-shadow: inset 2px 0 var(--warn); }
+      .r-bar { display: grid; grid-template-columns: 70px 1fr auto auto; align-items: center; gap: 12px; }
+      .r-track { position: relative; padding-top: 12px; }
+      .r-track input { width: 100%; margin: 0; padding: 0; border: 0; accent-color: var(--accent); }
+      .r-ticks { position: absolute; left: 7px; right: 7px; top: 0; height: 10px; }
+      .r-ticks button { position: absolute; top: 0; width: 3px; height: 10px; margin-left: -1px; padding: 0; border: 0; border-radius: 0; background: var(--dim); }
+      .r-ticks .kill, .r-ticks .death { background: var(--bad); }
+      .r-ticks .meeting, .r-ticks .eject { background: var(--warn); }
+      .r-ticks .sabotage { background: #ff8a3d; }
+      .r-ticks .fix { background: var(--ok); }
+      .r-clock { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+      .r-speed { display: flex; gap: 4px; }
+      .r-speed button { padding: 6px 9px; font-size: 11px; }
+      .r-speed .on { border-color: var(--accent); color: var(--accent); }
+      .r-foot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+      @media (max-width: 860px) { .r-body { grid-template-columns: 1fr; } .r-events { max-height: 20vh; } }
+
       /* Meeting */
-      #meeting { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(860px, 94vw); display: grid; gap: 12px; padding: 22px 24px; }
+      #meeting { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(920px, 95vw); display: grid; gap: 12px; padding: 22px 24px; }
+      #m-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+      #m-tools { display: flex; gap: 8px; align-items: center; }
+      #m-tools button { padding: 6px 11px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+      #m-tools button.on { border-color: var(--bad); color: var(--ink); box-shadow: inset 0 -2px var(--bad); }
       #meeting h2 { margin: 0; font: 800 34px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; }
       #m-timer { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--warn); }
       #m-body { display: grid; grid-template-columns: 1fr 300px; gap: 20px; }
+      @media (max-width: 760px) { #m-body { grid-template-columns: 1fr; } }
       #m-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
-      #m-cards button { text-align: left; border-left: 6px solid var(--c); font: 700 19px var(--display); letter-spacing: 0.02em; }
+      #m-cards button { display: grid; gap: 6px; text-align: left; border-left: 6px solid var(--c); font: 700 19px var(--display); letter-spacing: 0.02em; padding: 8px 10px; }
+      #m-cards button .card-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      #m-cards button canvas.vhs-feed { width: 100%; aspect-ratio: 4 / 3; border: 1px solid #ffffff24; border-radius: 2px; background: #090a0d; image-rendering: pixelated; }
       #m-cards button:disabled, #m-skip:disabled { opacity: 1; color: var(--dim); } /* keep vote dots and color bars bright */
       #m-cards button.dead { opacity: 0.35; text-decoration: line-through; }
       #m-cards .out { border-color: var(--bad); }
@@ -227,6 +297,20 @@
       #m-log .ghost { opacity: 0.6; font-style: italic; }
       #m-form { display: flex; gap: 6px; margin-top: 6px; }
       #m-input { flex: 1; min-width: 0; }
+
+      /* Overhead VHS Clue Monitor */
+      #clue-box { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; width: min(640px, 94vw); display: grid; gap: 10px; padding: 16px 18px; border: 1px solid #ffffff30; background: #06070af2; box-shadow: 0 24px 80px #000c; }
+      .clue-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .clue-head b { font: 800 22px/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; }
+      .clue-screen { position: relative; border: 2px solid #2a2c34; border-radius: 3px; background: #050608; overflow: hidden; }
+      #clue-canvas { display: block; width: 100%; aspect-ratio: 4 / 3; image-rendering: pixelated; }
+      .clue-osd { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 10px 12px; font: 600 11px var(--mono); letter-spacing: 0.1em; color: #e2e0d8; text-shadow: 0 1px 2px #000; }
+      .clue-osd-top, .clue-osd-bot { display: flex; justify-content: space-between; gap: 8px; }
+      #clue-status.skip { color: var(--bad); }
+      .clue-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+      .clue-tabs { display: flex; gap: 6px; }
+      .clue-tabs button.on { border-color: var(--accent); color: var(--accent); }
+      #clue-scrub { flex: 1; min-width: 140px; accent-color: var(--accent); }
     </style>
   </head>
   <body>
@@ -240,8 +324,9 @@
       <ul id="tasks"></ul>
     </div>
     <div id="map" class="panel" hidden>
+      <div class="map-head"><span id="map-name" class="label"></span><span class="label">FLOOR PLAN</span></div>
       <div id="map-plan"></div>
-      <p class="label"><kbd>Tab</kbd> map · <span style="color: var(--warn)">●</span> your tasks</p>
+      <p class="label"><kbd>Tab</kbd> map · <span style="color: var(--warn)">●</span> tasks · <span style="color: var(--accent)">●</span> cams</p>
     </div>
     <div id="actions" hidden>
       <div class="act" id="a-voice"><kbd>T</kbd>Voice</div>
@@ -252,6 +337,12 @@
       <div class="act sab" id="a-kill"><kbd>Q</kbd>Kill<b></b></div>
     </div>
     <div id="alert" hidden></div>
+    <div id="scope" aria-hidden="true"><div id="scope-ring"></div><div id="scope-meter"><span id="scope-label"></span><progress id="scope-signal" max="1" value="0" aria-label="Signal"></progress><progress id="scope-lock" max="1" value="0" aria-label="Lock"></progress></div></div>
+    <div id="pager" class="panel" hidden>
+      <div id="pager-head"><span class="label">📟 Pager</span><span id="pager-help" class="label"></span></div>
+      <div id="pager-log" aria-live="polite"></div>
+      <form id="pager-form" hidden><input id="pager-input" autocomplete="off" placeholder="Message your partner…" aria-label="Page your partner" /></form>
+    </div>
     <div id="cams" hidden><div></div><div></div><div></div><div></div><small>Esc to close</small></div>
     <div id="task" class="panel" hidden>
       <h2></h2>
@@ -259,8 +350,16 @@
       <small>Esc to close</small>
     </div>
     <div id="meeting" class="panel" hidden>
-      <h2 id="m-title"></h2>
-      <div id="m-timer"></div>
+      <div id="m-head">
+        <div>
+          <h2 id="m-title"></h2>
+          <div id="m-timer"></div>
+        </div>
+        <div id="m-tools">
+          <button id="m-cam" type="button">VHS Cam: Off</button>
+          <button id="m-clues" type="button" hidden>CCTV Clues</button>
+        </div>
+      </div>
       <div id="m-body">
         <div>
           <div id="m-cards"></div>
@@ -270,6 +369,24 @@
           <div id="m-log" aria-live="polite"></div>
           <form id="m-form"><input id="m-input" maxlength="200" autocomplete="off" aria-label="Chat message" /><button>Send</button></form>
         </div>
+      </div>
+    </div>
+    <div id="clue-box" class="panel" hidden>
+      <div class="clue-head">
+        <b id="clue-title">CCTV TAPE ARCHIVE</b>
+        <button id="clue-close" type="button">Close</button>
+      </div>
+      <div class="clue-screen">
+        <canvas id="clue-canvas" width="320" height="240"></canvas>
+        <div class="clue-osd">
+          <div class="clue-osd-top"><span id="clue-status">PLAY ▶</span><span id="clue-cam">CAM 01</span></div>
+          <div class="clue-osd-bot"><span id="clue-tc">00:00:00:00</span><span>SP · VHS</span></div>
+        </div>
+      </div>
+      <div class="clue-controls">
+        <button id="clue-play" type="button">Pause</button>
+        <input id="clue-scrub" type="range" min="0" max="1000" value="0" aria-label="Tape position" />
+        <div id="clue-tabs" class="clue-tabs"></div>
       </div>
     </div>
     <div id="overlay">
@@ -287,7 +404,7 @@
         <section id="lobby" hidden>
           <div class="code-row">
             <div><p class="label">Room code</p><div id="room-code"></div></div>
-            <div class="links"><button id="voice" class="link">Turn on voice</button><button id="copy" class="link">Copy invite link</button></div>
+            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="copy" class="link">Copy invite link</button></div>
           </div>
           <div class="cols">
             <div>
@@ -317,6 +434,7 @@
     </div>
     <div id="cinema"><small><kbd>Space</kbd> skip</small></div>
     <div id="fade"></div>
+    <div id="replay" class="panel" hidden></div>
     <div id="splash" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

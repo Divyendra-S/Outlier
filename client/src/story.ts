@@ -184,7 +184,7 @@ export function intro(o: {
     start: performance.now() - (INTRO_MS - o.left),
     frame(s) {
       if (s >= END) return false
-      once(1, s, 4.6, BANG, () => o.saboteur && play('click', undefined, 0.8))
+      once(1, s, 4.6, BANG, () => o.saboteur && play('cutoff', undefined, 0.8))
       once(2, s, BANG, HIT, () => {
         play('bang')
         warn = play('warn', undefined, 0.5, true)
@@ -264,7 +264,7 @@ export function intro(o: {
   }
 }
 
-// The ending, while the game-over splash is up (END_MS). Crew: the living crew climb into the helicopter they fixed and
+// The ending, as the round ends, before the replay. Crew: the living crew climb into the helicopter they fixed and
 // it lifts off over the ridge. Saboteurs: the camera rises off the smoking wreck into the dark, the saboteurs beside it.
 export function outro(o: {
   scene: THREE.Scene
