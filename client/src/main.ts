@@ -64,7 +64,12 @@ const handsPass = new RenderPass(handsScene, camera)
 handsPass.clear = false
 handsPass.clearDepth = true
 composer.addPass(handsPass)
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9))
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9)
+bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace(
+  'vec4 texel = texture2D( tDiffuse, vUv );',
+  'vec4 texel = texture2D( tDiffuse, vUv ); if (!(texel.r >= 0.0 && texel.r <= 65000.0 && texel.g >= 0.0 && texel.g <= 65000.0 && texel.b >= 0.0 && texel.b <= 65000.0)) texel = vec4(0.0, 0.0, 0.0, texel.a);',
+)
+composer.addPass(bloom)
 composer.addPass(new OutputPass())
 const finish = new ShaderPass(FinishShader)
 composer.addPass(finish)
