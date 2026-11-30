@@ -83,8 +83,8 @@ export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     for (let x = 0; x <= 4096; x += 8) g.lineTo(x, dune(x))
     g.lineTo(4096, 1100)
     g.fill()
-    // Palms along the far bank of the Nile, to the north (u = 0.25), in silhouette.
-    g.strokeStyle = '#211b2c'
+    // Palms along the far bank of the Nile, to the north (u = 0.25), in the haze like the dunes they stand on.
+    g.strokeStyle = FOG
     g.lineCap = 'round'
     for (let i = 0; i < 70; i++) {
       const x = rand(560, 1500), y = dune(x) + 3, t = rand(14, 38), lean = rand(-5, 5)
