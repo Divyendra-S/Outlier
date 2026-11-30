@@ -115,8 +115,8 @@ io.on('connection', socket => {
     if (room?.setMap(me, map)) sync(room), snapAll(room)
   })
 
-  socket.on('move', (x, z, yaw) => {
-    if (room && !room.move(me, x, z, yaw, Date.now())) snapBack(room, me)
+  socket.on('move', (x, z, yaw, air, suit) => {
+    if (room && !room.move(me, x, z, yaw, Date.now(), air, suit)) snapBack(room, me)
   })
 
   socket.on('start', ack => {

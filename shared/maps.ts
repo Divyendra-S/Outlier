@@ -15,6 +15,9 @@ export interface Area {
   path?: number[][] // a trail's points, [x, z, y]
   r?: number // a trail's half-width
   kind?: 'cave' | 'bridge' | 'water' | 'land' // cave: roofed over; bridge: planks on posts; water and land: not floor
+  // vacuum: outside on the Moon (a suit on, lunar gravity, you can hop); lock: an airlock, the one way between vacuum
+  // and the pressurized base, where the suits hang. No zone: pressurized, with gravity plating underfoot.
+  zone?: 'vacuum' | 'lock'
 }
 export interface GameMap {
   title: string
@@ -26,9 +29,10 @@ export interface GameMap {
   fixes: { kind: Sabotage; room: string; name: string; game?: Minigame; x: number; z: number }[] // meltdown: two panels, held at once
   screens: { kind: 'cams' | 'admin'; room: string; x: number; z: number }[] // the security camera monitor and the admin map table
   cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 cameras: where they hang, what they look at
-  lift?: { x: number; z: number; stops: [number, number][] } // a glass lift: its shaft at x,z; it carries you to the stop on the other level
+  lift?: { x: number; z: number; stops: [number, number][]; to?: string } // a glass lift: its shaft at x,z; it carries you to the stop on the other level (`to`: what's up there)
 }
 export const STEP = 0.5 // m: the highest step you can walk up
+export const LUNAR_G = 1.62 // m/s², outside on the Moon
 
 const rect = (name: string, color: number, x: number, z: number, w: number, d: number, y = 0, kind?: Area['kind']): Area => ({ name, color, x, z, w, d, y, kind })
 const oval = (name: string, color: number, cx: number, cz: number, rx: number, rz: number, y = 0, kind?: Area['kind']): Area => ({ ...rect(name, color, cx - rx, cz - rz, 2 * rx, 2 * rz, y, kind), oval: true })
@@ -53,8 +57,12 @@ const arc = (cx: number, cz: number, R: number, a0: number, a1: number, y0: numb
     return [cx + R * Math.cos(a), cz + R * Math.sin(a), y0 + ((y1 - y0) * i) / n]
   })
 const street = (r: number, points: number[][], kind?: Area['kind']) => line('Hall', HALL, r, points, kind)
+const outside = (a: Area): Area => ({ ...a, zone: 'vacuum' })
+const airlock = (a: Area): Area => ({ ...a, zone: 'lock' })
+const tube = (r: number, points: number[][]) => line('Hall', 0x9ab8d8, r, points, 'cave') // a glass tunnel between modules
+const track = (r: number, points: number[][]) => outside(line('Hall', 0x8a8780, r, points)) // a trodden path over the regolith
 
-export type MapId = 'cyberpunk' | 'jungle'
+export type MapId = 'cyberpunk' | 'jungle' | 'moon'
 export const MAPS: Record<MapId, GameMap> = {
   // ~76 x 60 m, three levels: streets, sky decks at 5 m on the north, east and west, and a toxic canal sunk across the south.
   // Ramps and bridges join the levels; two covered tunnels; every room has two ways in.
@@ -231,6 +239,114 @@ export const MAPS: Record<MapId, GameMap> = {
       { name: 'Temple steps', x: 59, z: 52, lx: 52, lz: 57.5 },
       { name: 'Cave mouth', x: 28, z: 38, lx: 20, lz: 37 },
     ],
+  },
+  // ~110 x 100 m on the rim of a crater at the lunar south pole, in the long night. Ten pressurized modules (domes and
+  // vaults) joined by glass tunnels: the hub, three dorms round the west, the labs east, the greenhouse and reactor south.
+  // Three airlocks lead out onto the regolith, where you need a suit and gravity is a sixth: the launch pad north with
+  // the steel ship (a lift up its hull to the crew cabin at 42 m), the solar farm, the observatory up on its mesa, and
+  // the ice mine sunk in the permanently shadowed crater floor.
+  moon: {
+    title: 'Selene Station',
+    spawn: { x: 60, z: 62 },
+    land: [0, 0],
+    areas: [
+      oval('Hub', 0xbcd4ff, 60, 62, 9.5, 8),
+      oval('Comms', 0x5ad8c0, 60, 43, 6.5, 4.5),
+      oval('Polaris Dorm', 0x6a8cff, 36, 50, 6.5, 5.5),
+      oval('Terra Dorm', 0xffa860, 22, 68, 6.5, 5.5),
+      oval('Nova Dorm', 0xc078ff, 38, 86, 6.5, 5.5),
+      oval('Greenhouse', 0xff5ac8, 60, 89, 10, 7),
+      rect('Biolab', 0x70ff9a, 78, 52, 14, 10),
+      oval('Medbay', 0xff7a8a, 86, 40, 6, 4.5),
+      oval('Quantum Lab', 0xffc850, 98, 76, 7, 6),
+      rect('Reactor', 0x3aa8ff, 76, 86, 14, 11),
+      airlock(rect('Airlock N', 0xe8eef8, 56, 29, 8, 6)),
+      airlock(rect('Airlock W', 0xe8eef8, 14, 44, 7, 6)),
+      airlock(rect('Airlock E', 0xe8eef8, 104, 54, 7, 6)),
+      airlock(oval('Rocket', 0xe0e8ff, 60, 12, 4.5, 4.5, 42)), // the crew cabin, high in the ship's nose: pressurized
+      land(oval('', 0, 60, 12, 6.2, 6.2, 0)), // the launch mount, under the ship's legs (and round the cabin: its wall)
+      outside(oval('Launch Pad', 0xfff0d8, 60, 14, 18, 11.5)),
+      outside(rect('Solar Farm', 0xffd070, 6, 6, 24, 20)),
+      outside(oval('Observatory', 0x8a9aff, 98, 22, 8, 6.5, 3)),
+      outside(oval('Ice Mine', 0x6ae0ff, 108, 94, 9, 7, -5)), // down in the crater, where the sun never reaches
+      tube(1.5, [[60, 34.5], [60, 39]]), // airlock N - comms
+      tube(1.5, [[60, 47], [60, 54.5]]), // comms - hub
+      tube(1.5, [[60, 69.5], [60, 82.5]]), // hub - greenhouse, the long tunnel
+      tube(1.4, [[51.5, 59.5], [41.5, 52.5]]), // hub - polaris
+      tube(1.5, [[30, 48], [20.5, 48]]), // polaris - airlock W
+      tube(1.4, [[32.5, 54.5], [25.5, 63.5]]), // polaris - terra
+      tube(1.4, [[25.5, 72.5], [33.5, 81.5]]), // terra - nova
+      tube(1.5, [[44, 87], [50.5, 88]]), // nova - greenhouse
+      tube(1.5, [[69, 60], [78.5, 57]]), // hub - biolab
+      tube(1.4, [[66, 42], [80.5, 40]]), // comms - medbay
+      tube(1.5, [[86, 44], [86, 52.5]]), // medbay - biolab
+      tube(1.5, [[91.5, 57], [104.5, 57]]), // biolab - airlock E
+      tube(1.4, [[90.5, 61.5], [94.5, 70.5]]), // biolab - quantum lab
+      tube(1.4, [[94.5, 81], [88.5, 87]]), // quantum lab - reactor
+      tube(1.5, [[69.5, 90], [76.5, 90]]), // greenhouse - reactor
+      track(1.5, [[60, 25], [60, 29.5]]), // launch pad - airlock N
+      track(1.5, [[29.5, 15], [43, 15]]), // launch pad - solar farm
+      track(1.5, [[18, 25.5], [18, 44.5]]), // solar farm - airlock W
+      track(1.5, [[77, 15, 0], [84, 17.5, 1.5], [90.5, 20, 3]]), // launch pad - observatory, up the mesa
+      track(1.5, [[101, 28, 3], [105, 40, 1], [107.5, 54.5, 0]]), // observatory - airlock E, down off it
+      track(1.5, [[108, 59.5, 0], [112.5, 72, 0], [111.5, 80, -2.5], [108.5, 88, -5]]), // airlock E - ice mine, down into the crater
+      land(oval('', 0, 98, 22, 12.5, 10, 3)), // the observatory's mesa
+    ],
+    stations: [
+      { room: 'Hub', name: 'Sync the mission clock', game: 'order', x: 65, z: 66.5 },
+      { room: 'Comms', name: 'Decode the Earth uplink', game: 'order', x: 63, z: 40.4 },
+      { room: 'Polaris Dorm', name: 'Tidy the sleep pods', game: 'hold', x: 36, z: 45.8 },
+      { room: 'Terra Dorm', name: 'Water the window garden', game: 'hold', x: 17.6, z: 68 },
+      { room: 'Terra Dorm', name: 'Fix the bunk lights', game: 'wires', x: 22, z: 63.8 },
+      { room: 'Nova Dorm', name: 'Reset the sleep cycle', game: 'simon', x: 38, z: 90.2 },
+      { room: 'Greenhouse', name: 'Harvest the lettuce', game: 'hold', x: 55, z: 94 },
+      { room: 'Greenhouse', name: 'Tune the grow lights', game: 'simon', x: 65, z: 84 },
+      { room: 'Biolab', name: 'Analyze a regolith sample', game: 'hold', x: 81, z: 52.6 },
+      { room: 'Biolab', name: 'Feed the tardigrades', game: 'order', x: 83, z: 61.4 },
+      { room: 'Medbay', name: 'Run a bone-density scan', game: 'hold', x: 86, z: 36.6 },
+      { room: 'Medbay', name: 'Scan crew ID', game: 'swipe', x: 90.2, z: 41 },
+      { room: 'Quantum Lab', name: 'Calibrate the entangler', game: 'simon', x: 103, z: 76 },
+      { room: 'Quantum Lab', name: 'Cool the qubits', game: 'hold', x: 98, z: 71 },
+      { room: 'Reactor', name: 'Top up the coolant pool', game: 'wires', x: 81, z: 86.6 },
+      { room: 'Launch Pad', name: 'Refuel the ship', game: 'hold', x: 49, z: 8.5 },
+      { room: 'Launch Pad', name: 'Inspect the landing legs', game: 'simon', x: 70, z: 20 },
+      { room: 'Rocket', name: 'Run the preflight checks', game: 'simon', x: 60, z: 9.4 },
+      { room: 'Solar Farm', name: 'Dust the solar panels', game: 'hold', x: 11, z: 10 },
+      { room: 'Solar Farm', name: 'Re-aim the arrays', game: 'order', x: 25, z: 22 },
+      { room: 'Observatory', name: 'Calibrate the telescope', game: 'simon', x: 98, z: 16.9 },
+      { room: 'Observatory', name: 'Download the star charts', game: 'swipe', x: 103, z: 25 },
+      { room: 'Ice Mine', name: 'Drill an ice core', game: 'hold', x: 104, z: 97 },
+      { room: 'Ice Mine', name: 'Restart the excavator', game: 'wires', x: 113, z: 92 },
+    ],
+    vents: [ // in the pressurized ducts only: nobody vents out onto the regolith
+      { room: 'Polaris Dorm', x: 38.5, z: 53.5, group: 0 },
+      { room: 'Terra Dorm', x: 22.5, z: 71.5, group: 0 },
+      { room: 'Nova Dorm', x: 35.5, z: 85.5, group: 0 },
+      { room: 'Hub', x: 55.5, z: 57.5, group: 1 },
+      { room: 'Greenhouse', x: 55.5, z: 84.5, group: 1 },
+      { room: 'Reactor', x: 77.5, z: 87.5, group: 1 },
+      { room: 'Comms', x: 63.5, z: 45.5, group: 2 },
+      { room: 'Medbay', x: 82.5, z: 38.5, group: 2 },
+      { room: 'Biolab', x: 89.5, z: 53.5, group: 2 },
+      { room: 'Quantum Lab', x: 100.5, z: 80.5, group: 2 },
+    ],
+    fixes: [
+      { kind: 'lights', room: 'Greenhouse', name: 'Reset the power breakers', game: 'switches', x: 65, z: 94 },
+      { kind: 'comms', room: 'Comms', name: 'Reboot the Earth uplink', game: 'wires', x: 57, z: 45.6 },
+      { kind: 'meltdown', room: 'Reactor', name: 'Hold the SCRAM lever', x: 78.5, z: 96.4 },
+      { kind: 'meltdown', room: 'Reactor', name: 'Hold the SCRAM lever', x: 89.2, z: 94 },
+    ],
+    screens: [
+      { kind: 'cams', room: 'Comms', x: 57, z: 40.4 },
+      { kind: 'admin', room: 'Hub', x: 55, z: 66.5 },
+    ],
+    cams: [
+      { name: 'Launch pad', x: 60, z: 27, lx: 60, lz: 21 },
+      { name: 'Glass tunnel', x: 60, z: 71, lx: 60, lz: 80 },
+      { name: 'Ice mine ramp', x: 111.5, z: 80, lx: 108, lz: 93 },
+      { name: 'Dorm ring', x: 29.2, z: 58.5, lx: 23, lz: 66 },
+    ],
+    lift: { x: 60, z: 18.7, stops: [[60, 20.5], [60, 15.2]], to: 'the crew cabin' }, // up the ship's hull from the pad
   },
 }
 export const isMap = (id: unknown): id is MapId => typeof id === 'string' && Object.hasOwn(MAPS, id)

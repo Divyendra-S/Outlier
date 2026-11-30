@@ -32,7 +32,8 @@ export interface Theme {
   metal: THREE.Material // consoles and the meeting table
   hatch: THREE.Material // vent covers
   light: number // room light intensity
-  update?: (t: number, eye: THREE.Vector3) => void // animation, every frame
+  relief?: (x: number, z: number) => number // m added to the ground at a grid corner where no area is: hills and craters (0 next to any area)
+  update?: (t: number, eye: THREE.Vector3, look: THREE.Vector3, suited: boolean) => void // animation, every frame: where you are and look, whether you're in a space suit
 }
 
 // Hand-built surfaces, one mesh per material: quads from four [x, y, z] corners, counter-clockwise seen from the front.

@@ -62,3 +62,26 @@ for (const [id, m] of Object.entries(MAPS))
             assert.ok(Math.abs(height(a, x, z) - height(a, x + dx, z + dz)) < 0.4, `floor jumps at ${x.toFixed(1)},${z.toFixed(1)}`)
       }
   })
+
+// On the Moon the base holds air and the outside doesn't: you can only step between the two through an airlock (where
+// the suits hang, and whose outer door won't open for you without one). A tunnel opening onto the regolith would let
+// you walk out unsuited.
+for (const [id, m] of Object.entries(MAPS).filter(([, m]) => m.areas.some(a => a.zone)))
+  test(`map ${id}: airlocks are the only way between air and vacuum`, () => {
+    const { W, D, at } = grid(m)
+    const locks = new Map<string, Set<string>>() // airlock -> what's on either side of it
+    for (let z = 0; z < D; z++)
+      for (let x = 0; x < W; x++) {
+        const a = at(x, z)
+        if (!a) continue
+        for (const [dx, dz] of [[1, 0], [0, 1]]) {
+          const b = at(x + dx, z + dz)
+          if (!b || b === a || Math.abs(height(a, x + 0.5, z + 0.5) - height(b, x + dx + 0.5, z + dz + 0.5)) > STEP) continue
+          const air: boolean = !a.zone || !b.zone, out: boolean = a.zone === 'vacuum' || b.zone === 'vacuum'
+          assert.ok(!(air && out), `${a.name || 'a path'} at ${x},${z} opens straight onto ${b.name || 'a path'}`)
+          for (const [l, o] of [[a, b], [b, a]]) if (l.zone === 'lock' && o.zone !== 'lock') (locks.get(l.name) ?? locks.set(l.name, new Set()).get(l.name)!).add(o.zone ?? 'air')
+        }
+      }
+    for (const [name, sides] of locks) assert.deepEqual([...sides].sort(), ['air', 'vacuum'], `${name} doesn't lead from the base outside`)
+    assert.ok(locks.size >= 2, 'at least two airlocks')
+  })

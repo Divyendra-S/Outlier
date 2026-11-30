@@ -1,6 +1,7 @@
 import { grid, mainRects, type Area, type GameMap } from '../../../shared/maps'
 
-// The floor plan, drawn from the map's own shapes: rooms in their colors (outlined if up a level), trails grey, water
+// The floor plan, drawn from the map's own shapes: rooms in their colors (outlined if up a level, dashed if out in
+// vacuum), trails grey, water
 // blue, the table as a dot. Drawn lowest priority first, as the grid resolves them: a pool in a room shows over it.
 // Used small in the lobby's map cards, and in game as the minimap (Tab: full size, with room names).
 const NS = 'http://www.w3.org/2000/svg'
@@ -15,7 +16,9 @@ const shape = (a: Area) => {
   const fill = a.kind === 'water' ? '#3a7a9a' : a.name === 'Hall' ? '#ffffff' : hex(a.color)
   const opacity = a.kind === 'water' ? 0.6 : a.name === 'Hall' ? 0.2 : 0.55
   if (a.path) return svg('polyline', { points: a.path.map(p => p.slice(0, 2).join(',')).join(' '), fill: 'none', stroke: fill, 'stroke-opacity': opacity, 'stroke-width': a.r! * 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-  const up: Record<string, string | number> = a.name && a.y >= 2 ? { stroke: '#fff', 'stroke-opacity': 0.5, 'stroke-width': 0.4 } : {}
+  const up: Record<string, string | number> =
+    a.zone === 'vacuum' && a.name ? { stroke: '#fff', 'stroke-opacity': 0.55, 'stroke-width': 0.4, 'stroke-dasharray': '1.2 0.8' } // outside: you need a space suit
+    : a.name && a.y >= 2 ? { stroke: '#fff', 'stroke-opacity': 0.5, 'stroke-width': 0.4 } : {}
   if (a.oval) return svg('ellipse', { cx: a.x + a.w / 2, cy: a.z + a.d / 2, rx: a.w / 2, ry: a.d / 2, fill, 'fill-opacity': opacity, ...up })
   return svg('rect', { x: a.x, y: a.z, width: a.w, height: a.d, fill, 'fill-opacity': opacity, 'shape-rendering': 'crispEdges', ...up }) // no seam inside an L-shaped room
 }

@@ -46,6 +46,20 @@ test('move: walking speed passes, teleports and garbage are rejected', () => {
   assert.equal(p.x, x) // position unchanged after rejections
 })
 
+test('move: a moon hop and a space suit are passed on to the others, within reason', () => {
+  const r = new Room('ABCD', 1)
+  r.join('a', 'A', 0)
+  const { x, z } = r.players.get('a')!
+  const seen = () => r.moves(false).find(([id]) => id === 'a')!.slice(4)
+  assert.deepEqual(seen(), [0, 0]) // an old client sends neither: on the ground, no suit
+  r.move('a', x, z, 0, 50, 1.4, true)
+  assert.deepEqual(seen(), [1.4, 1])
+  r.move('a', x, z, 0, 100, 500, 'yes')
+  assert.deepEqual(seen(), [3, 0]) // a hacked hop is drawn at the cap; only true is a suit
+  r.move('a', x, z, 0, 150, NaN, true)
+  assert.deepEqual(seen(), [0, 1])
+})
+
 test('move: a lag spike is followed at the speed cap, not snapped back', () => {
   const r = new Room('ABCD', 1)
   r.join('a', 'A', 0)

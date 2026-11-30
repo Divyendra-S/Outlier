@@ -14,6 +14,7 @@
         --mono: 'IBM Plex Mono', ui-monospace, monospace;
       }
       body[data-map='jungle'] { --accent: #ffb347; }
+      body[data-map='moon'] { --accent: #b4ccff; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); font: 14px/1.4 var(--mono); color: var(--ink); }
       canvas { display: block; }
       [hidden] { display: none !important; }
@@ -137,6 +138,13 @@
       @media (prefers-reduced-motion: no-preference) { body.alarm::before { animation: alarm 1s ease-in-out infinite alternate; } }
       @keyframes alarm { from { opacity: 0.3; } }
       body.ghost::after { content: ''; position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 160px #66ccff88; }
+      /* In a space suit: the helmet's rim darkening the edges of your view, a faint gold tint from the visor, and its
+         head-up display at the top corners. Under the HUD and prompts. */
+      #visor { position: fixed; inset: 0; pointer-events: none; display: none; background: radial-gradient(ellipse 78% 70% at 50% 46%, transparent 62%, #0a0c10b0 88%, #000000f0 100%), linear-gradient(#ffc86a0d, #ffc86a0d); }
+      #visor::before { content: ''; position: absolute; inset: 5% 4%; border-radius: 48% / 44%; border: 1px solid #ffffff10; box-shadow: inset 0 18px 40px -30px #ffffff30; }
+      #visor span { position: absolute; top: 9%; font: 500 10px var(--mono); letter-spacing: 0.12em; color: #b4ccffaa; text-shadow: 0 0 6px #6a9aff80; }
+      #visor .l { left: 13%; } #visor .r { right: 13%; text-align: right; }
+      body.suited #visor { display: block; }
       body.hit::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(transparent 30%, #ff0022aa); animation: hit 0.6s ease-out forwards; }
       @keyframes hit { to { opacity: 0; } }
       #splash { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; background: radial-gradient(ellipse, #000000d0, transparent 65%); }
@@ -213,6 +221,7 @@
     </style>
   </head>
   <body>
+    <div id="visor" aria-hidden="true"><span class="l">O₂ 97% · CO₂ 0.4%<br />SUIT 4.3 PSI</span><span class="r">EVA · LUNAR 0.165 g<br />COMMS ●</span></div>
     <div id="crosshair"></div>
     <div id="prompt" hidden></div>
     <div id="hud" class="panel" hidden>
@@ -293,7 +302,7 @@
         <p id="error" role="alert"></p>
         <footer class="keys">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>E</kbd> use</span><span><kbd>R</kbd> report</span>
-          <span><kbd>Q</kbd> kill</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage</span><span><kbd>Tab</kbd> map</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
+          <span><kbd>Q</kbd> kill</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
         </footer>
       </div>
     </div>
