@@ -11,7 +11,12 @@ export const socket: Socket<ServerToClient, ClientToServer> = io({ auth: { token
 
 // Other players: a character in their color, with a name tag. All normal scene objects, so walls and fog hide them.
 // An avatar is shown only while the server sends its position, so the living never see ghosts.
-type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number }
+// They're drawn a little in the past, between the two updates from the server either side of that moment: an even glide
+// at any frame rate, and through network jitter (updates bunching up, or one arriving late) too.
+const DELAY = 100 // ms behind the server: two ticks
+let clock: number | undefined // our clock minus the server's, as of the quickest update lately
+type Snap = { t: number; x: number; z: number; yaw: number } // t: server time
+type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[] }
 const avatars = new Map<string, Avatar>()
 
 function nameTag(text: string, data: object) {
@@ -40,7 +45,7 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
       c.group.add(nameTag(p.name, data))
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6 }))
+      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [] }))
     }
     a.c.suit.color.setHex(COLORS[p.color])
     a.ghost = !!p.dead // other ghosts, as seen by a ghost
@@ -77,7 +82,9 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
 
 export const bodyTargets = () => [...bodies.values()].map(b => b.pivot)
 
-socket.on('moves', moves => {
+socket.on('moves', (moves, at) => {
+  const now = performance.now()
+  clock = clock === undefined ? now - at : Math.min(now - at, clock + 0.5) // a quicker update takes over; a slower route creeps it up
   const seen = new Set<string>()
   for (const [id, x, z, yaw] of moves) {
     const a = avatars.get(id)
@@ -85,25 +92,36 @@ socket.on('moves', moves => {
     seen.add(id)
     Object.assign(a, { x, z, yaw })
     const g = a.c.group
-    if (!g.visible || Math.hypot(x - g.position.x, z - g.position.z) > 3) g.position.set(x, (a.y = grid(MAPS[a.style]).h(x, z) ?? 0), z), g.rotation.set(0, yaw, 0), (g.visible = true) // appeared, or teleported (seated)
+    const last = a.snaps.at(-1)
+    if (!g.visible || !last || Math.hypot(x - last.x, z - last.z) > 3) {
+      // appeared, or teleported (seated): there at once, not gliding over
+      a.snaps = []
+      g.position.set(x, (a.y = grid(MAPS[a.style]).h(x, z) ?? 0), z), g.rotation.set(0, yaw, 0), (g.visible = true)
+    }
+    a.snaps.push({ t: at, x, z, yaw })
+    if (a.snaps.length > 30) a.snaps.shift()
   }
   for (const [id, a] of avatars) if (!seen.has(id)) a.c.group.visible = false
 })
 
-// ponytail: exponential smoothing toward the latest server position, not a snapshot buffer;
-// switch to buffered interpolation if movement looks rubbery over real networks.
 export function updateAvatars(dt: number, t: number) {
   const k = 1 - Math.exp(-12 * dt)
+  const then = clock === undefined ? 0 : performance.now() - clock - DELAY // the server time to draw
   for (const a of avatars.values()) {
     const g = a.c.group
-    const dx = (a.x - g.position.x) * k
-    const dz = (a.z - g.position.z) * k
+    const s = a.snaps
+    while (s.length > 2 && s[1].t <= then) s.shift() // s[0] at or before then, s[1] after it (or the newest two)
+    const [A, B = A] = s
+    if (!A) continue
+    const f = THREE.MathUtils.clamp((then - A.t) / (B.t - A.t || 1), 0, 1) // holds the newest when updates run late
+    const dx = A.x + (B.x - A.x) * f - g.position.x
+    const dz = A.z + (B.z - A.z) * f - g.position.z
     g.position.x += dx
     g.position.z += dz
     const floor = grid(MAPS[a.style]).h(g.position.x, g.position.z) ?? g.position.y
     a.y += (floor - a.y) * Math.min(1, dt * 15) // up ramps, down off ledges
-    const turn = a.yaw - g.rotation.y
-    g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k // shortest way round
+    const turn = B.yaw - A.yaw
+    g.rotation.y = A.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * f // shortest way round
     if (a.ghost) {
       g.position.y = a.y + 0.3 + Math.sin(t * 2 + a.seed) * 0.1 // ghosts float, silently
       pose(a.c, 0, 0, t)

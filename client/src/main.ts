@@ -103,11 +103,13 @@ const $ = (id: string) => document.getElementById(id)!
 const overlay = $('overlay')
 const prompt = $('prompt')
 const crosshair = $('crosshair')
+// Called every frame: only touch the DOM on a change, or the page re-lays out the HUD each frame.
+const setText = (e: Element, s: string) => e.textContent !== s && (e.textContent = s)
 const act = (id: string, on: boolean, wait = 0) => {
   const a = $(id)
   a.classList.toggle('on', on)
   const b = a.querySelector('b')
-  if (b) b.textContent = wait > 0 ? String(wait) : ''
+  if (b) setText(b, wait > 0 ? String(wait) : '')
 }
 // "[E] Use" -> keycaps, built as DOM nodes (names in it are player input, never HTML)
 let shown = ''
@@ -202,12 +204,12 @@ function aim() {
   // Top banner: what's broken, for everyone
   const d = state?.doors
   const where = (k: Sabotage) => map.fixes.find(f => f.kind === k)!.room
-  alertBox.textContent = [
+  setText(alertBox, [
     s?.kind === 'lights' && `Lights out: reset the breakers in ${where('lights')}`,
     s?.kind === 'comms' && `Comms down: reboot them in ${where('comms')}`,
     s?.kind === 'meltdown' && `MELTDOWN in ${secsTo(meltdownAt)}s: hold both ${where('meltdown')} panels at once (${s.held}/2)`,
     d && `${d.room} doors locked (${secsTo(doorsAt)}s)`,
-  ].filter(Boolean).join(' · ')
+  ].filter(Boolean).join(' · '))
   alertBox.hidden = !playing || !alertBox.textContent
 }
 
@@ -337,7 +339,7 @@ renderer.setAnimationLoop(t => {
   const under = grid(map).at(Math.floor(camera.position.x), Math.floor(camera.position.z))?.kind
   if (Math.floor(stride / Math.PI) !== step && !player.ghost) play(mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, 0.15) // leaf litter; planks and rock knock
   walking += ((moved > 0.001 ? 1 : 0) - walking) * Math.min(1, dt * 8)
-  camera.position.y = player.collider.end.y + (Math.abs(Math.sin(stride)) - 0.5) * 0.06 * walking // the foot lands at the bottom of the bob
+  camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * 0.06 * walking // the foot lands at the bottom of the bob
 
   arms.group.visible = !hiding && overlay.hidden === true
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map

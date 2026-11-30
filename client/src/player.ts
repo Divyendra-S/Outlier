@@ -27,6 +27,14 @@ export class Player {
   ground?: (x: number, z: number) => number | undefined // floor height, if there's floor here
   fall = 0 // m/s
   lift: THREE.Vector3[] = [] // riding the lift: the points still to pass; no walking, walls or floor till the last
+  // m the eye is behind the body, easing out. The body takes a step (a kerb where two areas meet, a ghost gliding up a
+  // ledge) in one frame; a view that jumped with it would jolt, so the eye follows smoothly.
+  dip = 0
+
+  // Where the eye is: the top of the capsule, less the step still being eased out.
+  get eye() {
+    return this.collider.end.y + this.dip
+  }
 
   constructor(
     private camera: THREE.Camera,
@@ -43,6 +51,7 @@ export class Player {
 
   update(dt: number) {
     if (!this.controls.isLocked) return
+    this.dip *= Math.exp(-14 * dt) // ~0.2 s to ease out a step
     if (this.lift.length) {
       move.subVectors(this.lift[0], this.collider.start)
       const v = (Math.abs(move.y) > 0.01 ? 7 : 2) * dt // m/s: up or down the shaft, or in and out of it
@@ -50,9 +59,10 @@ export class Player {
       else this.lift.shift()
       this.collider.translate(move)
       this.fall = 0
-      this.camera.position.copy(this.collider.end)
+      this.camera.position.copy(this.collider.end).y = this.eye
       return
     }
+    const x0 = this.collider.end.x, z0 = this.collider.end.z
     const k = this.keys
     const f = +k.has('KeyW') - +k.has('KeyS')
     const s = +k.has('KeyD') - +k.has('KeyA')
@@ -62,12 +72,16 @@ export class Player {
       move.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, s).setLength(this.speed * dt)
       this.collider.translate(move)
     }
-    // capsuleIntersect gives only the deepest hit: a few passes, or in a corner one wall lets us creep through the other
+    // capsuleIntersect gives only the deepest hit: a few passes, or in a corner one wall lets us creep through the other.
+    // We only ever push sideways: against a tilted contact (a prop's edge at knee or head height) the sideways part of the
+    // normal is short, so push the full depth sideways instead of creeping out over several frames (a judder).
     if (!this.ghost)
       for (let i = 0; i < 4; i++)
         for (const tree of [this.octree, this.door]) {
           const hit = tree?.capsuleIntersect(this.collider)
-          if (hit) this.collider.translate(hit.normal.setY(0).multiplyScalar(hit.depth))
+          if (!hit) continue
+          const side = Math.hypot(hit.normal.x, hit.normal.z)
+          if (side > 1e-3) this.collider.translate(hit.normal.setY(0).multiplyScalar(hit.depth / Math.max(side, 0.33)))
         }
     const feet = this.collider.start.y - RADIUS
     const floor = this.ground?.(this.collider.end.x, this.collider.end.z)
@@ -75,9 +89,12 @@ export class Player {
       // stick to the floor a step below (walking down a ramp), fall from higher
       const stick = this.ghost || feet - floor <= STEP
       this.fall = stick ? 0 : this.fall + GRAVITY * dt
-      this.collider.translate(move.set(0, stick ? floor - feet : Math.max(floor - feet, -this.fall * dt), 0))
+      const dy = stick ? floor - feet : Math.max(floor - feet, -this.fall * dt)
+      // The steepest ramps climb about half as far as you walk: more than that in one frame is a step, so the eye eases it
+      if (stick && Math.abs(dy) > Math.hypot(this.collider.end.x - x0, this.collider.end.z - z0) + 0.02) this.dip -= dy
+      this.collider.translate(move.set(0, dy, 0))
     }
-    this.camera.position.copy(this.collider.end)
+    this.camera.position.copy(this.collider.end).y = this.eye
   }
 
   // Ride the lift through these points ([x, floor height, z]).
@@ -90,6 +107,7 @@ export class Player {
     const y = this.ground?.(x, z) ?? this.collider.start.y - RADIUS
     this.collider.translate(move.set(x - this.collider.end.x, y + RADIUS - this.collider.start.y, z - this.collider.end.z))
     this.fall = 0
+    this.dip = 0
     this.camera.position.copy(this.collider.end)
   }
 }

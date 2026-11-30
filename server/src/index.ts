@@ -176,7 +176,8 @@ setInterval(() => {
     if (r.tick(Date.now())) checkWin(r), sync(r) // meeting stages, doors opening, meltdown
     const living = r.moves(false)
     const all = r.moves(true)
-    for (const p of r.players.values()) io.to(p.id).emit('moves', p.alive ? living : all)
+    const at = performance.now()
+    for (const p of r.players.values()) io.to(p.id).emit('moves', p.alive ? living : all, at)
   }
 }, 1000 / TICK_HZ)
 

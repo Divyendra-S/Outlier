@@ -40,6 +40,10 @@ interface Player {
 }
 
 const BURST = 1 // m; absorbs network jitter (bunched packets) without allowing real speed hacks
+// m a client may report beyond what its budget allows before it's snapped back. Within it the server follows as far as
+// the budget lets it and catches up as the budget refills. After a lag spike the packets queued up arrive together,
+// faster than walking pace: without the leash a quarter-second hiccup snapped the player back (rubber-banding).
+const LEASH = 4
 const SLACK = 1.5 // m between centres beyond your aim reach: target size + the lag of server positions
 const RANGE = REACH + SLACK
 const FIRST_KILL = 10_000 // ms into the round
@@ -116,7 +120,8 @@ export class Room {
     return true
   }
 
-  // Returns false if the move is rejected (too fast or garbage); the caller snaps the client back.
+  // Returns false if the move is rejected (a teleport or garbage); the caller snaps the client back. A move a little
+  // too far is followed as far as the speed budget allows: the server's position never outruns the speed cap.
   move(id: string, x: number, z: number, yaw: number, now: number): boolean {
     const p = this.players.get(id)
     if (!p || this.phase === 'meeting' || p.vent !== undefined) return true // seated or in a vent: ignore moves (the client is frozen too)
@@ -124,8 +129,9 @@ export class Room {
     p.budget = Math.min(p.budget + (this.settings.speed * 1.25 * (now - p.t)) / 1000, BURST)
     p.t = now
     const d = Math.hypot(x - p.x, z - p.z)
-    if (d > p.budget) return false
-    Object.assign(p, { x, z, yaw, budget: p.budget - d })
+    if (d > p.budget + LEASH) return false
+    const k = d > p.budget ? p.budget / d : 1
+    Object.assign(p, { x: p.x + (x - p.x) * k, z: p.z + (z - p.z) * k, yaw, budget: p.budget - d * k })
     return true
   }
 

@@ -238,17 +238,30 @@ export const isFloor = (a?: Area) => !!a && a.kind !== 'water' && a.kind !== 'la
 export const mainRects = (m: GameMap) => m.areas.filter((a, i) => a.name && a.name !== 'Hall' && m.areas.findIndex(b => b.name === a.name) === i)
 export const roomsOf = (m: GameMap) => [...new Set(m.stations.map(s => s.room))] // every room has a task: the doors you can lock
 
-// The nearest point of a trail: how far it is, and the trail's height there.
+// The nearest point of a trail: how far it is, and the trail's height there. On the inside of a bend two legs are about
+// equally near at different heights along the trail (a metre apart at the spire stair's corners): taking the nearer
+// one's height puts a cliff along the bisector. So each leg within BLEND m of the nearest counts too, fading out with
+// distance: the floor ramps across the bend instead, and is the same as before on straight runs and outside bends.
+// ponytail: BLEND has to stay under the gap to any other part of the same trail (0.6 m round the spire, whose legs
+// pass 2 m apart at very different heights), or that part's height leaks in; maps.test.ts checks the floor is smooth.
+const BLEND = 0.5
 function near(path: number[][], x: number, z: number) {
-  let d = Infinity, y = 0
+  let d = Infinity
+  for (let i = 1; i < path.length; i++) d = Math.min(d, leg(path, i, x, z)[0])
+  let w = 0, wy = 0
   for (let i = 1; i < path.length; i++) {
-    const [ax, az, ay] = path[i - 1], [bx, bz, by] = path[i]
-    const dx = bx - ax, dz = bz - az
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
-    const e = Math.hypot(ax + t * dx - x, az + t * dz - z)
-    if (e < d) (d = e), (y = ay + t * (by - ay))
+    const [e, y] = leg(path, i, x, z)
+    const k = Math.max(0, 1 - (e - d) / BLEND)
+    ;(w += k), (wy += k * y)
   }
-  return { d, y }
+  return { d, y: wy / w }
+}
+// How far a point is from leg i of a trail (from point i-1 to point i), and the leg's height at its nearest point.
+function leg(path: number[][], i: number, x: number, z: number) {
+  const [ax, az, ay] = path[i - 1], [bx, bz, by] = path[i]
+  const dx = bx - ax, dz = bz - az
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
+  return [Math.hypot(ax + t * dx - x, az + t * dz - z), ay + t * (by - ay)] as const
 }
 export const covers = (a: Area, x: number, z: number) =>
   a.path ? near(a.path, x, z).d <= a.r!

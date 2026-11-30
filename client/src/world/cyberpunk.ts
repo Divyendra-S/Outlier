@@ -670,7 +670,8 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
         const x = cam.x - R + wrap(sx - cam.x, 2 * R)
         const z = cam.z - R + wrap(sz - cam.z, 2 * R)
         const y = at(Math.floor(x), Math.floor(z))?.kind === 'cave' ? -99 : cam.y + 6 - wrap(sy + t * 14, H) // none under a roof
-        drops.set([x, y, z, x + 0.03, y + 0.4, z], i * 6)
+        const o = i * 6 // written in place: an array per drop per frame is garbage that stalls a frame when it's collected
+        ;(drops[o] = x), (drops[o + 1] = y), (drops[o + 2] = z), (drops[o + 3] = x + 0.03), (drops[o + 4] = y + 0.4), (drops[o + 5] = z)
       }
       rainGeo.attributes.position.needsUpdate = true
       train.position.x = line.x - 60 + ((t * 35) % 1050) // ~3 s across, then off in the towers for half a minute

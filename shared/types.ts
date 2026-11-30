@@ -93,7 +93,7 @@ export type Move = [id: string, x: number, z: number, yaw: number]
 
 export interface ServerToClient {
   room: (state: RoomState) => void
-  moves: (moves: Move[]) => void
+  moves: (moves: Move[], at: number) => void // at: the server's clock (ms, monotonic), for smooth interpolation
   teleport: (x: number, z: number) => void
   killed: (by: string) => void
   chat: (from: string, text: string, ghost: boolean) => void

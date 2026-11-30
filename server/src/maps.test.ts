@@ -47,3 +47,18 @@ for (const [id, m] of Object.entries(MAPS))
     assert.ok(Math.hypot(p1.x - p2.x, p1.z - p2.z) > 7, 'one player could hold both meltdown panels')
     for (const k of ['lights', 'comms'] as const) assert.ok(m.fixes.some(f => f.kind === k && f.game))
   })
+
+// Walking a trail (a ramp, a stair round a tower) the floor never jumps: a jump snaps the view up or drops you.
+for (const [id, m] of Object.entries(MAPS))
+  test(`map ${id}: trails are smooth underfoot, round their bends too`, () => {
+    const { W, D, at } = grid(m)
+    const S = 0.1
+    for (let z = 0; z < D; z += S)
+      for (let x = 0; x < W; x += S) {
+        const a = at(Math.floor(x), Math.floor(z))
+        if (!a?.path) continue
+        for (const [dx, dz] of [[S, 0], [0, S]])
+          if (at(Math.floor(x + dx), Math.floor(z + dz)) === a)
+            assert.ok(Math.abs(height(a, x, z) - height(a, x + dx, z + dz)) < 0.4, `floor jumps at ${x.toFixed(1)},${z.toFixed(1)}`)
+      }
+  })
