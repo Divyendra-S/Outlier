@@ -24,6 +24,26 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
     g.fillRect(0, 0, 4096, 1024)
     g.fillStyle = FOG
     g.fillRect(0, 1024, 4096, 1024)
+    // Below the horizon, only seen from the sky deck past the drawn city: the city going on for miles, avenues of lights
+    // and scattered windows, hazing together toward the horizon.
+    const below = g.createLinearGradient(0, 1024, 0, 1400)
+    below.addColorStop(0, '#3a302c')
+    below.addColorStop(1, '#3a302c00')
+    g.fillStyle = below
+    g.fillRect(0, 1024, 4096, 376)
+    const dot = (x: number, y: number, a: number) => {
+      const d = (y - 1024) / 560 // 0 at the horizon
+      g.globalAlpha = a * Math.min(1, d * 10) * (1 - d) // lost in the haze at the horizon; nearer, the drawn city covers it
+      g.fillRect(x, y, rand(1, 2.5), rand(1, 2))
+    }
+    for (let i = 0; i < 300; i++) {
+      const y0 = 1024 + rand(0, 1) ** 2 * 520, x0 = rand(0, 4096), d = (y0 - 1024) / 520, tilt = rand(-0.35, 0.35) * d // flatter toward the horizon
+      g.fillStyle = Math.random() < 0.75 ? '#c8a070' : pick(SIGN)
+      for (let t = 0, len = rand(60, 420) * (1 - d * 0.6); t < len; t += rand(3, 8)) dot(x0 + t, y0 + t * tilt, rand(0.15, 0.55))
+    }
+    g.fillStyle = '#c8a070'
+    for (let i = 0; i < 5000; i++) dot(rand(0, 4096), 1024 + rand(0, 1) ** 2 * 560, rand(0.06, 0.3))
+    g.globalAlpha = 1
     // Stars, where the smog thins overhead; none down in the glow
     for (let i = 0; i < 1600; i++) {
       const y = rand(0, 1) ** 1.7 * 760
@@ -59,7 +79,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
       }
     const haze = g.createLinearGradient(0, 800, 0, 1024)
     haze.addColorStop(0, '#3a302c00')
-    haze.addColorStop(1, '#3a302cbb')
+    haze.addColorStop(1, '#3a302cf0') // the towers' feet lost in the glow, as the city below the horizon starts
     g.fillStyle = haze
     g.fillRect(0, 800, 4096, 224)
   })
@@ -404,8 +424,9 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
     put(M.dark, cyl(0.9, 0.3, 24))
     put(new THREE.MeshBasicMaterial({ color: glow(0x5ac8a8, 0.65), transparent: true, opacity: 0.45, depthWrite: false }), cyl(0.5, 6, 24), 0, 0.3)
   }
-  // The spire: a tower standing in the abyss, a steel stair wound round it up to the roof. On the roof an aerial mast
-  // with red lights, a dish, a rail round the edge but for the top of the stair; below, all the undercity and the city past it.
+  // The spire: a tower standing in the abyss, a steel stair wound round it to 21 m and a glass lift on up to the roof at
+  // 62, over the air traffic. On the roof an aerial mast with red lights, a dish, a rail round the edge but for the lift's
+  // door; below, all the undercity and the city past it.
   const spire = room('Spire')
   const [SX, SZ] = centre(spire)
   const reds: List = [] // aircraft warning lights: they blink together
@@ -424,6 +445,26 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
     for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) uv.setXY(f * 4 + k, uv.getX(f * 4 + k) * span[f][0], uv.getY(f * 4 + k) * span[f][1])
     group.add(new THREE.Mesh(shaft.translate(SX, bottom + tall / 2, SZ), facades[2]))
     sign(bright('KAIRO CORP|WE OWN TOMORROW', 1), 5, 2.5, V(SX, 6, s.z + s.d + 0.06), 0)
+    sign(new THREE.MeshBasicMaterial({ map: lettering('KAIRO', '#e07ad0', true), color: new THREE.Color(0.9, 0.9, 0.9), transparent: true }), 1.6, 4.8, V(SX, 44, s.z + s.d + 0.06), 0)
+    // Above the stair (head height clear of it), floor bands, a crown under the roof and faint light down the corners.
+    const trim: THREE.BufferGeometry[] = []
+    for (let y = 27; y < s.y - 4; y += 7) trim.push(new THREE.BoxGeometry(s.w + 0.3, 0.3, s.d + 0.3).translate(SX, y, SZ))
+    trim.push(new THREE.BoxGeometry(s.w + 0.4, 1, s.d + 0.4).translate(SX, s.y - 0.55, SZ))
+    group.add(new THREE.Mesh(mergeGeometries(trim), steel))
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => new THREE.BoxGeometry(0.08, s.y - 26, 0.08).translate(SX + i * (s.w / 2 + 0.02), (s.y + 24) / 2, SZ + k * (s.d / 2 + 0.02)))
+    group.add(new THREE.Mesh(mergeGeometries(corners), new THREE.MeshBasicMaterial({ color: glow(0x9ab8e0, 0.45) })))
+
+    // The lift: a glass tube up the north face, from the top of the stair to the roof. main.ts rides it.
+    const L = m.lift!, lo = h(L.stops[0][0], L.stops[0][1])!, top = s.y + 2.6
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, top - lo, 24, 1, true).translate(L.x, (lo + top) / 2, L.z), new THREE.MeshBasicMaterial({ color: 0x5a88a8, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }))
+    tube.userData.lift = true // solid, and what you aim at to ride
+    colliders.add(tube)
+    const frame: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.8, 0.8, 0.15, 24).translate(L.x, top, L.z)]
+    for (let y = lo + 0.05; y < top; y += 2.5) frame.push(new THREE.TorusGeometry(0.72, 0.035, 6, 24).rotateX(Math.PI / 2).translate(L.x, y, L.z))
+    for (const a of [0, 2.1, 4.2]) frame.push(new THREE.BoxGeometry(0.06, top - lo, 0.06).translate(L.x + Math.cos(a) * 0.72, (lo + top) / 2, L.z - Math.sin(a) * 0.72))
+    group.add(new THREE.Mesh(mergeGeometries(frame), steel))
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.1, top - lo, 0.04).translate(L.x, (lo + top) / 2, L.z + 0.62), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 0.9) })) // up the back of the tube: the way up, seen across the city
+    group.add(strip)
 
     // The rail round the roof's edge (solid), in half-metre lengths, left out where the stair comes up level.
     const put = props.at(0, 0, [0, 1], 0, 0)
@@ -431,6 +472,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
       for (let t = 0; t < (dx ? s.w : s.d); t += 0.5) {
         const px = x0 + dx * (t + 0.25) - nx * 0.12, pz = z0 + dz * (t + 0.25) - nz * 0.12
         if (Math.abs((h(px + nx * 0.7, pz + nz * 0.7) ?? -99) - s.y) <= STEP) continue
+        if (Math.abs(px - L.x) < 0.5 && Math.abs(pz - L.z) < 1.5) continue // the lift's door: the tube itself blocks the gap
         for (const yy of [0.5, 1.05]) put(steel, new THREE.BoxGeometry(dx ? 0.52 : 0.06, 0.06, dz ? 0.52 : 0.06).translate(px, s.y + yy, pz))
         if (t % 1.5 === 0) put(steel, new THREE.BoxGeometry(0.07, 1.1, 0.07).translate(px, s.y + 0.55, pz))
       }
@@ -464,7 +506,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
     group.add(instances(new THREE.BoxGeometry(0.35, 0.12, 0.22), new THREE.MeshBasicMaterial({ color: glow(0xffb060, 1.1) }), lamps))
     // Over the stair's head, turned toward the market stairs: the way up.
     const [hx, hz, hy] = stair[0]
-    sign(new THREE.MeshBasicMaterial({ map: lettering('SPIRE ↑|ROOF DECK · VIEWPOINT', '#ffb060', false), color: new THREE.Color(1.2, 1.2, 1.2), transparent: true }), 3.2, 1.6, V(hx, hy + 2.9, hz + 0.3), -0.75 * Math.PI, true)
+    sign(new THREE.MeshBasicMaterial({ map: lettering('SPIRE ↑|STAIR & LIFT TO THE SKY DECK', '#ffb060', false), color: new THREE.Color(1.2, 1.2, 1.2), transparent: true }), 3.2, 1.6, V(hx, hy + 2.9, hz + 0.3), -0.75 * Math.PI, true)
     const dish = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 6, 0, Math.PI * 2, 0, 0.7).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a8e96, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide }))
     dish.position.copy(leg(-2.2, 0.9, 5.5))
     dish.lookAt(dish.position.clone().add(V(-0.6, 0.35, -1)))
@@ -592,9 +634,9 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
   const CARS = 9, SPAN = 2 * (Math.max(W, D) + margin)
   const carPos = new Float32Array(lanes.length * CARS * 3)
   const carCol = new Float32Array(lanes.length * CARS * 3)
-  lanes.forEach((l, i) => { for (let k = 0; k < CARS; k++) carCol.set(l.speed > 0 ? [1.4, 1.3, 1.1] : [1.4, 0.25, 0.2], (i * CARS + k) * 3) })
+  lanes.forEach((l, i) => { for (let k = 0; k < CARS; k++) carCol.set(l.speed > 0 ? [1.1, 1.05, 0.9] : [1.4, 0.25, 0.2], (i * CARS + k) * 3) })
   const carGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(carPos, 3)).setAttribute('color', new THREE.BufferAttribute(carCol, 3))
-  const traffic = new THREE.Points(carGeo, new THREE.PointsMaterial({ size: 1.1, map: puff, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
+  const traffic = new THREE.Points(carGeo, new THREE.PointsMaterial({ size: 0.8, map: puff, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
   traffic.frustumCulled = false
   group.add(traffic)
 
@@ -612,7 +654,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
     floor: a => floors.get(a) ?? floors.set(a, ROOMS[a.name]?.floor ?? (a.kind === 'bridge' ? grating : asphalt)).get(a)!,
     ground: new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.9 }), // rooftops, the abyss floor
     water,
-    side: top => (top.cave ? roof : top.area?.kind === 'bridge' ? null : top.area ? ledge : facades[Math.floor(top.y / 3) % facades.length]),
+    side: top => (top.cave ? roof : top.area?.kind === 'bridge' || top.area?.name === 'Spire' ? null : top.area ? ledge : facades[Math.floor(top.y / 3) % facades.length]), // the spire draws its own shaft
     roof,
     metal: new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 0.4, metalness: 0.6, envMap: city }),
     hatch: new THREE.MeshStandardMaterial({ map: slats('#3a3e48', '#05060a'), roughness: 0.5, metalness: 0.4 }),
@@ -642,8 +684,10 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
       carGeo.attributes.position.needsUpdate = true
       for (const { d, phase, speed } of drones) {
         const a = t * speed + phase
-        const x = W / 2 + Math.sin(a * 2.1) * W * 0.4, z = D / 2 + Math.cos(a * 1.3) * D * 0.4
-        d.position.set(x, 14 + Math.sin(a * 3) * 2 + Math.max(0, 11 - Math.hypot(x - SX, z - SZ)) * 1.4, z) // up and over the spire
+        let x = W / 2 + Math.sin(a * 2.1) * W * 0.4, z = D / 2 + Math.cos(a * 1.3) * D * 0.4
+        const r = Math.hypot(x - SX, z - SZ) || 1
+        if (r < 8) (x = SX + ((x - SX) / r) * 8), (z = SZ + ((z - SZ) / r) * 8) // round the spire and its stair
+        d.position.set(x, 14 + Math.sin(a * 3) * 2, z)
         d.rotation.set(Math.sin(a * 5) * 0.25, a, Math.cos(a * 4) * 0.25)
       }
       vents.forEach((v, i) => {

@@ -17,7 +17,7 @@ export function buildWorld(id: MapId) {
   const g = grid(m)
   const { W, D, at, h } = g
   // Past the play area the world goes on, M cells each way: land and water only, for the view from up high.
-  const M = 45
+  const M = id === 'cyberpunk' ? 75 : 45 // the city's sky deck sees further than the treehouse
   const outer: (Area | undefined)[] = []
   for (let j = -M; j < D + M; j++)
     for (let i = -M; i < W + M; i++) {
@@ -105,7 +105,7 @@ export function buildWorld(id: MapId) {
       walls.push({ x, z, y: ground(x, z), lo: Math.min(...ys), hi: Math.max(...ys), away: [ax / l, az / l] })
     }
   // Prop spots: room cells against a wall, clear of panels, vents, the table and doorways. Seeded, so props block the same cells for everyone.
-  const keep = [...m.stations, ...m.fixes, ...m.screens, ...m.vents, m.spawn]
+  const keep = [...m.stations, ...m.fixes, ...m.screens, ...m.vents, m.spawn, ...(m.lift?.stops.map(([x, z]) => ({ x, z })) ?? [])]
   const spots: Kit['spots'] = []
   for (let z = 0; z < D; z++)
     for (let x = 0; x < W; x++) {

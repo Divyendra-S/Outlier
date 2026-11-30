@@ -9,7 +9,9 @@ for (const [id, m] of Object.entries(MAPS))
     // Flood fill from the table, crossing only edges you can walk up (no ledges): every room has to be reachable on foot.
     // An edge is a ledge if the two floors are more than STEP apart at either end of it (as world.ts builds them).
     const seen = new Set([(m.spawn.x | 0) + (m.spawn.z | 0) * W])
+    const lift = (m.lift?.stops ?? []).map(([x, z]) => (x | 0) + (z | 0) * W) // the lift joins its stops
     for (const c of seen) {
+      if (lift.includes(c)) for (const s of lift) seen.add(s)
       const x = c % W, z = (c / W) | 0
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const b = at(x + dx, z + dz)

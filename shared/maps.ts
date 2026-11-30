@@ -26,6 +26,7 @@ export interface GameMap {
   fixes: { kind: Sabotage; room: string; name: string; game?: Minigame; x: number; z: number }[] // meltdown: two panels, held at once
   screens: { kind: 'cams' | 'admin'; room: string; x: number; z: number }[] // the security camera monitor and the admin map table
   cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 cameras: where they hang, what they look at
+  lift?: { x: number; z: number; stops: [number, number][] } // a glass lift: its shaft at x,z; it carries you to the stop on the other level
 }
 export const STEP = 0.5 // m: the highest step you can walk up
 
@@ -71,7 +72,7 @@ export const MAPS: Record<MapId, GameMap> = {
       rect('Security', 0xc07090, 5, 46, 12, 9, 5),
       rect('Docks', 0xa0a890, 28, 46, 18, 10),
       rect('Clinic', 0x80c890, 52, 46, 16, 9),
-      rect('Spire', 0x8098c0, 47, 13, 6, 6, 21), // the roof of a tower standing in the abyss
+      rect('Spire', 0x8098c0, 47, 13, 6, 6, 62), // the roof of a tower standing in the abyss, over the air traffic: the stair goes to 21 m, a lift the rest
       street(1, [[46, 9.6, 5], [46, 20, 10.57], [54, 20, 14.85], [54, 12, 19.13], [50.5, 12, 21], [48.5, 12, 21]], 'bridge'), // maglev - spire, a steel stair wound round the tower to a landing
       street(1.5, [[8, 9], [8, 13]]), // market - arcade
       street(1.5, [[24, 9], [24, 16], [30, 22]], 'cave'), // market - plaza, the underpass
@@ -135,6 +136,7 @@ export const MAPS: Record<MapId, GameMap> = {
       { name: 'Reactor tunnel', x: 16, z: 31, lx: 28, lz: 30 },
       { name: 'Canal bridge', x: 36, z: 34.5, lx: 36, lz: 46 },
     ],
+    lift: { x: 48.5, z: 12, stops: [[50.2, 12], [48.5, 14.3]] }, // up the spire's north face, from the top of the stair to the roof
   },
   // ~80 x 66 m of river valley: a ridge along the north (helipad and radio, a rope bridge over the gorge between them),
   // the waterfall where the gorge drops into the valley, caves through the western mountain, a treehouse with a canopy

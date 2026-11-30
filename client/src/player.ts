@@ -26,6 +26,7 @@ export class Player {
   door?: Octree // a locked room's doors
   ground?: (x: number, z: number) => number | undefined // floor height, if there's floor here
   fall = 0 // m/s
+  lift: THREE.Vector3[] = [] // riding the lift: the points still to pass; no walking, walls or floor till the last
 
   constructor(
     private camera: THREE.Camera,
@@ -42,6 +43,16 @@ export class Player {
 
   update(dt: number) {
     if (!this.controls.isLocked) return
+    if (this.lift.length) {
+      move.subVectors(this.lift[0], this.collider.start)
+      const v = (Math.abs(move.y) > 0.01 ? 7 : 2) * dt // m/s: up or down the shaft, or in and out of it
+      if (move.length() > v) move.setLength(v)
+      else this.lift.shift()
+      this.collider.translate(move)
+      this.fall = 0
+      this.camera.position.copy(this.collider.end)
+      return
+    }
     const k = this.keys
     const f = +k.has('KeyW') - +k.has('KeyS')
     const s = +k.has('KeyD') - +k.has('KeyA')
@@ -69,7 +80,13 @@ export class Player {
     this.camera.position.copy(this.collider.end)
   }
 
+  // Ride the lift through these points ([x, floor height, z]).
+  ride(points: number[][]) {
+    this.lift = points.map(([x, y, z]) => new THREE.Vector3(x, y + RADIUS, z))
+  }
+
   teleport(x: number, z: number) {
+    this.lift = []
     const y = this.ground?.(x, z) ?? this.collider.start.y - RADIUS
     this.collider.translate(move.set(x - this.collider.end.x, y + RADIUS - this.collider.start.y, z - this.collider.end.z))
     this.fall = 0

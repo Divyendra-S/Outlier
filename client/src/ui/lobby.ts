@@ -11,7 +11,7 @@ const codeInput = $<HTMLInputElement>('code')
 const error = $('error')
 const startBtn = $<HTMLButtonElement>('start')
 const BLURB: Record<MapId, string> = {
-  cyberpunk: 'Acid rain under the megablocks. Streets, sky decks, a toxic canal, a spire over the abyss.',
+  cyberpunk: 'Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic.',
   jungle: 'A river valley at night. Caves, a waterfall, rope bridges, a treehouse over the canopy.',
 }
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')

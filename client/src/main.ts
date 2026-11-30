@@ -148,6 +148,15 @@ let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
 let vent = -1 // the vent I'm standing on (saboteurs)
 let screen: 'cams' | 'admin' | undefined // a monitor
+let ride: number[][] | undefined // the lift, and where it would carry me
+// The lift: from where you stand into the shaft, up or down to the stop on the other level, and out.
+// ponytail: others see you by your x,z on the heightfield: standing at the foot of the shaft till you step out at the top.
+function liftRide() {
+  const { h } = grid(map), { x, z, stops } = map.lift!, y = h(camera.position.x, camera.position.z) ?? 0
+  const [sx, sz] = stops.reduce((a, b) => (Math.abs(h(...b)! - y) > Math.abs(h(...a)! - y) ? b : a))
+  const to = h(sx, sz)!
+  return [[x, y, z], [x, to, z], [sx, to, sz]]
+}
 function aim() {
   const killRange = state?.settings.killRange ?? REACH
   ray.far = Math.max(REACH, killRange)
@@ -166,6 +175,7 @@ function aim() {
   const s = state?.sabotage
   fix = living && data.fix !== undefined && map.fixes[data.fix].kind === s?.kind ? data.fix : undefined
   screen = state && state.phase !== 'meeting' ? data.watch : undefined
+  ride = data.lift && state?.phase !== 'meeting' && !player.lift.length ? liftRide() : undefined
   const hiding = state?.vent
   vent = living && me?.saboteur && hiding === undefined ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
   showPrompt(
@@ -177,11 +187,12 @@ function aim() {
     : vent >= 0 ? '[V] Vent'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
     : screen ? `[E] ${screen === 'cams' ? 'Security cameras' : 'Admin map'}`
+    : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? 'up to the sky deck' : 'down'}`
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
   const sabIn = secsTo(sabReadyAt)
-  act('a-use', station !== undefined || fix !== undefined || !!screen || (button && !!state?.button && s?.kind !== 'meltdown'))
+  act('a-use', station !== undefined || fix !== undefined || !!screen || !!ride || (button && !!state?.button && s?.kind !== 'meltdown'))
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim, killIn)
@@ -299,6 +310,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE' && fix !== undefined) useFix(fix)
   else if (e.code === 'KeyE' && button && state?.button) socket.emit('meeting', null)
   else if (e.code === 'KeyE' && screen) watch(screen)
+  else if (e.code === 'KeyE' && ride) player.ride(ride)
   else if (e.code === 'KeyE' && station !== undefined) {
     const i = station
     openTask(taskLabel(map, i), map.stations[i].game, () => (socket.emit('task', i), play('task'), resume()))
@@ -345,8 +357,13 @@ renderer.setAnimationLoop(t => {
   mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
   for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
 
-  // Up a lookout (over the canopy, over the rooftops) the haze thins: you see seven times as far.
-  fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19))
+  // Up a lookout (over the canopy, over the rooftops) the haze thins: you see seven times as far; from the sky deck,
+  // thirteen, and the haze only starts a good way out.
+  const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
+  fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
+  fog.near = 2 + fog.far * 0.4 * high
+  camera.far = Math.max(100, fog.far * 1.05)
+  camera.updateProjectionMatrix()
 
   updateAvatars(dt, t / 1000)
   world.update(t / 1000, camera.position)
