@@ -1,32 +1,54 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { Area, GameMap } from '../../../shared/maps'
+import type { Area, GameMap, Grid } from '../../../shared/maps'
 
 export const WALL_H = 3
+export const CAVE_H = 3.4 // cave and tunnel ceilings, over the floor
 
-// What a theme decorates: the floor grid and every wall face that looks into an area.
-export interface Kit {
+type P = [x: number, z: number]
+// What a theme decorates: the grid, the floor's outline, the cells along it.
+export interface Kit extends Omit<Grid, 'W' | 'D'> {
   m: GameMap
   W: number
   D: number
-  at: (x: number, z: number) => Area | undefined
-  walls: [x: number, z: number][] // wall cells
-  faces: { x: number; z: number; dx: number; dz: number; area: Area }[] // a wall cell; (dx, dz) points into the area
+  M: number // the world is drawn M cells past the grid each way (cell() answers out there too: land and water)
+  ground: (x: number, z: number) => number // the surface of a cell that isn't floor: land, rooftops, water
+  walls: { x: number; z: number; y: number; lo: number; hi: number; away: P }[] // cells that aren't floor but touch it: their own surface, the floor heights next to them, the way away from the floor
+  edges: { a: P; b: P; ya: number; yb: number; n: P; area: Area; out: number }[] // the floor's (smoothed) outline: floor heights at a and b, n points into the floor, out = the surface on the far side
   group: THREE.Group // decoration
   colliders: THREE.Group // solid props
-  spots: { x: number; z: number; area: Area; wall: [number, number] }[] // free cells along room walls (not by a panel, vent or doorway): props go here, backs to `wall`
+  spots: { x: number; z: number; area: Area; wall: P }[] // free cells along room walls (not by a panel, vent or doorway): props go here, backs to `wall`
   rng: () => number // seeded per map: anything solid must come out the same on every client
 }
 export interface Theme {
   sky: number // fog, and the backdrop's horizon
   backdrop: THREE.Texture // equirect sky past the fog: skyline, mountains
   moon: { color: number; intensity: number; dir: [number, number, number] } // the one shadow-casting light
-  wall: THREE.Material // on 1 x 3 x 1 m boxes, the texture spans one 1 x 3 face
-  floor: THREE.Material // UVs are in metres
+  floor: (a: Area) => THREE.Material // UVs are in metres
+  ground: THREE.Material // land and rooftops
+  water: THREE.Material
+  side: (top: { area?: Area; y: number; water: boolean; cave: boolean }) => THREE.Material | null // the face below a higher cell (cliff, facade, ledge, waterfall; cave: a cave or tunnel wall); UVs: metres along, height
+  roof: THREE.Material // cave and tunnel ceilings
   metal: THREE.Material // consoles and the meeting table
   hatch: THREE.Material // vent covers
   light: number // room light intensity
   update?: (t: number, eye: THREE.Vector3) => void // animation, every frame
+}
+
+// Hand-built surfaces, one mesh per material: quads from four [x, y, z] corners, counter-clockwise seen from the front.
+export function surfaces() {
+  const lists = new Map<THREE.Material, { p: number[]; uv: number[] }>()
+  const quad = (mat: THREE.Material, pts: number[][], uvs: number[][]) => {
+    const l = lists.get(mat) ?? lists.set(mat, { p: [], uv: [] }).get(mat)!
+    for (const k of [0, 1, 2, 0, 2, 3]) l.p.push(...pts[k]), l.uv.push(...uvs[k])
+  }
+  const meshes = () =>
+    [...lists].map(([mat, l]) => {
+      const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(l.p, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(l.uv, 2))
+      g.computeVertexNormals()
+      return new THREE.Mesh(g, mat)
+    })
+  return { quad, meshes }
 }
 
 export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, color = true) {
@@ -41,6 +63,7 @@ export function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingCon
 
 export const rand = (a: number, b: number) => a + Math.random() * (b - a)
 export const seeded = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647 // Park-Miller
+export const hash = (x: number, z: number) => (((Math.sin(x * 127.1 + z * 311.7) * 43758.5453) % 1) + 1) % 1 // the same 0-1 for the same cell, everywhere
 
 // A 360° sky: x is the compass, y = 1024 is the horizon. Draw anything that crosses the right edge twice (x and x - 4096).
 export function equirect(draw: (g: CanvasRenderingContext2D) => void) {
@@ -50,12 +73,12 @@ export function equirect(draw: (g: CanvasRenderingContext2D) => void) {
 }
 
 // Solid props: shapes grouped by material and merged into one mesh each (the octree can't see instanced copies).
-// `at(x, z, wall)` places shapes in a prop's own frame: x across, y up, +z toward the wall behind it.
-export function solids() {
+// `at(x, z, wall)` places shapes in a prop's own frame, standing on the floor: x across, y up, +z toward the wall behind it.
+export function solids(h: (x: number, z: number) => number | undefined) {
   const lists = new Map<THREE.Material, THREE.BufferGeometry[]>()
   const add = (mat: THREE.Material, geo: THREE.BufferGeometry) => (lists.get(mat) ?? lists.set(mat, []).get(mat)!).push(geo.index ? geo.toNonIndexed() : geo)
-  const at = (x: number, z: number, wall: readonly number[] = [0, 1], turn = 0) => {
-    const m = new THREE.Matrix4().makeRotationY(Math.atan2(wall[0], wall[1]) + turn).setPosition(x, 0, z)
+  const at = (x: number, z: number, wall: readonly number[] = [0, 1], turn = 0, y = h(x, z) ?? 0) => {
+    const m = new THREE.Matrix4().makeRotationY(Math.atan2(wall[0], wall[1]) + turn).setPosition(x, y, z)
     return (mat: THREE.Material, geo: THREE.BufferGeometry, ox = 0, oy = 0, oz = 0) => add(mat, geo.translate(ox, oy, oz).applyMatrix4(m))
   }
   const meshes = () => [...lists].map(([mat, list]) => new THREE.Mesh(mergeGeometries(list), mat))
@@ -64,16 +87,11 @@ export function solids() {
 export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0) // standing on y 0
 export const cyl = (r: number, h: number, n = 12) => new THREE.CylinderGeometry(r, r, h, n).translate(0, h / 2, 0)
 
-// A room's own floor: a plane over the room, UVs in metres. `size` m of floor per texture repeat.
-export function roomFloor(a: Area, size: number, draw: (g: CanvasRenderingContext2D) => void, opts: THREE.MeshStandardMaterialParameters = {}) {
+// A room's own floor material (UVs are in metres): `size` m of floor per texture repeat.
+export function floorMat(size: number, draw: (g: CanvasRenderingContext2D) => void, opts: THREE.MeshStandardMaterialParameters = {}) {
   const map = canvasTexture(256, 256, draw)
   map.repeat.set(1 / size, 1 / size)
-  const geo = new THREE.PlaneGeometry(a.w, a.d).rotateX(-Math.PI / 2)
-  const uv = geo.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * a.w, uv.getY(i) * a.d)
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, roughness: 0.8, ...opts, emissiveMap: opts.emissive === undefined ? null : map })) // emissive: the bright parts of the floor glow
-  mesh.position.set(a.x + a.w / 2, 0.006, a.z + a.d / 2)
-  return mesh
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.8, ...opts, emissiveMap: opts.emissive === undefined ? null : map }) // emissive: the bright parts of the floor glow
 }
 // Floor painters, on a 256 px tile.
 export const paint = {

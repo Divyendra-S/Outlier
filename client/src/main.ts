@@ -11,7 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { FilmPass } from 'three/addons/postprocessing/FilmPass.js'
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js'
-import { MAPS, roomsOf, type MapId } from '../../shared/maps'
+import { MAPS, grid, roomsOf, type MapId } from '../../shared/maps'
 import { COLORS, DEFAULTS, DOORS_MS, END_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, ghostly, hands } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
@@ -38,6 +38,7 @@ document.body.append(renderer.domElement)
 
 const scene = new THREE.Scene()
 const fog = (scene.fog = new THREE.Fog(0, 2, DEFAULTS.crewVision))
+let vision = DEFAULTS.crewVision // your fog, m; the frame loop opens it up when you're high over the map
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 100)
 camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
@@ -58,13 +59,15 @@ function load(id: MapId) {
   fog.color.setHex(world.sky)
   document.body.dataset.map = id // UI accent colors
   player.octree = new Octree().fromGraphNode(world.colliders)
+  player.ground = grid(map).h
   doorTrees = new Map([...world.doors].map(([room, mesh]) => [room, new Octree().fromGraphNode(mesh)]))
   ambient(id)
   showMap(map)
+  const { h } = grid(map)
   camViews = map.cams.map(c => {
     const v = new THREE.PerspectiveCamera(80, 1, 0.05, 60)
-    v.position.set(c.x, 2.7, c.z)
-    v.lookAt(c.lx, 0.6, c.lz)
+    v.position.set(c.x, h(c.x, c.z)! + 2.7, c.z)
+    v.lookAt(c.lx, h(c.lx, c.lz)! + 0.6, c.lz)
     return v
   })
 }
@@ -319,9 +322,10 @@ renderer.setAnimationLoop(t => {
   lastEye.copy(camera.position)
   const step = Math.floor(stride / Math.PI)
   if (moved < 1) stride += moved * STRIDE // not a teleport
-  if (Math.floor(stride / Math.PI) !== step && !player.ghost) play(mapId === 'jungle' ? 'leaves' : 'step', undefined, 0.15)
+  const under = grid(map).at(Math.floor(camera.position.x), Math.floor(camera.position.z))?.kind
+  if (Math.floor(stride / Math.PI) !== step && !player.ghost) play(mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, 0.15) // leaf litter; planks and rock knock
   walking += ((moved > 0.001 ? 1 : 0) - walking) * Math.min(1, dt * 8)
-  camera.position.y = 1.6 + (Math.abs(Math.sin(stride)) - 0.5) * 0.06 * walking // the foot lands at the bottom of the bob
+  camera.position.y = player.collider.end.y + (Math.abs(Math.sin(stride)) - 0.5) * 0.06 * walking // the foot lands at the bottom of the bob
 
   arms.group.visible = !hiding && overlay.hidden === true
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
@@ -339,7 +343,10 @@ renderer.setAnimationLoop(t => {
   }
 
   mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
-  for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
+  for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
+
+  // Up a lookout (over the canopy, over the rooftops) the haze thins: you see seven times as far.
+  fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19))
 
   updateAvatars(dt, t / 1000)
   world.update(t / 1000, camera.position)
@@ -375,7 +382,7 @@ socket.on('room', r => {
   document.body.classList.toggle('ghost', player.ghost)
   const s = r.sabotage?.kind
   fog.color.setHex(s === 'lights' ? 0x000000 : world.sky) // lights out: the haze goes black too
-  fog.far = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
+  vision = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing'

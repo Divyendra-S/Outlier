@@ -1,14 +1,17 @@
 import * as THREE from 'three'
-import { WALL_H, box, canvasTexture, cyl, equirect, glow, instances, paint, rand, roomFloor, slats, solids, type Kit, type Theme } from './kit'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mainRects, type Area } from '../../../shared/maps'
+import { CAVE_H, box, canvasTexture, cyl, equirect, floorMat, glow, instances, paint, rand, slats, solids, type Kit, type Theme } from './kit'
 
-const RIVER = { x: 46, w: 2 } // runs north-south through the whole map; the trails that cross it have bridges
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const FOG = '#0d1a1c' // night mist: far walls fade into it, in front of the darker treeline
 const MOON = new THREE.Vector3(0.6, 0.55, 0.55).normalize() // where the moon hangs in the backdrop, and where the moonlight comes from
+type List = Parameters<typeof instances>[2]
 
-// Jungle Outpost: an overgrown research base at night, ringed by mountains. Mossy ruin walls under hedges and trees,
-// glowing mushrooms where the neon would be, a river, temple pillars, fireflies.
-export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng }: Kit): Theme {
+// Jungle Outpost: a river valley at night, ringed by mountains. No walls, only jungle: hedges of leaves, palms and
+// big trees along every trail, rock cliffs up to the ridge and the mesa, caves through the mountain, a waterfall,
+// rope bridges, a treehouse, glowing mushrooms and crystals where the neon would be, fireflies.
+export function jungle({ m, W, D, M: margin, at, cell, h, walls, edges, group, colliders, spots, rng }: Kit): Theme {
   const backdrop = equirect(g => {
     const sky = g.createLinearGradient(0, 0, 0, 1024)
     sky.addColorStop(0, '#000208')
@@ -52,23 +55,27 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
     }
   })
 
-  const stone = canvasTexture(128, 384, g => {
-    g.fillStyle = '#2a2f2a'
-    g.fillRect(0, 0, 128, 384)
-    for (let y = 0; y < 384; y += 32)
-      for (let x = (y / 32) % 2 ? -24 : 0; x < 128; x += 48) {
-        g.fillStyle = `hsl(100 ${rand(4, 14)}% ${rand(18, 30)}%)`
-        g.fillRect(x + 2, y + 2, 44, 28)
-      }
-    const moss = g.createLinearGradient(0, 160, 0, 384)
-    moss.addColorStop(0, '#2f5a2000')
-    moss.addColorStop(1, '#2f5a20dd')
-    g.fillStyle = moss
-    g.fillRect(0, 0, 128, 384)
-    g.fillStyle = '#3d7a2a'
-    for (let i = 0; i < 12; i++) g.fillRect(rand(0, 128), 0, rand(2, 5), rand(40, 200)) // vines from the top
+  // Rock: strata, cracks, moss creeping down from the top. Tiles every 4 m along and up a cliff.
+  const rockTex = canvasTexture(256, 256, g => {
+    g.fillStyle = '#2b2d28'
+    g.fillRect(0, 0, 256, 256)
+    for (let y = 0; y < 256; y += rand(10, 26)) (g.fillStyle = `hsl(${rand(60, 110)} ${rand(4, 12)}% ${rand(14, 26)}%)`), g.fillRect(0, y, 256, rand(6, 20))
+    for (let i = 0; i < 900; i++) (g.fillStyle = Math.random() < 0.5 ? '#ffffff0c' : '#00000022'), g.fillRect(rand(0, 256), rand(0, 256), rand(2, 8), 2)
+    g.strokeStyle = '#0c0d0a'
+    for (let i = 0; i < 10; i++) {
+      g.lineWidth = rand(1, 3)
+      g.beginPath()
+      let x = rand(0, 256), y = 0
+      g.moveTo(x, y)
+      while (y < 256) g.lineTo((x += rand(-14, 14)), (y += rand(8, 24)))
+      g.stroke()
+    }
+    for (let i = 0; i < 260; i++) (g.fillStyle = `hsla(${rand(85, 125)}, 45%, ${rand(14, 26)}%, ${rand(0.3, 0.8)})`), g.fillRect(rand(0, 256), rand(0, 256) ** 1.4 / 4, rand(3, 9), rand(3, 9)) // moss, thickest at the top
   })
-  const ground = canvasTexture(256, 256, g => {
+  rockTex.repeat.set(0.25, 0.25) // v counts up in metres
+  const rock = new THREE.MeshStandardMaterial({ map: rockTex, roughness: 1 })
+  const caveRock = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x8a8aa0, roughness: 0.9 })
+  const soil = canvasTexture(256, 256, g => {
     g.fillStyle = '#1e1a12'
     g.fillRect(0, 0, 256, 256)
     for (let i = 0; i < 2500; i++) {
@@ -76,91 +83,199 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
       g.fillRect(rand(0, 256), rand(0, 256), rand(1, 4), rand(1, 4))
     }
   })
-  ground.repeat.set(0.25, 0.25)
+  soil.repeat.set(0.25, 0.25)
+  const plankTex = canvasTexture(128, 128, g => paint.planks('#5a4126', 6)(g))
+  plankTex.repeat.set(0.5, 0.5)
+  const planks = new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.9 })
 
-  const leaves = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 })
-  const bark = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, flatShading: true, roughness: 1 })
-  const green = () => new THREE.Color().setHSL(rand(0.25, 0.36), 0.55, rand(0.12, 0.22))
-
-  // Hedge on top of every wall cell, and a tree on some of them, leaning over the trails.
-  group.add(instances(new THREE.IcosahedronGeometry(0.8, 0), leaves, walls.map(([x, z]) => ({ p: V(x + 0.5, WALL_H + rand(0, 0.3), z + 0.5), s: V(1, rand(0.6, 1.1), 1).multiplyScalar(rand(0.9, 1.3)), r: rand(0, 6), c: green() }))))
-  const trees = walls.filter(() => Math.random() < 0.1).map(([x, z]) => ({ x: x + 0.5, z: z + 0.5, h: rand(6, 9) }))
-  group.add(
-    instances(new THREE.CylinderGeometry(0.2, 0.3, 1, 6).translate(0, 0.5, 0), bark, trees.map(t => ({ p: V(t.x, 0, t.z), s: V(1, t.h, 1) }))),
-    instances(new THREE.IcosahedronGeometry(1, 0), leaves, trees.map(t => ({ p: V(t.x, t.h, t.z), s: V(1, 0.6, 1).multiplyScalar(rand(2, 3)), r: rand(0, 6), c: green() }))),
-  )
-
-  // Along the foot of the walls: ferns, and mushrooms that glow in the color of the area (they do the neon's job).
-  const ferns: Parameters<typeof instances>[2] = []
-  const shrooms: typeof ferns = []
-  for (const { x, z, dx, dz, area } of faces) {
-    const along = () => rand(-0.45, 0.45)
-    const spot = (out: number) => [x + 0.5 + dx * out + (dz ? along() : 0), z + 0.5 + dz * out + (dx ? along() : 0)]
-    if (Math.random() < 0.4) {
-      const [fx, fz] = spot(0.55)
-      ferns.push({ p: V(fx, 0.25, fz), s: V(1, rand(0.6, 1.4), 1), r: rand(0, 6), c: green() })
-    }
-    if (Math.random() < 0.3)
-      for (let i = 0; i < 3; i++) {
-        const [sx, sz] = spot(rand(0.52, 0.6))
-        shrooms.push({ p: V(sx, 0.04, sz), s: V(1, 0.6, 1).multiplyScalar(rand(0.6, 1.4)), c: glow(area.color, 2.5) })
-      }
-  }
-  group.add(
-    instances(new THREE.ConeGeometry(0.3, 0.6, 5), leaves, ferns),
-    instances(new THREE.SphereGeometry(0.06, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial(), shrooms),
-  )
-
-  // The river, and a plank footbridge where a trail crosses it (narrower than the trail, so you see the water).
+  // Water: the river and pool scroll; the waterfall pours down its face.
   const waves = canvasTexture(64, 256, g => {
     g.fillStyle = '#8fd8ff'
     for (let i = 0; i < 40; i++) g.fillRect(rand(0, 64), rand(0, 256), rand(6, 20), 2)
   })
-  waves.repeat.set(1, D / 8)
-  const river = new THREE.Mesh(
-    new THREE.PlaneGeometry(RIVER.w, D).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x0e3a4a, emissive: 0x0b3040, emissiveMap: waves, roughness: 0.1, metalness: 0.2 }),
-  )
-  river.position.set(RIVER.x + RIVER.w / 2, 0.02, D / 2)
-  const crossing = Array.from({ length: D }, (_, z) => z).filter(z => [0, 1, 2].some(i => at(Math.floor(RIVER.x) + i, z)))
-  const boards = []
-  for (const z of crossing.filter(z => !crossing.includes(z - 1))) {
-    let n = 1
-    while (crossing.includes(z + n)) n++
-    for (let x = RIVER.x - 0.4; x < RIVER.x + RIVER.w + 0.4; x += 0.3) boards.push({ p: V(x, 0.05, z + n / 2), r: rand(-0.04, 0.04) })
-  }
-  group.add(river, instances(new THREE.BoxGeometry(0.25, 0.08, 1.6), new THREE.MeshStandardMaterial({ color: 0x5a3d24, roughness: 0.9 }), boards))
+  waves.repeat.set(0.25, 0.125)
+  const water = new THREE.MeshStandardMaterial({ color: 0x0e3a4a, emissive: 0x0b3040, emissiveMap: waves, roughness: 0.1, metalness: 0.2 })
+  const streaks = canvasTexture(64, 256, g => {
+    g.fillStyle = '#6aa8c8'
+    g.fillRect(0, 0, 64, 256)
+    for (let i = 0; i < 90; i++) (g.fillStyle = `rgba(230,245,255,${rand(0.3, 0.9)})`), g.fillRect(rand(0, 64), rand(0, 256), rand(1, 4), rand(20, 90))
+  })
+  streaks.repeat.set(0.5, 0.25)
+  const fall = new THREE.MeshStandardMaterial({ map: streaks, emissive: 0x4a7a90, emissiveMap: streaks, roughness: 0.2, transparent: true, opacity: 0.9 })
 
-  // Broken temple pillars (solid).
-  const pillar = new THREE.MeshStandardMaterial({ map: stone, roughness: 0.95 })
-  const t = m.areas.find(a => a.name === 'Temple')!
-  for (const [x, z] of [[t.x + 3, t.z + 3.5], [t.x + t.w - 3, t.z + 3.5], [t.x + 3, t.z + t.d - 3.5], [t.x + t.w - 3, t.z + t.d - 3.5]]) {
-    const h = 1.2 + rng() * 1.6
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.45, h, 8).translate(0, h / 2, 0), pillar)
-    p.position.set(x, 0, z)
-    colliders.add(p)
+  const leaves = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 })
+  // Undergrowth: big leaves on two crossed cards, cut out of a painted texture (what makes it read as jungle, not blobs).
+  const leafTex = canvasTexture(256, 256, g => {
+    for (let i = 0; i < 16; i++) {
+      const a = rand(-1.25, 1.25), len = rand(90, 125), wide = rand(18, 30)
+      g.save()
+      g.translate(128 + rand(-20, 20), 256)
+      g.rotate(a)
+      g.fillStyle = `hsl(${rand(95, 135)} ${rand(40, 60)}% ${rand(22, 40)}%)`
+      g.beginPath()
+      g.moveTo(0, 0)
+      g.quadraticCurveTo(wide, -len * 0.5, 0, -len)
+      g.quadraticCurveTo(-wide, -len * 0.5, 0, 0)
+      g.fill()
+      g.strokeStyle = '#ffffff30'
+      g.lineWidth = 2
+      g.beginPath(), g.moveTo(0, 0), g.lineTo(0, -len * 0.95), g.stroke() // midrib
+      g.restore()
+    }
+  })
+  const undergrowth = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 })
+  const card = mergeGeometries([0, Math.PI / 2].map(r => new THREE.PlaneGeometry(1.8, 1.8).translate(0, 0.9, 0).rotateY(r)))
+  const plants: List = []
+  const plant = (x: number, y: number, z: number, k = 1) => plants.push({ p: V(x, y, z), s: V(1, rand(0.8, 1.5), 1).multiplyScalar(rand(0.7, 1.2) * k), r: rand(0, 6), c: new THREE.Color().setHSL(rand(0.22, 0.36), 0.5, rand(0.45, 0.7)) })
+  const bark = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, flatShading: true, roughness: 1 })
+  const green = (l = 0.17) => new THREE.Color().setHSL(rand(0.24, 0.37), 0.55, l * rand(0.7, 1.3))
+  const bushes: List = [], trunks: List = [], crowns: List = [], palms: List = [], fronds: List = [], ferns: List = [], vines: List = []
+  const look = mainRects(m).find(a => a.name === 'Lookout')!
+  const far = (x: number, z: number) => Math.hypot(x - look.x - look.w / 2, z - look.z - look.d / 2)
+  const clear = (x: number, z: number) => far(x, z) > 9 // the lookout tree stands alone
+  const tree = (x: number, z: number, y: number, big = 1) => {
+    if (!clear(x, z)) return
+    const t = Math.min(rand(6, 11) * big, far(x, z) < 26 ? look.y - 6 - y : 99) // round it, the canopy stays below the deck: the view is over the treetops
+    trunks.push({ p: V(x, y, z), s: V(big, t, big) })
+    crowns.push({ p: V(x, y + t, z), s: V(1, 0.6, 1).multiplyScalar(rand(2, 3.4) * big), r: rand(0, 6), c: green(0.14) })
+    if (big > 1) crowns.push({ p: V(x + rand(-1.5, 1.5), y + t * 0.75, z + rand(-1.5, 1.5)), s: V(1, 0.5, 1).multiplyScalar(rand(1.8, 2.6)), r: rand(0, 6), c: green(0.16) })
   }
+  const palm = (x: number, z: number, y: number) => {
+    if (!clear(x, z)) return
+    const t = rand(4, 7), lean = rand(-0.25, 0.25)
+    palms.push({ p: V(x, y, z), s: V(1, t, 1), r: lean })
+    fronds.push({ p: V(x + Math.sin(lean) * t * 0.2, y + t, z), s: V(1, 1, 1).multiplyScalar(rand(0.8, 1.2)), r: rand(0, 6), c: green(0.2) })
+  }
+
+  // Along every edge of the floor that isn't floor: a hedge of leaves where the ground is level with it (the walls of
+  // the trails), bushes and vines along the tops of cliffs, and trees and palms leaning in.
+  for (const w of walls) {
+    const x = w.x + 0.5 + w.away[0] * 0.25, z = w.z + 0.5 + w.away[1] * 0.25
+    if (cell(w.x, w.z)?.kind === 'water') continue
+    const level = w.y < w.hi + 1 && w.y > w.lo - 1
+    if (level) {
+      // a dark mass of leaves behind (it's what stops the eye), big leaves in front of it
+      bushes.push({ p: V(x + w.away[0] * 0.2, w.y + 0.6, z + w.away[1] * 0.2), s: V(1, 1.1, 1).multiplyScalar(rand(0.7, 0.9)), r: rand(0, 6), c: green(0.12) })
+      bushes.push({ p: V(x + w.away[0] * 0.4, w.y + rand(1.6, 2.2), z + w.away[1] * 0.4), s: V(1, 0.9, 1).multiplyScalar(rand(0.7, 1.05)), r: rand(0, 6), c: green(0.11) })
+      plant(x - w.away[0] * 0.15, w.y, z - w.away[1] * 0.15)
+      if (Math.random() < 0.5) plant(x + w.away[0] * 0.3, w.y + 0.6, z + w.away[1] * 0.3, 1.4)
+      const r = Math.random()
+      if (r < 0.08) tree(x + w.away[0] * 0.4, z + w.away[1] * 0.4, w.y, rand(1, 1.6))
+      else if (r < 0.16) palm(x + w.away[0] * 0.3, z + w.away[1] * 0.3, w.y)
+    } else if (w.y > w.hi) {
+      // the top of a cliff over the floor: bushes on the rim, vines down the face
+      if (Math.random() < 0.6) bushes.push({ p: V(x + w.away[0] * 0.3, w.y + 0.4, z + w.away[1] * 0.3), s: V(1, 0.7, 1).multiplyScalar(rand(0.8, 1.5)), r: rand(0, 6), c: green() })
+      if (Math.random() < 0.45) vines.push({ p: V(w.x + 0.5 - w.away[0] * 0.45, w.y, w.z + 0.5 - w.away[1] * 0.45), s: V(1, Math.min(w.y - w.lo, rand(1.2, 3.5)), 1), c: green(0.22) })
+      if (Math.random() < 0.06) tree(x + w.away[0], z + w.away[1], w.y)
+    } else if (Math.random() < 0.3) {
+      // the ground far below a bridge or the treehouse: undergrowth, and trees growing up past it
+      bushes.push({ p: V(x, w.y + 0.6, z), s: V(1, 1.5, 1).multiplyScalar(rand(0.8, 1.3)), r: rand(0, 6), c: green() })
+      if (Math.random() < 0.25) tree(x + w.away[0] * 1.5, z + w.away[1] * 1.5, w.y, rand(1, 1.4))
+    }
+  }
+  // The rest of the land, away from the floor: forest (over the fog, it's what you see from up on the ridge).
+  const touching = new Set(walls.map(w => w.x + w.z * W))
+  for (let z = -margin; z < D + margin; z += 2)
+    for (let x = -margin; x < W + margin; x += 2) {
+      const c = cell(x, z)
+      if (at(x, z) || (x >= 0 && x < W && touching.has(x + z * W)) || c?.kind === 'water' || Math.random() > 0.35) continue
+      const y = c?.y ?? 0
+      if (Math.random() < 0.75) tree(x + rand(0, 2), z + rand(0, 2), y, rand(1, 1.5))
+      else palm(x + rand(0, 2), z + rand(0, 2), y)
+    }
+
+  // Along the foot of the walls: ferns, and mushrooms (in caves, crystals) that glow in the color of the area. On a drop
+  // (a bridge, the treehouse, a ramp above the jungle floor): a rope rail on posts.
+  const shrooms: List = [], crystals: List = []
+  const rails: THREE.BufferGeometry[] = [], posts: List = []
+  for (const e of edges) {
+    const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1])
+    const pt = (t: number, inset: number) => V(e.a[0] + (e.b[0] - e.a[0]) * t + e.n[0] * inset, e.ya + (e.yb - e.ya) * t, e.a[1] + (e.b[1] - e.a[1]) * t + e.n[1] * inset)
+    const floor = (e.ya + e.yb) / 2
+    if (e.out < floor - 0.8) {
+      const p = pt(0.5, 0.08)
+      const rope = new THREE.BoxGeometry(len + 0.05, 0.04, 0.04).rotateY(-Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]))
+      for (const y of [0.55, 1]) rails.push(rope.clone().translate(p.x, p.y + y, p.z))
+      if (e.area.kind === 'bridge') rails.push(new THREE.BoxGeometry(len + 0.05, 0.3, 0.12).rotateY(-Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0])).translate(p.x, p.y - 0.15, p.z)) // the deck's edge
+      if (Math.random() < 0.6) {
+        const q = pt(0, 0.08)
+        const foot = q.y - e.out > 6 ? q.y - 0.4 : e.out // from the ground (or water) below, up through the rail; too high for that, a rail post
+        posts.push({ p: V(q.x, foot, q.z), s: V(1, q.y + 1.1 - foot, 1) })
+      }
+      continue
+    }
+    if (e.area.kind === 'cave') {
+      if (Math.random() < 0.35) {
+        const p = pt(Math.random(), 0.15)
+        for (let i = 0; i < 4; i++) crystals.push({ p: V(p.x + rand(-0.2, 0.2), p.y, p.z + rand(-0.2, 0.2)), s: V(1, rand(1, 3.5), 1).multiplyScalar(rand(0.5, 1.2)), r: rand(0, 6), c: glow(e.area.color, rand(0.7, 1.3)) })
+      }
+      continue
+    }
+    if (Math.random() < 0.25) {
+      const p = pt(Math.random(), 0.1)
+      ferns.push({ p: V(p.x, p.y + 0.25, p.z), s: V(1, rand(0.6, 1.4), 1), r: rand(0, 6), c: green(0.2) })
+    }
+    if (Math.random() < 0.3)
+      for (let i = 0; i < 3; i++) {
+        const p = pt(Math.random(), rand(0.03, 0.12))
+        shrooms.push({ p: V(p.x, p.y + 0.04, p.z), s: V(1, 0.6, 1).multiplyScalar(rand(0.6, 1.4)), c: glow(e.area.color, 2.2) })
+      }
+  }
+  // Caves: stalactites hanging from the roof.
+  const drips: List = []
+  for (let z = 0; z < D; z++)
+    for (let x = 0; x < W; x++)
+      if (at(x, z)?.kind === 'cave' && Math.random() < 0.3) drips.push({ p: V(x + rand(0, 1), h(x + 0.5, z + 0.5)! + CAVE_H, z + rand(0, 1)), s: V(1, rand(0.4, 1.6), 1).multiplyScalar(rand(0.6, 1.3)) })
+
+  const frond = mergeGeometries(Array.from({ length: 7 }, (_, i) => new THREE.BoxGeometry(0.35, 0.03, 2.2).translate(0, 0, 1.1).rotateX(0.45).rotateY((i / 7) * Math.PI * 2)))
+  group.add(
+    instances(new THREE.IcosahedronGeometry(0.8, 1), leaves, bushes),
+    instances(card, undergrowth, plants),
+    instances(new THREE.CylinderGeometry(0.22, 0.4, 1, 7).translate(0, 0.5, 0), bark, trunks),
+    instances(new THREE.IcosahedronGeometry(1, 0), leaves, crowns),
+    instances(new THREE.CylinderGeometry(0.12, 0.2, 1, 6).translate(0, 0.5, 0).rotateZ(0.12), bark, palms),
+    instances(frond, leaves, fronds),
+    instances(new THREE.ConeGeometry(0.3, 0.6, 5), leaves, ferns),
+    instances(new THREE.CylinderGeometry(0.03, 0.03, 1, 4).translate(0, -0.5, 0), leaves, vines),
+    instances(new THREE.SphereGeometry(0.06, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial(), shrooms),
+    instances(new THREE.OctahedronGeometry(0.12, 0).scale(1, 2.5, 1).translate(0, 0.25, 0), new THREE.MeshBasicMaterial(), crystals),
+    instances(new THREE.ConeGeometry(0.15, 0.8, 6).rotateX(Math.PI).translate(0, -0.4, 0), caveRock, drips),
+    instances(new THREE.CylinderGeometry(0.06, 0.07, 1, 6).translate(0, 0.5, 0), bark, posts),
+  )
+  if (rails.length) group.add(new THREE.Mesh(mergeGeometries(rails), new THREE.MeshStandardMaterial({ color: 0x8a6a40, roughness: 1 })))
+
+  // The waterfall: mist where the gorge pours into the pool.
+  const mist: THREE.Vector3[] = []
+  for (let z = 0; z < D; z++)
+    for (let x = 0; x < W; x++) {
+      const c = cell(x, z)
+      if (c?.kind === 'water' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => cell(x + dx, z + dz)?.kind === 'water' && cell(x + dx, z + dz)!.y > c.y + 1))
+        for (let i = 0; i < 12; i++) mist.push(V(x + rand(0, 1), c.y + rand(0, 1.8), z + rand(0, 1)))
+    }
+  const puff = canvasTexture(64, 64, g => {
+    const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+    r.addColorStop(0, '#ffffff')
+    r.addColorStop(1, '#ffffff00')
+    g.fillStyle = r
+    g.fillRect(0, 0, 64, 64)
+  })
+  const spray = new THREE.Points(new THREE.BufferGeometry().setFromPoints(mist), new THREE.PointsMaterial({ size: 1.4, map: puff, color: 0x9ab8c8, transparent: true, opacity: 0.22, depthWrite: false }))
+  group.add(spray)
 
   // Fireflies drift and blink.
   const N = 320
   const flies = Array.from({ length: N }, () => [rand(0, W), rand(0.4, 2.6), rand(0, D), rand(0, 6)])
+  for (const f of flies) f[1] += h(f[0], f[2]) ?? 0
   const pos = new Float32Array(N * 3)
   const col = new Float32Array(N * 3)
   const fliesGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)).setAttribute('color', new THREE.BufferAttribute(col, 3))
-  const dot = canvasTexture(32, 32, g => {
-    const r = g.createRadialGradient(16, 16, 0, 16, 16, 16)
-    r.addColorStop(0, '#fff')
-    r.addColorStop(1, '#0000')
-    g.fillStyle = r
-    g.fillRect(0, 0, 32, 32)
-  })
-  const fireflies = new THREE.Points(fliesGeo, new THREE.PointsMaterial({ size: 0.15, map: dot, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
+  const fireflies = new THREE.Points(fliesGeo, new THREE.PointsMaterial({ size: 0.15, map: puff, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }))
   fireflies.frustumCulled = false
   group.add(fireflies, new THREE.HemisphereLight(0x4a6a7a, 0x0a140a, 3.5))
 
-  // Every camp has its own ground and its own kind of props along the walls (solid cover to hide behind),
-  // and some a landmark: the radio mast (over the trees), the helicopter, the campfire, the generator, mine rails, the altar.
-  const planks = canvasTexture(128, 128, g => {
+  // Every camp has its own ground and its own kind of props along the edges (solid cover to hide behind),
+  // and some a landmark: the radio mast (over the trees), the helicopter, the campfire, the generator, the treehouse, the altar.
+  const crateTex = canvasTexture(128, 128, g => {
     g.fillStyle = '#6b4a2a'
     g.fillRect(0, 0, 128, 128)
     g.fillStyle = '#3d2a16'
@@ -181,9 +296,9 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
     for (let i = 0; i < 60; i++) (g.fillStyle = `rgba(30,15,5,${rand(0.2, 0.6)})`), g.fillRect(rand(0, 64), rand(0, 64), rand(2, 6), rand(2, 6)) // rust
   })
   const M = {
-    crate: new THREE.MeshStandardMaterial({ map: planks, roughness: 0.9 }),
+    crate: new THREE.MeshStandardMaterial({ map: crateTex, roughness: 0.9 }),
     drum: new THREE.MeshStandardMaterial({ map: drum, roughness: 0.7, metalness: 0.4 }),
-    stone: new THREE.MeshStandardMaterial({ map: stone, roughness: 1, flatShading: true }),
+    stone: new THREE.MeshStandardMaterial({ map: rockTex, roughness: 1, flatShading: true }),
     wood: new THREE.MeshStandardMaterial({ color: 0x5a3d24, roughness: 0.9 }),
     canvas: new THREE.MeshStandardMaterial({ color: 0x6b6a3a, roughness: 1, side: THREE.DoubleSide }),
     leaf: new THREE.MeshStandardMaterial({ color: 0x2f8a3a, roughness: 0.9, flatShading: true }),
@@ -193,7 +308,7 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
     glow: (c: number) => new THREE.MeshBasicMaterial({ color: glow(c, 1.8) }),
   }
   const lamp = M.glow(0x6dff8e), amber = M.glow(0xffb020)
-  const props = solids()
+  const props = solids(h)
   type Put = ReturnType<typeof props.at>
   const KIT: Record<string, (put: Put, r: number) => void> = {
     crates(put, r) {
@@ -216,7 +331,7 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
       put(r > 0.5 ? lamp : amber, box(0.5, 0.12, 0.03), 0, 0.8, -0.16)
     },
     canoe: put => put(M.wood, new THREE.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI).scale(1, 0.3, 0.32).translate(0, 0.3, 0)),
-    timber(put) {
+    timber(put) { // pit props
       for (const x of [-0.5, 0.5]) put(M.wood, box(0.22, 3, 0.22), x, 0, 0.3)
       put(M.wood, box(1.3, 0.25, 0.3), 0, 2.75, 0.3)
     },
@@ -231,42 +346,42 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
       for (const x of [-0.3, 0, 0.3]) put(r > 0.5 ? lamp : M.glow(0x40ffd0), cyl(0.05, 0.22, 8), x, 0.9, 0)
     },
   }
-  const ROOMS: Record<string, { kit: (keyof typeof KIT)[]; floor: (g: CanvasRenderingContext2D) => void; size: number; opts?: THREE.MeshStandardMaterialParameters }> = {
-    Camp: { kit: ['tent', 'logs', 'crates'], size: 3, floor: paint.concrete('#30261a', 24) },
-    Helipad: { kit: ['drums', 'crates'], size: 4, floor: paint.tiles('#4a4a46', '#2a2a28', 1, 4) },
-    Greenhouse: { kit: ['bed'], size: 2, floor: paint.planks('#5a4126', 8) },
-    Radio: { kit: ['equipment', 'crates'], size: 2, floor: paint.tiles('#3d4448', '#1e2224', 2, 6), opts: { metalness: 0.5, roughness: 0.5 } },
-    Generator: { kit: ['drums', 'crates'], size: 4, floor: paint.concrete('#3b3936', 22) },
-    Boathouse: { kit: ['canoe', 'drums'], size: 2, floor: paint.planks('#4e3b28', 6) },
-    Mine: { kit: ['timber', 'rocks'], size: 2, floor: paint.concrete('#2a2622', 30) },
-    Temple: { kit: ['statue', 'rocks'], size: 4, floor: paint.tiles('#4c4b3e', '#26261e', 2, 10) },
-    Lab: { kit: ['bench'], size: 1, floor: paint.tiles('#c4ccc9', '#8a9490', 2, 4), opts: { roughness: 0.3 } },
+  const ROOMS: Record<string, { kit: (keyof typeof KIT)[]; floor: THREE.Material }> = {
+    Camp: { kit: ['tent', 'logs', 'crates'], floor: floorMat(3, paint.concrete('#30261a', 24)) },
+    Helipad: { kit: ['drums', 'crates'], floor: floorMat(4, paint.tiles('#4a4a46', '#2a2a28', 1, 4)) },
+    Radio: { kit: ['equipment', 'crates'], floor: floorMat(2, paint.tiles('#3d4448', '#1e2224', 2, 6), { metalness: 0.5, roughness: 0.5 }) },
+    Waterfall: { kit: ['rocks'], floor: floorMat(3, paint.concrete('#262a26', 40), { roughness: 0.4 }) }, // wet stone
+    'Crystal Cave': { kit: ['rocks', 'timber'], floor: floorMat(3, paint.concrete('#24222a', 30)) },
+    Treehouse: { kit: [], floor: planks },
+    Lookout: { kit: [], floor: planks },
+    Generator: { kit: ['drums', 'crates'], floor: floorMat(4, paint.concrete('#3b3936', 22)) },
+    Boathouse: { kit: ['canoe', 'drums'], floor: floorMat(2, paint.planks('#4e3b28', 6)) },
+    Temple: { kit: ['statue', 'rocks'], floor: floorMat(4, paint.tiles('#4c4b3e', '#26261e', 2, 10)) },
+    Lab: { kit: ['bench'], floor: floorMat(1, paint.tiles('#c4ccc9', '#8a9490', 2, 4), { roughness: 0.3 }) },
   }
-  for (const a of m.areas) {
-    const r = ROOMS[a.name]
-    if (r) group.add(roomFloor(a, r.size, r.floor, r.opts))
-  }
+  const trail = floorMat(3, paint.concrete('#2a2216', 30))
+  const tunnel = floorMat(3, paint.concrete('#1e1c22', 30))
   for (const { x, z, area, wall } of spots) {
     const kit = ROOMS[area.name]?.kit ?? ['crates']
-    KIT[kit[(rng() * kit.length) | 0]](props.at(x, z, wall), rng())
+    if (kit.length) KIT[kit[(rng() * kit.length) | 0]](props.at(x, z, wall), rng())
   }
 
   // Landmarks, placed relative to their camp.
-  const room = (name: string) => m.areas.find(a => a.name === name)!
+  const room = (name: string) => mainRects(m).find(a => a.name === name)!
+  const centre = (a: Area) => [a.x + a.w / 2, a.z + a.d / 2]
   const decal = (w: number, d: number, x: number, z: number, draw: (g: CanvasRenderingContext2D) => void) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: canvasTexture(256, 256, draw), transparent: true, roughness: 0.9 }))
-    mesh.position.set(x, 0.012, z)
+    mesh.position.set(x, (h(x, z) ?? 0) + 0.012, z)
     group.add(mesh)
   }
   // Radio mast: four legs leaning in, cross braces, a blinking light on top.
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: glow(0xff2020, 3), fog: false }))
   {
-    const a = room('Radio'), H = 11
-    const cx = a.x + a.w / 2, cz = a.z + a.d * 0.45
+    const [cx, cz] = centre(room('Radio')), H = 11, y = h(cx, cz)!
     const half = (y: number) => 0.7 - (0.55 * y) / H
     for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) props.at(cx, cz)(M.metal, new THREE.BoxGeometry(0.1, H, 0.1).translate(0, H / 2, 0).rotateZ((sx * 0.55) / H).rotateX((-sz * 0.55) / H), sx * 0.7, 0, sz * 0.7)
     for (let y = 2; y < H; y += 2) for (const turn of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) props.at(cx, cz, [0, 1], turn)(M.metal, new THREE.BoxGeometry(half(y) * 2, 0.06, 0.06), 0, y, half(y))
-    beacon.position.set(cx, H + 0.1, cz)
+    beacon.position.set(cx, y + H + 0.1, cz)
     group.add(beacon)
   }
   // Helicopter on a painted pad.
@@ -294,8 +409,7 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
   // Campfire: a ring of stones, crossed logs, a flickering flame and its light.
   const fire = new THREE.PointLight(0xff8030, 8, 9, 1)
   {
-    const a = room('Camp')
-    const x = a.x + 3, z = a.z + a.d * 0.78
+    const x = 42, z = 42.5
     for (let i = 0; i < 9; i++) props.at(x + Math.cos(i * 0.7) * 0.6, z + Math.sin(i * 0.7) * 0.6)(M.stone, new THREE.DodecahedronGeometry(0.16).translate(0, 0.1, 0))
     for (const turn of [0, 1.2]) props.at(x, z, [0, 1], turn)(M.wood, new THREE.CylinderGeometry(0.07, 0.07, 1, 6).rotateZ(Math.PI / 2), 0, 0.12)
     props.at(x, z)(M.glow(0xff7020), new THREE.ConeGeometry(0.28, 0.7, 6).translate(0, 0.45, 0))
@@ -304,48 +418,126 @@ export function jungle({ m, W, D, at, walls, faces, group, colliders, spots, rng
   }
   // Generator: a big humming box with an exhaust stack.
   {
-    const a = room('Generator')
-    const put = props.at(a.x + a.w / 2, a.z + a.d / 2)
+    const [x, z] = centre(room('Generator'))
+    const put = props.at(x, z)
     put(M.paint, box(2.4, 1.5, 1.4))
     put(M.metal, cyl(0.13, 3.2), 0.9, 0, 0.4)
     for (const x of [-0.6, -0.2]) put(amber, box(0.18, 0.1, 0.02), x, 1.1, -0.71)
   }
-  // Mine: rails down the middle and an ore cart on them.
+  // The treehouse: a great tree through the middle of the deck, and a thatched roof round its trunk.
   {
-    const a = room('Mine')
-    const x = a.x + a.w / 2
-    decal(1.4, a.d, x, a.z + a.d / 2, g => {
-      g.fillStyle = '#3a2818'
-      for (let y = 0; y < 256; y += 22) g.fillRect(8, y, 240, 10) // sleepers
-      g.fillStyle = '#8a8a8a'
-      g.fillRect(40, 0, 14, 256), g.fillRect(202, 0, 14, 256)
-    })
-    const put = props.at(x, a.z + a.d * 0.6)
-    put(M.metal, box(0.9, 0.6, 1.3), 0, 0.2)
-    put(M.stone, new THREE.DodecahedronGeometry(0.35).scale(1, 0.6, 1.3), 0, 0.85)
-    for (const [sx, sz] of [[-0.45, -0.4], [0.45, -0.4], [-0.45, 0.4], [0.45, 0.4]]) put(M.metal, new THREE.CylinderGeometry(0.14, 0.14, 0.08, 10).rotateZ(Math.PI / 2), sx, 0.14, sz)
+    const [x, z] = centre(room('Treehouse'))
+    const y = h(x, z)!
+    props.at(x, z, [0, 1], 0, 0)(bark, new THREE.CylinderGeometry(0.45, 0.8, y + 9, 9).translate(0, (y + 9) / 2, 0))
+    group.add(instances(new THREE.IcosahedronGeometry(1, 1), leaves, [{ p: V(x, y + 9.5, z), s: V(4.5, 2.5, 4.5), c: green(0.13) }, { p: V(x + 1.5, y + 8, z - 1), s: V(3, 1.5, 3), c: green(0.16) }]))
+    group.add(new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.4, 10, 1, true).translate(x, y + 3.4, z), M.canvas))
   }
-  // Temple altar with a glowing glyph.
+  // The lookout: a giant on the ridge, its stair spiralling up the trunk on brackets to a treehouse deck over the
+  // canopy: a thatched roof round the trunk, lanterns, a telescope, and a rail all round but for the top of the stair.
   {
-    const a = room('Temple')
-    const put = props.at(a.x + a.w / 2, a.z + a.d / 2)
+    const [x, z] = centre(look), y = look.y
+    const stair = m.areas.find(a => a.path && Math.hypot(a.path[a.path.length - 1][0] - x, a.path[a.path.length - 1][1] - z) < 6)!.path!.slice(1)
+    const foot = stair[0][2] // the ridge
+    const angle = (p: number[]) => Math.atan2(p[1] - z, p[0] - x)
+    const lanterns: THREE.Vector3[] = []
+    const put = props.at(0, 0, [0, 1], 0, 0) // solid, in world coordinates
+    const tall = y + 10 - foot
+    put(bark, new THREE.CylinderGeometry(1, 1.7, tall, 12).translate(x, foot + tall / 2, z))
+    const wood: THREE.BufferGeometry[] = []
+    const beam = (a: THREE.Vector3, b: THREE.Vector3, w: number, t: number) => {
+      const o = new THREE.Object3D()
+      o.position.copy(a).add(b).multiplyScalar(0.5)
+      o.lookAt(b)
+      o.updateMatrix()
+      wood.push(new THREE.BoxGeometry(w, t, a.distanceTo(b)).applyMatrix4(o.matrix))
+    }
+    const ring = (a: number, r: number, yy: number) => V(x + Math.cos(a) * r, yy, z + Math.sin(a) * r)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3
+      beam(ring(a, 1.4, foot + 3), ring(a, 3.6, foot - 0.3), 0.5, 0.6) // buttress roots
+    }
+    stair.forEach((p, i) => {
+      const a = angle(p)
+      beam(ring(a, 1.3, p[2] - 0.15), ring(a, 6, p[2] - 0.15), 0.16, 0.22) // a bracket under the steps
+      if (i % 2 === 0) beam(ring(a, 1.4, p[2] - 2.4), ring(a, 4.6, p[2] - 0.25), 0.12, 0.14) // and its strut
+      const q = stair[i + 1]
+      if (!q || q[2] > y - 1.2) return // the inner rope, up to where the stair meets the deck
+      for (const yy of [0.55, 1]) beam(ring(a, 4.1, p[2] + yy), ring(angle(q), 4.1, q[2] + yy), 0.04, 0.04)
+      beam(ring(a, 4.1, p[2]), ring(a, 4.1, p[2] + 1.1), 0.08, 0.08)
+      if (i % 4 === 2) lanterns.push(ring(a, 4.1, p[2] + 1.25)) // a lantern on every fourth post: the way up, seen from below
+    })
+    for (let i = 0; i < 8; i++) beam(ring((i / 8) * Math.PI * 2, 1.2, y - 2.6), ring((i / 8) * Math.PI * 2, 3.9, y - 0.12), 0.2, 0.24) // under the deck
+    group.add(new THREE.Mesh(mergeGeometries(wood.splice(0)), M.wood))
+
+    // The rail round the deck (solid), open where the stair comes up; six posts hold the roof.
+    const top = stair.filter(p => p[2] > y - 0.6).map(angle)
+    const open = (a: number) => top.some(t => Math.abs(Math.atan2(Math.sin(a - t), Math.cos(a - t))) < 0.3)
+    const rail = (a: THREE.Vector3, b: THREE.Vector3, w: number) => {
+      const o = new THREE.Object3D()
+      o.position.copy(a).add(b).multiplyScalar(0.5)
+      o.lookAt(b)
+      o.updateMatrix()
+      put(M.wood, new THREE.BoxGeometry(w, w, a.distanceTo(b)).applyMatrix4(o.matrix))
+    }
+    for (let k = 0; k < 36; k++) {
+      const a0 = (k / 36) * Math.PI * 2, a1 = ((k + 1) / 36) * Math.PI * 2
+      if (open(a0) || open(a1)) continue
+      for (const yy of [0.5, 1.05]) rail(ring(a0, 3.8, y + yy), ring(a1, 3.8, y + yy), 0.07)
+      if (k % 3 === 0) rail(ring(a0, 3.8, y), ring(a0, 3.8, y + 1.1), 0.09)
+    }
+    const posts = Array.from({ length: 6 }, (_, i) => (i / 6) * Math.PI * 2 + 0.5).filter(a => !open(a))
+    for (const a of posts) rail(ring(a, 3.6, y), ring(a, 3.6, y + 3), 0.14)
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(5.4, 2.6, 14, 1, true).translate(x, y + 4.2, z), new THREE.MeshStandardMaterial({ color: 0x6e5a30, roughness: 1, flatShading: true, side: THREE.DoubleSide }))
+    const lamp = new THREE.MeshBasicMaterial({ color: glow(0xffb050, 1.6) })
+    for (const p of [...posts.map(a => ring(a, 3.3, y + 2.45)), ...lanterns]) {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.28, 0.2), lamp)
+      l.position.copy(p)
+      group.add(l)
+    }
+    // A brass telescope on a tripod, aimed out over the valley.
+    const scope = ring(Math.PI * 0.75, 2.6, y)
+    for (let i = 0; i < 3; i++) beam(V(scope.x, y + 1.2, scope.z), ring(Math.PI * 0.75 + (i - 1) * 0.5, 2.9, y), 0.04, 0.04)
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 1, 10).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xb08a40, metalness: 0.8, roughness: 0.35 }))
+    tube.position.set(scope.x, y + 1.3, scope.z)
+    tube.lookAt(ring(Math.PI * 0.75, 20, y + 4))
+    group.add(roof, tube, new THREE.Mesh(mergeGeometries(wood.splice(0)), M.wood))
+    // The crown, high over the roof.
+    const crown = [{ p: V(x, y + 9, z), s: V(6.5, 3, 6.5), c: green(0.13) }]
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + rand(-0.3, 0.3)
+      crown.push({ p: ring(a, 4, y + rand(7, 8.5)), s: V(3.5, 1.8, 3.5).multiplyScalar(rand(0.8, 1.1)), c: green(0.15) })
+      beam(ring(a, 0.8, y + 5.5), ring(a, 3.8, y + 7.4), 0.3, 0.3) // its boughs
+    }
+    group.add(instances(new THREE.IcosahedronGeometry(1, 1), leaves, crown), new THREE.Mesh(mergeGeometries(wood), bark))
+  }
+  // Temple: broken pillars at the corners, the altar with a glowing glyph.
+  {
+    const t = room('Temple')
+    for (const [x, z] of [[t.x + 3, t.z + 3.5], [t.x + t.w - 3, t.z + 3.5], [t.x + 3, t.z + t.d - 3.5], [t.x + t.w - 3, t.z + t.d - 3.5]])
+      props.at(x, z)(M.stone, new THREE.CylinderGeometry(0.4, 0.45, 1.2 + rng() * 1.6, 8).translate(0, 0.7 + rng() * 0.4, 0))
+    const put = props.at(t.x + t.w / 2, t.z + t.d / 2)
     put(M.stone, box(1.6, 0.9, 1))
     put(amber, box(0.6, 0.02, 0.6), 0, 0.9)
   }
   colliders.add(...props.meshes())
   const firefly = glow(0xd8ff6a, 2.5)
 
+  const floors = new Map<Area, THREE.Material>()
   return {
     sky: 0x0d1a1c,
     backdrop,
     moon: { color: 0x9fb4e0, intensity: 2.2, dir: MOON.toArray() },
-    wall: new THREE.MeshStandardMaterial({ map: stone, roughness: 0.95 }),
-    floor: new THREE.MeshStandardMaterial({ map: ground, roughness: 1 }),
+    floor: a => floors.get(a) ?? floors.set(a, ROOMS[a.name]?.floor ?? (a.kind === 'bridge' ? planks : a.kind === 'cave' ? tunnel : trail)).get(a)!,
+    ground: new THREE.MeshStandardMaterial({ map: soil, roughness: 1 }),
+    water,
+    side: top => (top.water ? fall : top.cave ? caveRock : top.area?.kind === 'bridge' ? null : rock),
+    roof: caveRock,
     metal: new THREE.MeshStandardMaterial({ color: 0x46524a, roughness: 0.7, metalness: 0.3 }),
     hatch: new THREE.MeshStandardMaterial({ map: slats('#4a3420', '#120c06'), roughness: 0.9 }), // wooden trapdoors
     light: 9,
     update(t) {
       waves.offset.y = -t * 0.15
+      streaks.offset.y = t * 0.9
       beacon.visible = t % 1.6 < 0.4
       fire.intensity = 7 + Math.sin(t * 13) * 1.5 + Math.sin(t * 31) * 1
       for (const [i, [x, y, z, p]] of flies.entries()) {

@@ -12,7 +12,8 @@ const task = (m: GameMap, i: number) => li(Object.assign(document.createElement(
 
 // Top-left: role, crew task bar, your task list. Bottom-right: the action buttons (main.ts lights them up as you aim).
 export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
-  $('hud').hidden = $('actions').hidden = $('map').hidden = r.phase !== 'playing' || !me
+  $('hud').hidden = $('actions').hidden = r.phase !== 'playing' || !me
+  $('map').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the map too
   if (!me) return
   const role = $('role')
   role.textContent = (me.saboteur ? 'SABOTEUR' : 'CREW') + (me.dead ? ' · GHOST' : '')

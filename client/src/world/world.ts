@@ -1,76 +1,172 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { MAPS, grid, mainRects, type MapId } from '../../../shared/maps'
+import { MAPS, STEP, covers, grid, height, isFloor, mainRects, type Area, type MapId } from '../../../shared/maps'
 import { cyberpunk } from './cyberpunk'
 import { jungle } from './jungle'
-import { WALL_H, canvasTexture, glow, seeded, type Kit } from './kit'
+import { CAVE_H, WALL_H, canvasTexture, glow, hash, seeded, surfaces, type Kit } from './kit'
 
 const THEMES = { cyberpunk, jungle }
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+type P = [number, number]
 export type World = ReturnType<typeof buildWorld>
 
-// The layout is the same for every map (walls round the floor grid, consoles, vents, doors, table); the theme dresses it.
+// The layout is the same for every map: a heightfield of floor, water and land cells, with the floor's outline smoothed
+// (45° staircases become straight diagonals) and walls along it, consoles, vents, doors, the table. The theme dresses it.
 export function buildWorld(id: MapId) {
   const m = MAPS[id]
-  const { W, D, at } = grid(m.areas)
+  const g = grid(m)
+  const { W, D, at, h } = g
+  // Past the play area the world goes on, M cells each way: land and water only, for the view from up high.
+  const M = 45
+  const outer: (Area | undefined)[] = []
+  for (let j = -M; j < D + M; j++)
+    for (let i = -M; i < W + M; i++) {
+      const a = g.cell(i, j) ?? m.areas.find(a => covers(a, i + 0.5, j + 0.5))
+      outer.push(isFloor(a) && !g.cell(i, j) ? undefined : a)
+    }
+  const cell = (i: number, j: number) => (i < -M || j < -M || i >= W + M || j >= D + M ? undefined : outer[i + M + (j + M) * (W + 2 * M)])
   const group = new THREE.Group()
   const colliders = new THREE.Group() // walls, consoles, props: collision and interaction raycasts
   group.add(colliders)
+  const rng = seeded([...id].reduce((h, c) => h * 31 + c.charCodeAt(0), 7))
 
+  // Where no area is, the ground: flat, or (in the city) blocks of rooftops 6 m square, in whole 3 m storeys.
+  const [base, vary] = m.land
+  const ground = (i: number, j: number) => cell(i, j)?.y ?? base + Math.floor(hash(Math.floor(i / 6), Math.floor(j / 6)) * (vary / 3 + 1)) * 3
+  const surface = (i: number, j: number, x: number, z: number) => {
+    const a = at(i, j)
+    return a ? height(a, x, z) : ground(i, j)
+  }
+
+  // Grid corners, smoothed: where three of the four cells round a corner are one kind (floor, water, land) and the
+  // fourth another, the corner moves halfway toward the odd one's centre.
+  const kind = (i: number, j: number) => (at(i, j) ? 0 : cell(i, j)?.kind === 'water' ? 1 : 2)
+  const corners: P[] = []
+  for (let j = -M; j <= D + M; j++)
+    for (let i = -M; i <= W + M; i++) {
+      const ks = [kind(i - 1, j - 1), kind(i, j - 1), kind(i - 1, j), kind(i, j)]
+      const odd = new Set(ks).size === 2 ? ks.findIndex(k => ks.filter(o => o === k).length === 1) : -1
+      corners.push(odd < 0 ? [i, j] : [i + ((odd % 2) - 0.5) * 0.5, j + ((odd >> 1) - 0.5) * 0.5])
+    }
+  const corner = (i: number, j: number) => corners[i + M + (j + M) * (W + 2 * M + 1)]
+
+  // Every edge between two cells: the floor's outline (walls), ledges between floors, and faces wherever surfaces differ.
+  const edges: Kit['edges'] = []
+  const drops: { a: P; b: P; lo: P; hi: P; n: P }[] = []
+  const faces: { a: P; b: P; lo: P; hi: P; n: P; top: { area?: Area; y: number; water: boolean; cave: boolean } }[] = []
+  const caveTop = (a: Area | undefined, x: number, z: number) => (a?.kind === 'cave' ? height(a, x, z) + CAVE_H : -Infinity)
+  const pair = (i: number, j: number, i2: number, j2: number, a: P, b: P, n: P) => {
+    const A = at(i, j), B = at(i2, j2)
+    const sA: P = [surface(i, j, ...a), surface(i, j, ...b)]
+    const sB: P = [surface(i2, j2, ...a), surface(i2, j2, ...b)]
+    if (!!A !== !!B) {
+      const F = (A ?? B)!
+      const out = A ? sB : sA
+      edges.push({ a, b, ya: height(F, ...a), yb: height(F, ...b), n: A ? [-n[0], -n[1]] : n, area: F, out: (out[0] + out[1]) / 2 })
+      // A cave is walled up to its ceiling, whatever's outside.
+      out[0] = Math.max(out[0], caveTop(F, ...a))
+      out[1] = Math.max(out[1], caveTop(F, ...b))
+    } else if (A && B && A !== B && Math.max(Math.abs(sA[0] - sB[0]), Math.abs(sA[1] - sB[1])) > STEP) {
+      drops.push({ a, b, lo: [Math.min(sA[0], sB[0]), Math.min(sA[1], sB[1])], hi: [Math.max(sA[0], sB[0]), Math.max(sA[1], sB[1])], n: sA[0] + sA[1] > sB[0] + sB[1] ? n : [-n[0], -n[1]] })
+    }
+    // The lintel over a cave mouth
+    if (A && B && (A.kind === 'cave') !== (B.kind === 'cave')) {
+      const c = A.kind === 'cave' ? A : B
+      const lo: P = [height(c, ...a) + CAVE_H, height(c, ...b) + CAVE_H]
+      faces.push({ a, b, lo, hi: [lo[0] + 2.5, lo[1] + 2.5], n: c === A ? n : [-n[0], -n[1]], top: { y: lo[0] + 2.5, water: false, cave: true } })
+    }
+    const up = sA[0] + sA[1] > sB[0] + sB[1] // A is the higher side
+    const cave = A?.kind === 'cave' || B?.kind === 'cave'
+    if (Math.max(Math.abs(sA[0] - sB[0]), Math.abs(sA[1] - sB[1])) < 0.02) return
+    faces.push({
+      a, b, n: up ? n : [-n[0], -n[1]],
+      lo: [Math.min(sA[0], sB[0]), Math.min(sA[1], sB[1])],
+      hi: [Math.max(sA[0], sB[0]), Math.max(sA[1], sB[1])],
+      top: up ? { area: A, y: sA[0], water: cell(i, j)?.kind === 'water', cave } : { area: B, y: sB[0], water: cell(i2, j2)?.kind === 'water', cave },
+    })
+  }
+  for (let j = -M; j < D + M; j++)
+    for (let i = -M; i < W + M; i++) {
+      if (i + 1 < W + M) pair(i, j, i + 1, j, corner(i + 1, j), corner(i + 1, j + 1), [1, 0]) // n: from A toward B
+      if (j + 1 < D + M) pair(i, j, i, j + 1, corner(i, j + 1), corner(i + 1, j + 1), [0, 1])
+    }
+
+  // Cells along the floor that aren't floor: hedges, cliff tops, building fronts.
   const walls: Kit['walls'] = []
-  const faces: Kit['faces'] = []
   for (let z = 0; z < D; z++)
     for (let x = 0; x < W; x++) {
       if (at(x, z)) continue
-      // 8-neighbour check so room corners have no diagonal gaps
-      let touches = false
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) touches ||= !!at(x + dx, z + dz)
-      if (!touches) continue
-      walls.push([x, z])
-      for (const [dx, dz] of SIDES) {
-        const area = at(x + dx, z + dz)
-        if (area) faces.push({ x, z, dx, dz, area })
-      }
+      const ys: number[] = []
+      let ax = 0, az = 0
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) if (at(x + dx, z + dz)) ys.push(h(x + dx + 0.5, z + dz + 0.5)!), (ax -= dx), (az -= dz)
+      if (!ys.length) continue
+      const l = Math.hypot(ax, az) || 1
+      walls.push({ x, z, y: ground(x, z), lo: Math.min(...ys), hi: Math.max(...ys), away: [ax / l, az / l] })
     }
   // Prop spots: room cells against a wall, clear of panels, vents, the table and doorways. Seeded, so props block the same cells for everyone.
-  const rng = seeded([...id].reduce((h, c) => h * 31 + c.charCodeAt(0), 7))
   const keep = [...m.stations, ...m.fixes, ...m.screens, ...m.vents, m.spawn]
   const spots: Kit['spots'] = []
   for (let z = 0; z < D; z++)
     for (let x = 0; x < W; x++) {
       const a = at(x, z)
-      if (!a || a.name === 'Hall' || SIDES.every(([dx, dz]) => at(x + dx, z + dz))) continue
+      if (!a || a.name === 'Hall' || a.kind === 'bridge' || SIDES.every(([dx, dz]) => at(x + dx, z + dz))) continue
       let doorway = false
       for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) doorway ||= at(x + dx, z + dz)?.name === 'Hall'
-      const wall = SIDES.find(([dx, dz]) => !at(x + dx, z + dz))! as [number, number]
+      const wall = SIDES.find(([dx, dz]) => !at(x + dx, z + dz))! as P
       if (!doorway && keep.every(p => Math.hypot(p.x - x - 0.5, p.z - z - 0.5) > 2.2) && rng() < 0.3) spots.push({ x: x + 0.5 + wall[0] * 0.1, z: z + 0.5 + wall[1] * 0.1, area: a, wall })
     }
-  const theme = THEMES[id]({ m, W, D, at, walls, faces, group, colliders, spots, rng })
+  const theme = THEMES[id]({ m, ...g, cell, M, ground, walls, edges, group, colliders, spots, rng })
 
-  colliders.add(new THREE.Mesh(mergeGeometries(walls.map(([x, z]) => new THREE.BoxGeometry(1, WALL_H, 1).translate(x + 0.5, WALL_H / 2, z + 0.5))), theme.wall))
-
-  const floorGeo = new THREE.PlaneGeometry(W, D).rotateX(-Math.PI / 2).translate(W / 2, 0, D / 2)
-  const uv = floorGeo.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * W, uv.getY(i) * D) // UVs in metres
-  group.add(new THREE.Mesh(floorGeo, theme.floor))
+  // Tops: every cell's floor, water or ground, UVs in metres.
+  const tops = surfaces()
+  const roofs = surfaces()
+  for (let j = -M; j < D + M; j++)
+    for (let i = -M; i < W + M; i++) {
+      const a = at(i, j)
+      const ring = [corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j)]
+      const pts = ring.map(([x, z]) => [x, surface(i, j, x, z), z])
+      const uvs = ring.map(([x, z]) => [x, z])
+      tops.quad(a ? theme.floor(a) : cell(i, j)?.kind === 'water' ? theme.water : theme.ground, pts, uvs)
+      if (a?.kind === 'cave') roofs.quad(theme.roof, pts.map(([x, y, z]) => [x, y + CAVE_H, z]).reverse(), uvs.reverse()) // facing down
+    }
+  // Sides: cliffs, banks, building fronts, ledges, the waterfall. Wound to face the lower side.
+  const sides = surfaces()
+  const wall = (s: ReturnType<typeof surfaces>, mat: THREE.Material, a: P, b: P, lo: P, hi: P, n?: P) => {
+    if (n && (b[0] - a[0]) * n[1] - (b[1] - a[1]) * n[0] < 0) [a, b, lo, hi] = [b, a, [lo[1], lo[0]], [hi[1], hi[0]]] // face n
+    const u = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]) ? 0 : 1 // metres along whichever axis the face runs
+    s.quad(mat, [[a[0], lo[0], a[1]], [b[0], lo[1], b[1]], [b[0], hi[1], b[1]], [a[0], hi[0], a[1]]], [[a[u], lo[0]], [b[u], lo[1]], [b[u], hi[1]], [a[u], hi[0]]])
+  }
+  for (const f of faces) {
+    const mat = theme.side(f.top)
+    if (mat) wall(sides, mat, f.a, f.b, f.lo, f.hi, f.n)
+  }
+  group.add(...tops.meshes(), ...roofs.meshes(), ...sides.meshes())
+  // Collision: an invisible fence along the floor's outline (whatever the theme draws there), and the face of every ledge.
+  // Octree triangles are one-sided (from behind, one pushes you through), so the fence faces the floor, a ledge its foot.
+  // ponytail: ledges only stop you from below; walking off one drops you, there's no climbing.
+  const fence = surfaces()
+  const solid = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
+  for (const e of edges) wall(fence, solid, e.a, e.b, [e.ya - 0.5, e.yb - 0.5], [e.ya + WALL_H + 0.5, e.yb + WALL_H + 0.5], e.n)
+  for (const d of drops) wall(fence, solid, d.a, d.b, d.lo, [d.hi[0] - 0.05, d.hi[1] - 0.05], d.n)
+  for (const f of fence.meshes()) (f.visible = false), colliders.add(f)
 
   // Room lights (main.ts kills them in a blackout and turns them red in a meltdown), and the moon: the one light with shadows.
-  const lights = m.areas.flatMap(a => {
-    if (a.name === 'Hall') return []
+  const lights = mainRects(m).map(a => {
     const light = new THREE.PointLight(a.color, theme.light, Math.max(a.w, a.d), 1) // range-capped: no shadows, so keep light from leaking through walls; decay 1 reaches the walls of a big room
-    light.position.set(a.x + a.w / 2, 2.8, a.z + a.d / 2)
+    light.position.set(a.x + a.w / 2, a.y + (a.kind === 'cave' ? 2.4 : 2.8), a.z + a.d / 2)
     light.userData = { color: a.color, intensity: theme.light }
     group.add(light)
-    return [light]
+    return light
   })
   const moon = new THREE.DirectionalLight(theme.moon.color, theme.moon.intensity)
   moon.target.position.set(W / 2, 0, D / 2)
-  moon.position.set(...theme.moon.dir).multiplyScalar(60).add(moon.target.position)
+  moon.position.set(...theme.moon.dir).multiplyScalar(80).add(moon.target.position)
   moon.castShadow = true
   const s = moon.shadow
   s.mapSize.set(2048, 2048)
   const r = Math.hypot(W, D) / 2 + 2 // the whole map, whichever way the light comes from
-  Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 140 })
+  Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 200 })
   s.camera.updateProjectionMatrix()
   s.bias = -0.0005
   s.normalBias = 0.03
@@ -89,15 +185,16 @@ export function buildWorld(id: MapId) {
   })
   const screenGeo = new THREE.BoxGeometry(1, 0.04, 0.5)
   const addConsole = (x: number, z: number, color: number, data: object) => {
+    const y = h(x, z) ?? 0
     const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ color }))
-    screen.position.set(x, 1.02, z)
+    screen.position.set(x, y + 1.02, z)
     const body = new THREE.Mesh(consoleGeo, theme.metal)
-    body.position.set(x, 0, z)
+    body.position.set(x, y, z)
     const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevron, color: 'fix' in data ? 0xff3355 : 0xffc43d, fog: false, depthWrite: false }))
-    marker.position.set(x, 2.1, z)
+    marker.position.set(x, y + 2.1, z)
     marker.scale.setScalar(0.5)
     marker.visible = false
-    body.userData = { ...data, screen, color, marker }
+    body.userData = { ...data, screen, color, marker, y }
     colliders.add(body)
     group.add(screen, marker)
     return body
@@ -113,7 +210,7 @@ export function buildWorld(id: MapId) {
   const ventGeo = new THREE.BoxGeometry(1, 0.04, 1)
   for (const v of m.vents) {
     const cover = new THREE.Mesh(ventGeo, theme.hatch)
-    cover.position.set(v.x, 0.02, v.z)
+    cover.position.set(v.x, (h(v.x, v.z) ?? 0) + 0.02, v.z)
     group.add(cover)
   }
 
@@ -123,10 +220,10 @@ export function buildWorld(id: MapId) {
     const slabs: THREE.BufferGeometry[] = []
     for (let z = 0; z < D; z++)
       for (let x = 0; x < W; x++)
-        if (at(x, z)?.name === 'Hall' && SIDES.some(([dx, dz]) => at(x + dx, z + dz)?.name === a.name))
-          slabs.push(new THREE.BoxGeometry(1, WALL_H, 1).translate(x + 0.5, WALL_H / 2, z + 0.5))
+        if (at(x, z)?.name === 'Hall' && SIDES.some(([dx, dz]) => at(x + dx, z + dz)?.name === a.name && Math.abs(h(x + dx + 0.5, z + dz + 0.5)! - h(x + 0.5, z + 0.5)!) <= STEP))
+          slabs.push(new THREE.BoxGeometry(1, WALL_H, 1).translate(x + 0.5, h(x + 0.5, z + 0.5)! + WALL_H / 2, z + 0.5))
     if (!slabs.length) continue
-    const door = new THREE.Mesh(mergeGeometries(slabs), new THREE.MeshBasicMaterial({ color: glow(a.color, 1.5), transparent: true, opacity: 0.35 }))
+    const door = new THREE.Mesh(mergeGeometries(slabs), new THREE.MeshBasicMaterial({ color: glow(a.color, 1.2), transparent: true, opacity: 0.3 }))
     door.visible = false
     doors.set(a.name, door)
     group.add(door)
@@ -134,8 +231,9 @@ export function buildWorld(id: MapId) {
 
   // Meeting table with the emergency button; everyone spawns and is seated in a ring around it.
   const { x, z } = m.spawn
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.8, 32).translate(x, 0.4, z), theme.metal)
-  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.15, 24).translate(x, 0.87, z), new THREE.MeshBasicMaterial({ color: glow(0xff1030, 1.2) }))
+  const y = h(x, z) ?? 0
+  const table = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.8, 32).translate(x, y + 0.4, z), theme.metal)
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.15, 24).translate(x, y + 0.87, z), new THREE.MeshBasicMaterial({ color: glow(0xff1030, 1.2) }))
   button.userData.button = true
   colliders.add(table, button)
 

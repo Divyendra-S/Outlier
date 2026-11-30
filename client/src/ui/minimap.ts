@@ -1,6 +1,7 @@
-import { grid, mainRects, type GameMap } from '../../../shared/maps'
+import { grid, mainRects, type Area, type GameMap } from '../../../shared/maps'
 
-// The floor plan, drawn from the map's own layout: rooms in their colors, halls grey, the table as a dot.
+// The floor plan, drawn from the map's own shapes: rooms in their colors (outlined if up a level), trails grey, water
+// blue, the table as a dot. Drawn lowest priority first, as the grid resolves them: a pool in a room shows over it.
 // Used small in the lobby's map cards, and in game as the minimap (Tab: full size, with room names).
 const NS = 'http://www.w3.org/2000/svg'
 export const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}) => {
@@ -10,11 +11,18 @@ export const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<
 }
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
 
+const shape = (a: Area) => {
+  const fill = a.kind === 'water' ? '#3a7a9a' : a.name === 'Hall' ? '#ffffff' : hex(a.color)
+  const opacity = a.kind === 'water' ? 0.6 : a.name === 'Hall' ? 0.2 : 0.55
+  if (a.path) return svg('polyline', { points: a.path.map(p => p.slice(0, 2).join(',')).join(' '), fill: 'none', stroke: fill, 'stroke-opacity': opacity, 'stroke-width': a.r! * 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
+  const up: Record<string, string | number> = a.name && a.y >= 2 ? { stroke: '#fff', 'stroke-opacity': 0.5, 'stroke-width': 0.4 } : {}
+  if (a.oval) return svg('ellipse', { cx: a.x + a.w / 2, cy: a.z + a.d / 2, rx: a.w / 2, ry: a.d / 2, fill, 'fill-opacity': opacity, ...up })
+  return svg('rect', { x: a.x, y: a.z, width: a.w, height: a.d, fill, 'fill-opacity': opacity, 'shape-rendering': 'crispEdges', ...up }) // no seam inside an L-shaped room
+}
 export function plan(m: GameMap) {
-  const { W, D } = grid(m.areas)
+  const { W, D } = grid(m)
   const s = svg('svg', { viewBox: `0 0 ${W} ${D}`, 'aria-hidden': 'true' })
-  for (const a of m.areas)
-    s.append(svg('rect', { x: a.x, y: a.z, width: a.w, height: a.d, fill: a.name === 'Hall' ? '#ffffff30' : hex(a.color), 'fill-opacity': a.name === 'Hall' ? 1 : 0.55, 'shape-rendering': 'crispEdges' })) // no seam inside an L-shaped room
+  for (const a of [...m.areas].reverse()) if (a.kind !== 'land') s.append(shape(a))
   s.append(svg('circle', { cx: m.spawn.x, cy: m.spawn.z, r: 1.6, fill: '#fff' }))
   return s
 }
@@ -45,7 +53,7 @@ export const toggleMap = () => document.getElementById('map')!.classList.toggle(
 
 // The admin table: how many people are in each room right now. Not who, and not exactly where; nothing for the halls.
 export function adminMap(m: GameMap) {
-  const { at } = grid(m.areas)
+  const { at } = grid(m)
   const s = plan(m)
   s.classList.add('admin')
   const rooms = mainRects(m)

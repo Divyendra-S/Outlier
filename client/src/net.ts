@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { io, type Socket } from 'socket.io-client'
-import type { MapId } from '../../shared/maps'
+import { MAPS, grid, type MapId } from '../../shared/maps'
 import { COLORS, SPEED, type Body, type ClientToServer, type PlayerInfo, type ServerToClient } from '../../shared/types'
 import { STRIDE, character, ghostly, pose, type Character } from './character'
 import { play } from './sound'
@@ -11,7 +11,7 @@ export const socket: Socket<ServerToClient, ClientToServer> = io({ auth: { token
 
 // Other players: a character in their color, with a name tag. All normal scene objects, so walls and fog hide them.
 // An avatar is shown only while the server sends its position, so the living never see ghosts.
-type Avatar = { c: Character; style: MapId; x: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number }
+type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number }
 const avatars = new Map<string, Avatar>()
 
 function nameTag(text: string, data: object) {
@@ -40,7 +40,7 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
       c.group.add(nameTag(p.name, data))
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      avatars.set(p.id, (a = { c, style, x: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6 }))
+      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6 }))
     }
     a.c.suit.color.setHex(COLORS[p.color])
     a.ghost = !!p.dead // other ghosts, as seen by a ghost
@@ -53,7 +53,7 @@ export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(
 export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
 
 // Bodies fall where the kill happened and lie there until the next meeting.
-type Corpse = { pivot: THREE.Group; fall: number }
+type Corpse = { pivot: THREE.Group; fall: number; y: number }
 const bodies = new Map<string, Corpse>()
 export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body[] {
   const ids = new Set(list.map(b => b.id))
@@ -67,9 +67,10 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
     const pivot = new THREE.Group().add(c.group)
     pivot.rotation.order = 'YXZ' // fall forward first, then face a random way
     pivot.rotation.y = Math.random() * Math.PI * 2
-    pivot.position.set(b.x, 0.9, b.z)
+    const y = grid(MAPS[style]).h(b.x, b.z) ?? 0
+    pivot.position.set(b.x, y + 0.9, b.z)
     scene.add(pivot)
-    bodies.set(b.id, { pivot, fall: 0 })
+    bodies.set(b.id, { pivot, fall: 0, y })
   }
   return added
 }
@@ -84,7 +85,7 @@ socket.on('moves', moves => {
     seen.add(id)
     Object.assign(a, { x, z, yaw })
     const g = a.c.group
-    if (!g.visible || Math.hypot(x - g.position.x, z - g.position.z) > 3) g.position.set(x, 0, z), g.rotation.set(0, yaw, 0), (g.visible = true) // appeared, or teleported (seated)
+    if (!g.visible || Math.hypot(x - g.position.x, z - g.position.z) > 3) g.position.set(x, (a.y = grid(MAPS[a.style]).h(x, z) ?? 0), z), g.rotation.set(0, yaw, 0), (g.visible = true) // appeared, or teleported (seated)
   }
   for (const [id, a] of avatars) if (!seen.has(id)) a.c.group.visible = false
 })
@@ -99,13 +100,16 @@ export function updateAvatars(dt: number, t: number) {
     const dz = (a.z - g.position.z) * k
     g.position.x += dx
     g.position.z += dz
+    const floor = grid(MAPS[a.style]).h(g.position.x, g.position.z) ?? g.position.y
+    a.y += (floor - a.y) * Math.min(1, dt * 15) // up ramps, down off ledges
     const turn = a.yaw - g.rotation.y
     g.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k // shortest way round
     if (a.ghost) {
-      g.position.y = 0.3 + Math.sin(t * 2 + a.seed) * 0.1 // ghosts float, silently
+      g.position.y = a.y + 0.3 + Math.sin(t * 2 + a.seed) * 0.1 // ghosts float, silently
       pose(a.c, 0, 0, t)
       continue
     }
+    g.position.y = a.y
     const moved = Math.hypot(dx, dz)
     a.speed += (moved / Math.max(dt, 1e-3) - a.speed) * k
     const step = Math.floor(a.phase / Math.PI)
@@ -118,6 +122,6 @@ export function updateAvatars(dt: number, t: number) {
     b.fall = Math.min(1, b.fall + dt * 2.5)
     const e = b.fall * b.fall // falls faster and faster
     b.pivot.rotation.x = (-Math.PI / 2) * e
-    b.pivot.position.y = 0.9 - 0.72 * e
+    b.pivot.position.y = b.y + 0.9 - 0.72 * e
   }
 }
