@@ -1,0 +1,113 @@
+# Notes for anyone changing this game (people and coding agents)
+
+Coding agents load this file on every change (Claude Code reads it through `CLAUDE.md`). Keep it short and keep it true:
+if you change something it describes, update it in the same commit.
+
+## Performance comes first
+
+The game has to hold a steady 60 fps without heating up a MacBook. It used to lag, flash black and run hot, and getting
+it smooth took several rounds of fixes. Most of the damage came from small changes that each looked harmless. Before
+you add anything that draws, lights or runs every frame, check it against the rules below, and test it on all four maps
+(cyberpunk, jungle, moon, desert).
+
+### The frame (`client/src/main.ts`, `client/src/post.ts`)
+
+Each frame goes: scene → your arms → bloom → finish (tone mapping, the map's colour grade, vignette, grain) → FXAA → screen,
+through one half-float buffer.
+
+- No multisampling: no `antialias: true` on the renderer, no `samples` on the composer's targets. On Metal a
+  multisampled half-float buffer flickers black, and it was most of the frame's cost. FXAA does the edges.
+- No `OutputPass`: the finish pass already tone-maps, so adding one would tone-map twice.
+- Don't add full-screen passes lightly: each one reads and writes every pixel. Fold a new screen effect into the finish
+  shader instead.
+- Only the resize handler and `adaptive()` in `post.ts` call `setPixelRatio` / `setSize`. `adaptive()` lowers the
+  resolution when frames run long; resizing anywhere else flickers.
+- Keep the 60 fps cap at the top of the animation loop (otherwise a 120 Hz screen draws twice as often, for twice the
+  heat). Don't start a second `requestAnimationFrame` loop; hook into the existing one.
+
+### Shadows are drawn once
+
+`renderer.shadowMap.autoUpdate` is `false`. The shadow map is drawn when a map loads and when `shadowsChanged()` is called.
+
+- Anything that moves must not cast a shadow, or its shadow stays behind where it started. Set `userData.noShadow = true`
+  on it or on a group around it (children inherit it). People don't cast shadows; they have a soft blob at their feet.
+- If you change still geometry after load (like the wreck repairs), call `shadowsChanged()` once afterwards.
+- Never redraw shadows every frame: no `autoUpdate = true`, no `needsUpdate` in the loop. (Cutscenes already do this
+  while they play.)
+- No new shadow-casting lights. Each map has one directional light that casts; every extra one renders the whole map again.
+
+### Lights
+
+Every light in the scene is evaluated in the shader of every lit material.
+
+- Give every `PointLight` / `SpotLight` a range (the `distance` argument). Pixels beyond it skip the light entirely (a
+  shader patch in `main.ts`). A light with range 0 reaches everything, so it costs everywhere.
+- Don't add or remove lights mid-game: changing the number of lights recompiles every material, which freezes the game.
+  Change `intensity` instead (0 costs nothing).
+- For things that glow (neon, screens, lamps), use an emissive or `MeshBasicMaterial` with a `glow()` colour from
+  `world/kit.ts`, and bloom makes it read as light. Add a real light only where a room needs lighting.
+- Maps have 12–19 point lights now. Don't push that much higher.
+
+### Shaders and materials
+
+Each new kind of material (its type, flags, textures, defines) is a new shader program. A program is compiled the first
+time it's drawn, which shows up as a visible freeze.
+
+- Create materials when the map loads, not on first use mid-game. `load()` in `main.ts` precompiles everything in the
+  scene, plus a crew member, with `compileAsync`. Something that only appears later (an effect, a prop) should be added
+  to the scene at load with `visible = false`; it's compiled with the rest and never drawn.
+- Share materials between meshes. Don't make one per mesh, and never one per frame.
+- At runtime, change uniforms and colours, not what the program is built from: no `material.needsUpdate`, no adding a
+  `map`, no toggling `transparent` / `flatShading`, no turning fog on or off.
+- Maps compile 42–76 programs now.
+
+### No NaNs (the black flashes)
+
+A single NaN or infinite pixel becomes a black square once bloom blurs it. The usual cause is normalizing a
+zero-length vector.
+
+- Geometry needs nonzero normals. World geometry is cleaned in `buildWorld()` (`world.ts`), and `main.ts` patches three's
+  shaders to survive zero normals. Geometry built outside the world (characters, effects) isn't cleaned: give it proper
+  normals (`computeVertexNormals()`) and no zero-area triangles.
+- In custom GLSL, guard `normalize`, division, `pow`, `log` and `sqrt` against zero or negative inputs.
+- The shader patches in `main.ts` (`THREE.ShaderChunk.… .replace(…)`) and `tameBloom()` in `post.ts` match three's
+  source text. If three is upgraded and that text changes, they silently do nothing. After upgrading three, check that
+  each one still matches.
+
+### Geometry and draw calls
+
+- Many copies of one thing: `instances()` (one draw call). Many hand-built quads in the same material: `surfaces()`
+  (one mesh per material). Both are in `world/kit.ts`.
+- Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
+- Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group
+  (textures, materials, render targets) has to be disposed on a map change too.
+- Moon is the heaviest map (about 620 meshes, 300 shadow casters). Test on it.
+
+### Per-frame code
+
+The animation loop and every `update()` run 60 times a second.
+
+- Don't allocate in them: no `new THREE.Vector3()`, arrays or closures per frame. Reuse temporaries made once, at
+  module level.
+- No `scene.traverse` per frame. Keep a list of the things to update.
+- No DOM layout reads (`getBoundingClientRect`, `offsetWidth`) per frame. Update DOM text only when it changes.
+- No `backdrop-filter` on UI panels over the canvas: the browser re-blurs the game behind them every frame.
+
+### Other players
+
+Remote players are drawn 130 ms behind the server and interpolated, position and facing (`net.ts`). Don't set an
+avatar's position or rotation straight from a server update; it will stutter at the server's 20 Hz. Feed the targets
+the interpolation reads.
+
+### Checking a change
+
+In the dev build (`npm run dev`), the browser console has `renderer`, `scene`, `composer` and `quality`:
+
+```js
+renderer.info.programs.length // shader programs: should grow only when a map loads
+let m = 0, c = 0, l = 0; scene.traverse(o => { if (o.isMesh) m++, o.castShadow && c++; if (o.isLight) l++ }); ({ meshes: m, casters: c, lights: l })
+```
+
+Then walk each map for a minute with Chrome DevTools open (Performance, or Rendering → Frame Rendering Stats). Look
+for frames over 17 ms, and for stutters when turning a corner or opening a task. If the Mac's fans spin up where they
+didn't before, something per-frame got expensive.
