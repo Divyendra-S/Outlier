@@ -1,1 +1,1 @@
-# OtherKind
+# Outlier

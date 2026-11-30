@@ -34,6 +34,14 @@ const crunch = () => {
   return n - litter // keep the crackle, drop the rumble
 }
 const rumble = lowpass(0.02, noise)
+const thump = lowpass(0.05, noise)
+let hissPrev = 0
+const hissy = () => {
+  const n = noise()
+  const out = n - hissPrev // high-passed: a hiss, no roar
+  hissPrev = n
+  return out
+}
 const SOUNDS = {
   step: make(0.16, t => 0.5 * scuff(t) * heelToe(t)),
   leaves: make(0.22, t => 0.35 * crunch() * heelToe(t * 0.6)),
@@ -44,6 +52,9 @@ const SOUNDS = {
   down: make(1.2, t => 0.4 * Math.sin(sweep(300, 2, t)) * Math.exp(-t * 1.5)), // lights out
   thunder: make(3.5, t => (5 * rumble(t) * (0.7 + 0.3 * sin(1.3, t)) + 0.25 * noise() * Math.exp(-t * 12)) * Math.min(1, t * 8) * Math.exp(-t * 1.1)),
   clank: make(0.5, t => 0.25 * [523, 1241, 2087].reduce((s, f, i) => s + sin(f, t) * Math.exp(-t * (10 + i * 6)), 0) + 0.4 * noise() * Math.exp(-t * 80)),
+  // In a suit on the Moon there's no air to carry a sound: you hear your boots only through your own body, a dull thud.
+  thud: make(0.3, t => (0.9 * thump(t) + 0.5 * sin(70, t)) * Math.exp(-t * 18)),
+  hiss: make(1.4, t => 0.3 * hissy() * Math.min(1, t * 12) * Math.exp(-t * 2.2) + 0.12 * sin(880, t) * Math.exp(-t * 30)), // seals, valves: a suit on, an airlock
 }
 export type Sound = keyof typeof SOUNDS
 
@@ -64,6 +75,15 @@ const AMBIENT: Record<MapId, () => AudioBuffer> = {
       const b = t - 5.5
       const bird = b > 0 && b < 0.3 ? 0.05 * Math.sin(2 * Math.PI * (2000 * b + 1600 * b * b)) * Math.sin((Math.PI * b) / 0.3) : 0
       return crickets + frog + bird + 0.6 * wind(t)
+    })
+  },
+  moon: () => {
+    // the station: air handlers, the deep hum of the reactor's pumps, a console chirping now and then
+    const fans = lowpass(0.04, noise)
+    const pumps = lowpass(0.008, noise)
+    return make(8, t => {
+      const chirp = [1.2, 4.7].reduce((s, at) => s + (t > at && t < at + 0.12 ? 0.02 * sin(2400, t) * Math.sin((Math.PI * (t - at)) / 0.12) : 0), 0)
+      return 0.05 * fans(t) * (0.8 + 0.2 * sin(0.25, t)) + 0.4 * pumps(t) + 0.04 * sin(60, t) + 0.02 * sin(120, t) + 0.008 * sin(180, t) * sin(0.5, t) + chirp
     })
   },
 }
@@ -88,7 +108,8 @@ export function play(s: Sound, at?: { x: number; z: number }, volume = 1, loop =
 
 // The map's background loop. Silent until a round starts (not in the menu, lobby or meetings).
 const bedVolume = new GainNode(ctx, { gain: 0 })
-bedVolume.connect(out)
+const hush = new GainNode(ctx, { gain: 1 }) // outside, in vacuum: the station's hum fades away
+bedVolume.connect(hush).connect(out)
 let bed: AudioBufferSourceNode | undefined
 export function ambient(map: MapId) {
   bed?.stop()
@@ -98,5 +119,24 @@ export function ambient(map: MapId) {
 }
 export const ambientOn = (on: boolean) => bedVolume.gain.setTargetAtTime(on ? 0.6 : 0, ctx.currentTime, 0.4) // ~1 s fade
 export const thunder = () => ctx.state === 'running' && start(SOUNDS.thunder, Math.random() * 0.6 + 0.4, undefined, false, bedVolume) // part of the background
+
+export const outside = (on: boolean) => hush.gain.setTargetAtTime(on ? 0.05 : 1, ctx.currentTime, 0.5)
+
+// Your breathing inside the helmet: in through the nose, out a little longer, every four seconds.
+const breath = (() => {
+  const air = lowpass(0.08, noise)
+  return make(4, t => {
+    const inhale = t < 1.4 ? Math.sin((Math.PI * t) / 1.4) ** 2 : 0
+    const exhale = t > 1.6 && t < 3.6 ? Math.sin((Math.PI * (t - 1.6)) / 2) ** 2 : 0
+    return air(t) * (0.5 * inhale + 0.7 * exhale)
+  })
+})()
+const breathVolume = new GainNode(ctx, { gain: 0 })
+breathVolume.connect(out)
+let breathing: AudioBufferSourceNode | undefined
+export function breathe(on: boolean) {
+  if (on && !breathing && ctx.state === 'running') (breathing = new AudioBufferSourceNode(ctx, { buffer: breath, loop: true })).connect(breathVolume), breathing.start()
+  breathVolume.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.3)
+}
 
 export const toggleMute = () => listener.setMasterVolume(listener.getMasterVolume() ? 0 : 1)

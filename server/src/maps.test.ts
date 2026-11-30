@@ -1,29 +1,42 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAPS, grid, roomsOf } from '../../shared/maps'
+import { MAPS, STEP, grid, height, roomsOf } from '../../shared/maps'
 
-// Catches layout typos: a panel inside a wall, a dead-end hall, a room you can't walk to.
+// Catches layout typos: a panel inside a wall, a room you can't walk to, a ledge in the only way there.
 for (const [id, m] of Object.entries(MAPS))
   test(`map ${id}: everything is on reachable floor`, () => {
-    const { W, at } = grid(m.areas)
-    const overlap = (a: (typeof m.areas)[number], b: typeof a) => a.x < b.x + b.w && b.x < a.x + a.w && a.z < b.z + b.d && b.z < a.z + a.d
-    for (const h of m.areas.filter(a => a.name === 'Hall'))
-      assert.ok(m.areas.filter(b => b !== h && overlap(h, b)).length >= 2, `hall at ${h.x},${h.z} is a dead end`)
-
-    // flood fill from the table
+    const { W, at, h } = grid(m)
+    // Flood fill from the table, crossing only edges you can walk up (no ledges): every room has to be reachable on foot.
+    // An edge is a ledge if the two floors are more than STEP apart at either end of it (as world.ts builds them).
     const seen = new Set([(m.spawn.x | 0) + (m.spawn.z | 0) * W])
+    const lift = (m.lift?.stops ?? []).map(([x, z]) => (x | 0) + (z | 0) * W) // the lift joins its stops
     for (const c of seen) {
+      if (lift.includes(c)) for (const s of lift) seen.add(s)
       const x = c % W, z = (c / W) | 0
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (at(x + dx, z + dz)) seen.add(x + dx + (z + dz) * W)
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const b = at(x + dx, z + dz)
+        const ends = [-0.5, 0.5].map(s => [x + 0.5 + dx / 2 + dz * s, z + 0.5 + dz / 2 + dx * s]) // the shared edge's corners
+        if (b && ends.every(([ex, ez]) => Math.abs(height(at(x, z)!, ex, ez) - height(b, ex, ez)) <= STEP)) seen.add(x + dx + (z + dz) * W)
+      }
     }
     const floor = (x: number, z: number) => !!at(Math.floor(x), Math.floor(z)) && seen.has(Math.floor(x) + Math.floor(z) * W)
-    for (const a of m.areas) assert.ok(floor(a.x, a.z), `${a.name} at ${a.x},${a.z} unreachable`)
-    // consoles are 1.2 x 0.7 m: all four corners on floor
+    for (const a of m.areas.filter(a => a.name)) {
+      let ok = false
+      for (let z = Math.floor(a.z); z < a.z + a.d && !ok; z++) for (let x = Math.floor(a.x); x < a.x + a.w && !ok; x++) ok = at(x, z) === a && floor(x, z)
+      assert.ok(ok, `${a.name} at ${a.x},${a.z} unreachable (or entirely hidden under another area)`)
+    }
+    // consoles are 1.2 x 0.7 m: all four corners on floor, and level
     for (const p of [...m.stations, ...m.fixes, ...m.screens])
-      for (const [dx, dz] of [[-0.6, -0.35], [0.6, -0.35], [-0.6, 0.35], [0.6, 0.35]])
+      for (const [dx, dz] of [[-0.6, -0.35], [0.6, -0.35], [-0.6, 0.35], [0.6, 0.35]]) {
         assert.ok(floor(p.x + dx, p.z + dz), `${p.room} panel at ${p.x},${p.z} pokes into a wall`)
+        assert.ok(Math.abs(h(p.x + dx, p.z + dz)! - h(p.x, p.z)!) < 0.3, `${p.room} panel at ${p.x},${p.z} isn't level`)
+      }
     for (const v of m.vents) assert.ok(floor(v.x, v.z), `vent at ${v.x},${v.z}`)
     for (const c of m.cams) assert.ok(floor(c.x, c.z) && floor(c.lx, c.lz), `camera ${c.name}`)
+    for (let i = 0; i < 10; i++) {
+      const x = m.spawn.x + 2 * Math.cos((i * Math.PI) / 5), z = m.spawn.z + 2 * Math.sin((i * Math.PI) / 5) // game.ts spawnAt
+      assert.ok(floor(x, z) && h(x, z) === h(m.spawn.x, m.spawn.z), `seat ${i} round the table`)
+    }
     assert.deepEqual(m.screens.map(s => s.kind).sort(), ['admin', 'cams'])
     for (const p of [...m.stations, ...m.fixes, ...m.vents, ...m.screens]) assert.equal(at(Math.floor(p.x), Math.floor(p.z))!.name, p.room, `${p.x},${p.z} is not in ${p.room}`)
 
@@ -33,4 +46,42 @@ for (const [id, m] of Object.entries(MAPS))
     const [p1, p2] = m.fixes.filter(f => f.kind === 'meltdown')
     assert.ok(Math.hypot(p1.x - p2.x, p1.z - p2.z) > 7, 'one player could hold both meltdown panels')
     for (const k of ['lights', 'comms'] as const) assert.ok(m.fixes.some(f => f.kind === k && f.game))
+  })
+
+// Walking a trail (a ramp, a stair round a tower) the floor never jumps: a jump snaps the view up or drops you.
+for (const [id, m] of Object.entries(MAPS))
+  test(`map ${id}: trails are smooth underfoot, round their bends too`, () => {
+    const { W, D, at } = grid(m)
+    const S = 0.1
+    for (let z = 0; z < D; z += S)
+      for (let x = 0; x < W; x += S) {
+        const a = at(Math.floor(x), Math.floor(z))
+        if (!a?.path) continue
+        for (const [dx, dz] of [[S, 0], [0, S]])
+          if (at(Math.floor(x + dx), Math.floor(z + dz)) === a)
+            assert.ok(Math.abs(height(a, x, z) - height(a, x + dx, z + dz)) < 0.4, `floor jumps at ${x.toFixed(1)},${z.toFixed(1)}`)
+      }
+  })
+
+// On the Moon the base holds air and the outside doesn't: you can only step between the two through an airlock (where
+// the suits hang, and whose outer door won't open for you without one). A tunnel opening onto the regolith would let
+// you walk out unsuited.
+for (const [id, m] of Object.entries(MAPS).filter(([, m]) => m.areas.some(a => a.zone)))
+  test(`map ${id}: airlocks are the only way between air and vacuum`, () => {
+    const { W, D, at } = grid(m)
+    const locks = new Map<string, Set<string>>() // airlock -> what's on either side of it
+    for (let z = 0; z < D; z++)
+      for (let x = 0; x < W; x++) {
+        const a = at(x, z)
+        if (!a) continue
+        for (const [dx, dz] of [[1, 0], [0, 1]]) {
+          const b = at(x + dx, z + dz)
+          if (!b || b === a || Math.abs(height(a, x + 0.5, z + 0.5) - height(b, x + dx + 0.5, z + dz + 0.5)) > STEP) continue
+          const air: boolean = !a.zone || !b.zone, out: boolean = a.zone === 'vacuum' || b.zone === 'vacuum'
+          assert.ok(!(air && out), `${a.name || 'a path'} at ${x},${z} opens straight onto ${b.name || 'a path'}`)
+          for (const [l, o] of [[a, b], [b, a]]) if (l.zone === 'lock' && o.zone !== 'lock') (locks.get(l.name) ?? locks.set(l.name, new Set()).get(l.name)!).add(o.zone ?? 'air')
+        }
+      }
+    for (const [name, sides] of locks) assert.deepEqual([...sides].sort(), ['air', 'vacuum'], `${name} doesn't lead from the base outside`)
+    assert.ok(locks.size >= 2, 'at least two airlocks')
   })

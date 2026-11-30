@@ -1,202 +1,406 @@
-// Map layouts, shared by client (geometry) and server (where tasks, vents and panels are).
+// Map layouts, shared by client (geometry) and server (where tasks, vents and panels are, and how high the floor is there).
 import type { Minigame, Sabotage } from './types'
 
-// A rect of 1 m floor cells [x, x+w) × [z, z+d). Overlapping rects open into each other; every
-// empty cell touching a floor cell becomes a wall. Rooms come first: where a hall overlaps a room,
-// the room owns the cell. Rooms are named (an L-shaped room is two touching rects with one name,
-// the first being the main one); corridors are all named 'Hall'.
-export interface Area { name: string; color: number; x: number; z: number; w: number; d: number }
+// The world is a grid of 1 m cells. Each cell belongs to the first area in the list whose shape covers its centre:
+// a rect, an oval, or a trail (everything within r of a line of points). Rooms and trails are floor; water and land
+// are not, and the floor's edge against them is a wall. Rooms are flat at `y`; a trail's height runs along its points,
+// so trails are the ramps and stairs between levels. Where two floors meet more than STEP apart there's a ledge:
+// you can drop off it but not climb it.
+export interface Area {
+  name: string // rooms by name (an L-shaped room is two areas with one name, the first being the main one); 'Hall' for trails; '' for water and land
+  color: number
+  x: number; z: number; w: number; d: number // bounds
+  y: number // floor height; for water and land, their surface
+  oval?: boolean
+  path?: number[][] // a trail's points, [x, z, y]
+  r?: number // a trail's half-width
+  kind?: 'cave' | 'bridge' | 'water' | 'land' // cave: roofed over; bridge: planks on posts; water and land: not floor
+  // vacuum: outside on the Moon (a suit on, lunar gravity, you can hop); lock: an airlock, the one way between vacuum
+  // and the pressurized base, where the suits hang. No zone: pressurized, with gravity plating underfoot.
+  zone?: 'vacuum' | 'lock'
+}
 export interface GameMap {
   title: string
   spawn: { x: number; z: number } // the meeting table; players spawn and are seated in a ring around it
+  land: [base: number, vary: number] // height of the ground where no area is (in the city: rooftops, base + up to `vary`)
   areas: Area[]
   stations: { room: string; name: string; game: Minigame; x: number; z: number }[] // task panels
   vents: { room: string; x: number; z: number; group: number }[] // saboteurs hop between vents of one group
   fixes: { kind: Sabotage; room: string; name: string; game?: Minigame; x: number; z: number }[] // meltdown: two panels, held at once
   screens: { kind: 'cams' | 'admin'; room: string; x: number; z: number }[] // the security camera monitor and the admin map table
-  cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 ceiling cameras: where they hang, what they look at
+  cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 cameras: where they hang, what they look at
+  lift?: { x: number; z: number; stops: [number, number][]; to?: string } // a glass lift: its shaft at x,z; it carries you to the stop on the other level (`to`: what's up there)
 }
+export const STEP = 0.5 // m: the highest step you can walk up
+export const LUNAR_G = 1.62 // m/s², outside on the Moon
 
-const HALL = 0x2b6cff
-const TRAIL = 0x2f8f4f
+const rect = (name: string, color: number, x: number, z: number, w: number, d: number, y = 0, kind?: Area['kind']): Area => ({ name, color, x, z, w, d, y, kind })
+const oval = (name: string, color: number, cx: number, cz: number, rx: number, rz: number, y = 0, kind?: Area['kind']): Area => ({ ...rect(name, color, cx - rx, cz - rz, 2 * rx, 2 * rz, y, kind), oval: true })
+const line = (name: string, color: number, r: number, points: number[][], kind?: Area['kind']): Area => {
+  const path = points.map(([x, z, y = 0]) => [x, z, y])
+  const xs = path.map(p => p[0]), zs = path.map(p => p[1])
+  const x = Math.min(...xs) - r, z = Math.min(...zs) - r
+  return { name, color, x, z, w: Math.max(...xs) + r - x, d: Math.max(...zs) + r - z, y: path[0][2], path, r, kind }
+}
+const land = (a: Area): Area => ({ ...a, name: '', kind: 'land' })
 
-export type MapId = 'cyberpunk' | 'jungle'
+const HALL = 0x5a6a80
+const TRAIL = 0x6a7a4a
+const WATER = 0x2a6a8a
+const ACID = 0x4a8a3a
+const trail = (r: number, points: number[][], kind?: Area['kind']) => line('Hall', TRAIL, r, points, kind)
+// Points round a circle from angle a0 to a1 (degrees; 90 is +z), climbing from y0 to y1: a stair spiralling round a
+// tower or a trunk. One turn at most, less a gap: the heightfield can't stack a stair over itself.
+const arc = (cx: number, cz: number, R: number, a0: number, a1: number, y0: number, y1: number, n = 20) =>
+  Array.from({ length: n + 1 }, (_, i) => {
+    const a = ((a0 + ((a1 - a0) * i) / n) * Math.PI) / 180
+    return [cx + R * Math.cos(a), cz + R * Math.sin(a), y0 + ((y1 - y0) * i) / n]
+  })
+const street = (r: number, points: number[][], kind?: Area['kind']) => line('Hall', HALL, r, points, kind)
+const outside = (a: Area): Area => ({ ...a, zone: 'vacuum' })
+const airlock = (a: Area): Area => ({ ...a, zone: 'lock' })
+const tube = (r: number, points: number[][]) => line('Hall', 0x9ab8d8, r, points, 'cave') // a glass tunnel between modules
+const track = (r: number, points: number[][]) => outside(line('Hall', 0x8a8780, r, points)) // a trodden path over the regolith
+
+export type MapId = 'cyberpunk' | 'jungle' | 'moon'
 export const MAPS: Record<MapId, GameMap> = {
-  // ~72 x 57 m, no grid: a long market street along the top, a zigzag skyway down to the Plaza, back alleys that bend,
-  // an L-shaped arcade and medbay. Every room has two ways in (loops, no dead ends to get cornered in).
+  // ~76 x 60 m, three levels: streets, sky decks at 5 m on the north, east and west, and a toxic canal sunk across the south.
+  // Ramps and bridges join the levels; two covered tunnels; every room has two ways in.
   cyberpunk: {
-    title: 'Neon Station',
-    spawn: { x: 36, z: 29.5 },
+    title: 'Undercity',
+    spawn: { x: 36, z: 28 },
+    land: [9, 15],
     areas: [
-      { name: 'Plaza', color: 0x00e5ff, x: 28, z: 24, w: 17, d: 12 },
-      { name: 'Market', color: 0xff7a1a, x: 12, z: 3, w: 34, d: 7 },
-      { name: 'Arcade', color: 0xffe14d, x: 2, z: 2, w: 8, d: 15 },
-      { name: 'Arcade', color: 0xffe14d, x: 10, z: 11, w: 6, d: 6 }, // the back room
-      { name: 'Comms', color: 0xb14dff, x: 52, z: 2, w: 11, d: 9 },
-      { name: 'Data Core', color: 0x00ffc8, x: 60, z: 16, w: 11, d: 19 },
-      { name: 'Medbay', color: 0x39ff88, x: 58, z: 42, w: 13, d: 8 },
-      { name: 'Medbay', color: 0x39ff88, x: 63, z: 50, w: 8, d: 6 }, // the ward
-      { name: 'Storage', color: 0xc8d8ff, x: 33, z: 44, w: 20, d: 12 },
-      { name: 'Reactor', color: 0xff3355, x: 2, z: 24, w: 14, d: 15 },
-      { name: 'Security', color: 0xff2bd6, x: 17, z: 45, w: 10, d: 8 },
-      { name: 'Hall', color: HALL, x: 9, z: 5, w: 4, d: 3 }, // arcade - market
-      { name: 'Hall', color: HALL, x: 45, z: 4, w: 8, d: 2 }, // market - comms, a narrow alley
-      { name: 'Hall', color: HALL, x: 18, z: 8, w: 5, d: 5 }, // the skyway, zigzagging down from the market to the plaza
-      { name: 'Hall', color: HALL, x: 21, z: 11, w: 5, d: 5 },
-      { name: 'Hall', color: HALL, x: 24, z: 14, w: 5, d: 5 },
-      { name: 'Hall', color: HALL, x: 27, z: 17, w: 5, d: 5 },
-      { name: 'Hall', color: HALL, x: 30, z: 20, w: 5, d: 5 },
-      { name: 'Hall', color: HALL, x: 61, z: 10, w: 3, d: 7 }, // comms - data core
-      { name: 'Hall', color: HALL, x: 44, z: 28, w: 8, d: 3 }, // plaza - data core, a Z bend
-      { name: 'Hall', color: HALL, x: 49, z: 20, w: 3, d: 11 },
-      { name: 'Hall', color: HALL, x: 49, z: 20, w: 12, d: 3 },
-      { name: 'Hall', color: HALL, x: 5, z: 16, w: 2, d: 9 }, // arcade - reactor, a narrow alley
-      { name: 'Hall', color: HALL, x: 15, z: 30, w: 8, d: 3 }, // reactor - plaza, with a kink
-      { name: 'Hall', color: HALL, x: 21, z: 32, w: 8, d: 3 },
-      { name: 'Hall', color: HALL, x: 8, z: 38, w: 3, d: 10 }, // reactor - security
-      { name: 'Hall', color: HALL, x: 8, z: 46, w: 10, d: 3 },
-      { name: 'Hall', color: HALL, x: 26, z: 48, w: 8, d: 3 }, // security - storage
-      { name: 'Hall', color: HALL, x: 37, z: 35, w: 4, d: 10 }, // plaza - storage, the wide one
-      { name: 'Hall', color: HALL, x: 52, z: 46, w: 7, d: 3 }, // storage - medbay
-      { name: 'Hall', color: HALL, x: 64, z: 34, w: 3, d: 9 }, // data core - medbay
+      rect('Plaza', 0x5ab4c8, 28, 22, 16, 12),
+      rect('Market', 0xe0a050, 6, 3, 28, 7),
+      rect('Arcade', 0xb08ad0, 2, 12, 10, 9),
+      rect('Maglev', 0x8ab0e0, 44, 2, 24, 8, 5),
+      rect('Server Farm', 0x5ac8a8, 56, 16, 14, 14, 5),
+      rect('Reactor', 0xd06050, 3, 24, 13, 12),
+      rect('Security', 0xc07090, 5, 46, 12, 9, 5),
+      rect('Docks', 0xa0a890, 28, 46, 18, 10),
+      rect('Clinic', 0x80c890, 52, 46, 16, 9),
+      rect('Spire', 0x8098c0, 47, 13, 6, 6, 62), // the roof of a tower standing in the abyss, over the air traffic: the stair goes to 21 m, a lift the rest
+      street(1, [[46, 9.6, 5], [46, 20, 10.57], [54, 20, 14.85], [54, 12, 19.13], [50.5, 12, 21], [48.5, 12, 21]], 'bridge'), // maglev - spire, a steel stair wound round the tower to a landing
+      street(1.5, [[8, 9], [8, 13]]), // market - arcade
+      street(1.5, [[24, 9], [24, 16], [30, 22]], 'cave'), // market - plaza, the underpass
+      street(1.5, [[33.5, 6.5, 0], [44.5, 6.5, 5]]), // market - maglev, the stairs up
+      street(1.3, [[62, 9.5, 5], [62, 16.5, 5]], 'bridge'), // maglev - server farm, over the abyss
+      street(1.5, [[43.5, 27, 0], [52, 24, 3.4], [56.5, 23, 5]]), // plaza - server farm, a ramp up the tower
+      street(1.5, [[15.5, 30], [28.5, 30]], 'cave'), // reactor - plaza, the tunnel
+      street(1.4, [[7, 20.5], [7, 24.5]]), // arcade - reactor
+      street(2, [[36, 33.5], [36, 46.5]], 'bridge'), // plaza - docks, over the canal
+      street(1.3, [[10, 35.5, 0], [10, 46.5, 5]], 'bridge'), // reactor - security, climbing over the canal
+      street(1.4, [[16.5, 50, 5], [28.5, 51, 0]]), // security - docks, a ramp down
+      street(1.5, [[45.5, 51], [52.5, 51]]), // docks - clinic
+      street(1.3, [[62, 46.5, 0], [62, 29.5, 5]], 'bridge'), // clinic - server farm, climbing over the canal
+      line('', ACID, 2, [[-60, 41, -1.5], [140, 41, -1.5]], 'water'), // the canal, on through the city
+      land(rect('', 0, 43, 10, 33, 12, -40)), // the abyss between the megablocks, round the spire
     ],
     stations: [
-      { room: 'Plaza', name: 'Reboot terminal', game: 'simon', x: 41, z: 24.6 },
-      { room: 'Plaza', name: 'Check in ID', game: 'swipe', x: 31, z: 35.4 },
-      { room: 'Market', name: 'Restock vendor', game: 'order', x: 15, z: 3.6 },
-      { room: 'Market', name: 'Fix neon sign', game: 'wires', x: 40, z: 3.6 },
-      { room: 'Arcade', name: 'Reset cabinets', game: 'simon', x: 5, z: 2.6 },
-      { room: 'Arcade', name: 'Empty token box', game: 'hold', x: 13, z: 16.4 },
-      { room: 'Comms', name: 'Sync uplink', game: 'hold', x: 57, z: 2.6 },
-      { room: 'Comms', name: 'Patch relay', game: 'wires', x: 62.3, z: 6 },
-      { room: 'Data Core', name: 'Defrag servers', game: 'order', x: 67, z: 16.6 },
-      { room: 'Data Core', name: 'Cool the core', game: 'hold', x: 70.3, z: 26 },
-      { room: 'Medbay', name: 'Run bio-scan', game: 'hold', x: 67, z: 55.4 },
-      { room: 'Storage', name: 'Pump coolant', game: 'hold', x: 36, z: 55.4 },
-      { room: 'Storage', name: 'Rewire cargo lift', game: 'wires', x: 49, z: 55.4 },
+      { room: 'Plaza', name: 'Check in ID', game: 'swipe', x: 31, z: 33.4 },
+      { room: 'Plaza', name: 'Reboot terminal', game: 'simon', x: 41, z: 22.6 },
+      { room: 'Market', name: 'Restock vendor', game: 'order', x: 14, z: 3.6 },
+      { room: 'Market', name: 'Fix the sign', game: 'wires', x: 28, z: 9.4 },
+      { room: 'Arcade', name: 'Reset cabinets', game: 'simon', x: 5, z: 12.6 },
+      { room: 'Arcade', name: 'Empty token box', game: 'hold', x: 10.8, z: 18 },
+      { room: 'Maglev', name: 'Sync timetable', game: 'order', x: 52, z: 2.6 },
+      { room: 'Maglev', name: 'Scan ticket', game: 'swipe', x: 66, z: 6 },
+      { room: 'Server Farm', name: 'Defrag servers', game: 'order', x: 67, z: 16.6 },
+      { room: 'Server Farm', name: 'Cool the core', game: 'hold', x: 69.2, z: 23 },
+      { room: 'Clinic', name: 'Run bio-scan', game: 'hold', x: 66, z: 54.4 },
+      { room: 'Clinic', name: 'Sort implants', game: 'order', x: 56, z: 54.4 },
+      { room: 'Docks', name: 'Pump coolant', game: 'hold', x: 31, z: 55.4 },
+      { room: 'Docks', name: 'Rewire cargo lift', game: 'wires', x: 43, z: 55.4 },
       { room: 'Reactor', name: 'Calibrate core', game: 'simon', x: 10, z: 24.6 },
-      { room: 'Reactor', name: 'Splice power line', game: 'wires', x: 2.7, z: 30 },
-      { room: 'Security', name: 'Badge in', game: 'swipe', x: 22, z: 52.4 },
+      { room: 'Reactor', name: 'Splice power line', game: 'wires', x: 3.7, z: 30 },
+      { room: 'Security', name: 'Badge in', game: 'swipe', x: 11, z: 54.4 },
+      { room: 'Spire', name: 'Align the dish', game: 'order', x: 51.6, z: 17.6 },
     ],
     vents: [
-      { room: 'Comms', x: 53.5, z: 9.5, group: 0 },
-      { room: 'Data Core', x: 69.5, z: 33.5, group: 0 },
-      { room: 'Medbay', x: 59.5, z: 48.5, group: 0 },
-      { room: 'Market', x: 44.5, z: 8.5, group: 1 },
-      { room: 'Plaza', x: 43.5, z: 34.5, group: 1 },
-      { room: 'Storage', x: 51.5, z: 44.5, group: 1 },
-      { room: 'Arcade', x: 2.5, z: 15.5, group: 2 },
-      { room: 'Reactor', x: 14.5, z: 25.5, group: 2 },
-      { room: 'Security', x: 25.5, z: 51.5, group: 2 },
+      { room: 'Maglev', x: 46.5, z: 3.5, group: 0 },
+      { room: 'Server Farm', x: 69.5, z: 29.5, group: 0 },
+      { room: 'Clinic', x: 53.5, z: 47.5, group: 0 },
+      { room: 'Market', x: 32.5, z: 3.5, group: 1 },
+      { room: 'Plaza', x: 28.5, z: 25.5, group: 1 },
+      { room: 'Docks', x: 45.5, z: 46.5, group: 1 },
+      { room: 'Arcade', x: 2.5, z: 20.5, group: 2 },
+      { room: 'Reactor', x: 15.5, z: 24.5, group: 2 },
+      { room: 'Security', x: 16.5, z: 54.5, group: 2 },
     ],
     fixes: [
-      { kind: 'lights', room: 'Storage', name: 'Reset breakers', game: 'switches', x: 47, z: 44.6 },
-      { kind: 'comms', room: 'Comms', name: 'Reboot comms', game: 'wires', x: 56, z: 10.4 },
-      { kind: 'meltdown', room: 'Reactor', name: 'Hold reactor panel', x: 3, z: 24.6 },
-      { kind: 'meltdown', room: 'Reactor', name: 'Hold reactor panel', x: 14, z: 38.4 },
+      { kind: 'lights', room: 'Docks', name: 'Reset breakers', game: 'switches', x: 41, z: 46.6 },
+      { kind: 'comms', room: 'Maglev', name: 'Reboot uplink', game: 'wires', x: 58, z: 2.6 },
+      { kind: 'meltdown', room: 'Reactor', name: 'Hold reactor panel', x: 4, z: 24.6 },
+      { kind: 'meltdown', room: 'Reactor', name: 'Hold reactor panel', x: 14.8, z: 35.4 },
     ],
     screens: [
-      { kind: 'cams', room: 'Security', x: 21, z: 45.6 },
-      { kind: 'admin', room: 'Data Core', x: 60.7, z: 30 },
+      { kind: 'cams', room: 'Security', x: 7, z: 46.6 },
+      { kind: 'admin', room: 'Server Farm', x: 66, z: 29.4 },
     ],
     cams: [
-      { name: 'Market street', x: 45.5, z: 3.5, lx: 14, lz: 9 },
-      { name: 'Skyway', x: 18.5, z: 8.5, lx: 33, lz: 23 },
-      { name: 'Reactor tunnel', x: 15.5, z: 30.5, lx: 28, lz: 34 },
-      { name: 'Storage', x: 33.5, z: 44.5, lx: 52, lz: 55 },
+      { name: 'Market street', x: 33, z: 4, lx: 9, lz: 9 },
+      { name: 'Maglev stairs', x: 45, z: 9, lx: 34, lz: 6 },
+      { name: 'Reactor tunnel', x: 16, z: 31, lx: 28, lz: 30 },
+      { name: 'Canal bridge', x: 36, z: 34.5, lx: 36, lz: 46 },
     ],
+    lift: { x: 48.5, z: 12, stops: [[50.2, 12], [48.5, 14.3]] }, // up the spire's north face, from the top of the stair to the roof
   },
-  // ~71 x 56 m: camps in clearings joined by winding trails; the river cuts off the east bank and three bridges cross it.
+  // ~80 x 66 m of river valley: a ridge along the north (helipad and radio, a rope bridge over the gorge between them),
+  // the waterfall where the gorge drops into the valley, caves through the western mountain, a treehouse with a canopy
+  // walk, the temple up on its mesa in the south-east. Every camp has at least two ways in.
   jungle: {
     title: 'Jungle Outpost',
-    spawn: { x: 28, z: 25.5 },
+    spawn: { x: 38, z: 38 },
+    land: [0, 0],
     areas: [
-      { name: 'Camp', color: 0xffa040, x: 20, z: 20, w: 15, d: 12 },
-      { name: 'Helipad', color: 0x40c8ff, x: 18, z: 2, w: 16, d: 10 },
-      { name: 'Greenhouse', color: 0x60ff70, x: 2, z: 4, w: 11, d: 13 },
-      { name: 'Radio', color: 0xc080ff, x: 56, z: 2, w: 10, d: 10 },
-      { name: 'Generator', color: 0xff4040, x: 3, z: 24, w: 11, d: 10 },
-      { name: 'Boathouse', color: 0xff70c0, x: 49, z: 20, w: 12, d: 10 },
-      { name: 'Mine', color: 0x9fd0ff, x: 2, z: 42, w: 9, d: 13 },
-      { name: 'Mine', color: 0x9fd0ff, x: 11, z: 49, w: 9, d: 6 }, // the side tunnel
-      { name: 'Temple', color: 0xffe070, x: 24, z: 40, w: 17, d: 14 },
-      { name: 'Lab', color: 0x40ffd0, x: 58, z: 38, w: 12, d: 12 },
-      { name: 'Hall', color: TRAIL, x: 12, z: 6, w: 7, d: 3 }, // greenhouse - helipad
-      { name: 'Hall', color: TRAIL, x: 28, z: 10, w: 4, d: 4 }, // helipad - camp, stepping down the hill
-      { name: 'Hall', color: TRAIL, x: 26, z: 12, w: 4, d: 4 },
-      { name: 'Hall', color: TRAIL, x: 24, z: 14, w: 4, d: 4 },
-      { name: 'Hall', color: TRAIL, x: 22, z: 16, w: 4, d: 5 },
-      { name: 'Hall', color: TRAIL, x: 33, z: 7, w: 10, d: 3 }, // helipad - radio, jogging north onto the bridge
-      { name: 'Hall', color: TRAIL, x: 40, z: 3, w: 3, d: 7 },
-      { name: 'Hall', color: TRAIL, x: 40, z: 3, w: 17, d: 3 },
-      { name: 'Hall', color: TRAIL, x: 6, z: 16, w: 3, d: 9 }, // greenhouse - generator
-      { name: 'Hall', color: TRAIL, x: 13, z: 27, w: 8, d: 3 }, // generator - camp
-      { name: 'Hall', color: TRAIL, x: 34, z: 22, w: 16, d: 3 }, // camp - boathouse (bridge)
-      { name: 'Hall', color: TRAIL, x: 57, z: 11, w: 3, d: 10 }, // radio - boathouse
-      { name: 'Hall', color: TRAIL, x: 59, z: 29, w: 3, d: 10 }, // boathouse - lab
-      { name: 'Hall', color: TRAIL, x: 28, z: 31, w: 3, d: 5 }, // camp - temple, a dogleg
-      { name: 'Hall', color: TRAIL, x: 28, z: 34, w: 8, d: 3 },
-      { name: 'Hall', color: TRAIL, x: 33, z: 34, w: 3, d: 7 },
-      { name: 'Hall', color: TRAIL, x: 5, z: 33, w: 3, d: 10 }, // generator - mine
-      { name: 'Hall', color: TRAIL, x: 19, z: 50, w: 6, d: 3 }, // mine - temple
-      { name: 'Hall', color: TRAIL, x: 40, z: 45, w: 19, d: 3 }, // temple - lab (bridge)
+      oval('', WATER, 45, 19, 3.4, 2.4, -0.4, 'water'), // the waterfall pool
+      oval('Camp', 0xe0a060, 38, 38, 8.5, 6.5),
+      rect('Helipad', 0x80b0d0, 15, 3, 15, 10, 4.5),
+      oval('Radio', 0xb090d0, 65, 8, 7, 5.5, 4.5),
+      oval('Waterfall', 0x70c0d0, 42, 22.5, 6.5, 5),
+      oval('Crystal Cave', 0x80a0ff, 10, 33, 5.5, 4.5, 0, 'cave'),
+      oval('Treehouse', 0xc0a070, 26, 26, 3.5, 3, 4.5, 'bridge'),
+      rect('Generator', 0xd07050, 15, 48, 11, 9),
+      rect('Boathouse', 0xd090b0, 36, 53, 10, 9),
+      rect('Temple', 0xe0c070, 58, 45, 16, 13, 2.5),
+      rect('Lab', 0x70d0b0, 58, 26, 13, 9),
+      oval('Lookout', 0xe0b070, 80, 8.5, 4, 4, 18.5, 'bridge'), // a treehouse deck round a giant's trunk, over the canopy
+      trail(1, [[71.6, 8.5, 4.5], ...arc(80, 8.5, 5, 180, -100, 4.5, 18.5, 18), ...arc(80, 8.5, 5, -100, -130, 18.5, 18.5, 3).slice(1)], 'bridge'), // radio - lookout, a stair spiralling up the trunk to a landing
+      trail(1.6, [[38, 32], [39, 27]]), // camp - waterfall
+      trail(1.3, [[37, 20, 0], [33, 16, 2.5], [29, 11, 4.5]]), // waterfall - helipad, up the cliff
+      trail(1.2, [[33.5, 33, 0], [33.5, 28, 2.5], [29.5, 26, 4.5]], 'bridge'), // camp - treehouse, the ladder ramp
+      trail(1.2, [[26, 23, 4.5], [25, 13, 4.5]], 'bridge'), // treehouse - helipad, the canopy walk
+      trail(1.4, [[15, 34], [21, 37]], 'cave'), // crystal cave - camp, through the mountain...
+      trail(1.5, [[21, 37], [30, 38]]), // ...and out
+      trail(1.3, [[8, 29, 0], [6, 20, 1.5], [9, 14, 3.5]], 'cave'), // crystal cave - helipad, climbing inside the mountain...
+      trail(1.3, [[9, 14, 3.5], [15.5, 11, 4.5]]), // ...and out onto the ridge
+      trail(1.4, [[10, 37.5], [11, 45], [15.5, 51]], 'cave'), // crystal cave - generator, the old mine
+      trail(1.5, [[25, 50], [33, 43]]), // generator - camp
+      trail(1.4, [[25, 55], [36, 57]]), // generator - boathouse
+      trail(1.6, [[40, 44], [41, 53]]), // camp - boathouse
+      trail(1.3, [[46, 37, 0], [52, 34.5, 0.4], [58.5, 32, 0]], 'bridge'), // camp - lab, over the river
+      trail(1.3, [[46, 58, 0], [52, 57.5, 0.3]], 'bridge'), // boathouse - temple, over the river...
+      trail(1.4, [[52, 57.5, 0.3], [58.5, 54, 2.5]]), // ...and up the temple steps
+      trail(1.4, [[65, 35, 0], [65, 45, 2.5]]), // lab - temple, the north steps
+      trail(1.4, [[66, 26, 0], [66, 20, 2], [64, 13.5, 4.5]]), // lab - radio, up the ridge
+      trail(1.2, [[30, 7, 4.5], [58.5, 7.5, 4.5]], 'bridge'), // helipad - radio, the ridge boardwalk and the rope bridge
+      line('', WATER, 1.6, [[46, -60, 3.3], [46, 16, 3.3]], 'water'), // the gorge, falling into the pool
+      line('', WATER, 1.4, [[48, 21, -0.4], [52, 27, -0.4], [52.5, 36, -0.4], [51, 46, -0.4], [50, 56, -0.4], [50, 120, -0.4]], 'water'), // the river
+      land(oval('', 0, 6, 34, 15, 22, 9)), // the western mountain
+      land(rect('', 0, -60, -60, 160, 75, 4.5)), // the ridge
+      land(oval('', 0, 68, 54, 16, 13, 2.5)), // the temple mesa
     ],
     stations: [
-      { room: 'Camp', name: 'Log samples', game: 'order', x: 31, z: 20.6 },
-      { room: 'Camp', name: 'Cook rations', game: 'hold', x: 25, z: 31.4 },
-      { room: 'Helipad', name: 'Refuel chopper', game: 'hold', x: 21, z: 2.6 },
-      { room: 'Helipad', name: 'Check rotors', game: 'simon', x: 21, z: 11.4 },
-      { room: 'Greenhouse', name: 'Water seedlings', game: 'hold', x: 5, z: 4.6 },
-      { room: 'Greenhouse', name: 'Sort seeds', game: 'order', x: 11, z: 16.4 },
-      { room: 'Radio', name: 'Tune radio', game: 'wires', x: 62, z: 2.6 },
-      { room: 'Radio', name: 'Send report', game: 'swipe', x: 65.3, z: 8 },
-      { room: 'Generator', name: 'Prime generator', game: 'wires', x: 10, z: 33.4 },
-      { room: 'Boathouse', name: 'Patch the boat', game: 'wires', x: 53, z: 29.4 },
-      { room: 'Boathouse', name: 'Fill fuel cans', game: 'hold', x: 60.3, z: 25 },
-      { room: 'Mine', name: 'Drill core', game: 'hold', x: 15, z: 54.4 },
-      { room: 'Mine', name: 'Sort ore', game: 'order', x: 2.7, z: 46 },
-      { room: 'Temple', name: 'Decode glyphs', game: 'glyphs', x: 32, z: 53.4 },
-      { room: 'Lab', name: 'Analyze sample', game: 'hold', x: 64, z: 49.4 },
-      { room: 'Lab', name: 'Scan ID', game: 'swipe', x: 69.3, z: 42 },
+      { room: 'Camp', name: 'Log samples', game: 'order', x: 38, z: 33 },
+      { room: 'Camp', name: 'Cook rations', game: 'hold', x: 33, z: 42 },
+      { room: 'Helipad', name: 'Refuel chopper', game: 'hold', x: 18, z: 3.6 },
+      { room: 'Helipad', name: 'Check rotors', game: 'simon', x: 27, z: 12.4 },
+      { room: 'Radio', name: 'Tune radio', game: 'wires', x: 65, z: 3.6 },
+      { room: 'Radio', name: 'Send report', game: 'swipe', x: 69, z: 11 },
+      { room: 'Waterfall', name: 'Filter water', game: 'hold', x: 39, z: 26 },
+      { room: 'Waterfall', name: 'Collect samples', game: 'order', x: 37.5, z: 20.5 },
+      { room: 'Crystal Cave', name: 'Mine crystals', game: 'hold', x: 7, z: 33 },
+      { room: 'Crystal Cave', name: 'Chart the cave', game: 'simon', x: 12, z: 36.5 },
+      { room: 'Treehouse', name: 'Spot wildlife', game: 'simon', x: 26, z: 23.8 },
+      { room: 'Generator', name: 'Prime generator', game: 'wires', x: 20.5, z: 48.6 },
+      { room: 'Boathouse', name: 'Patch the boat', game: 'wires', x: 40, z: 61.4 },
+      { room: 'Boathouse', name: 'Fill fuel cans', game: 'hold', x: 44.8, z: 55 },
+      { room: 'Temple', name: 'Decode glyphs', game: 'glyphs', x: 66, z: 57.4 },
+      { room: 'Temple', name: 'Light the braziers', game: 'hold', x: 61, z: 45.6 },
+      { room: 'Lab', name: 'Analyze sample', game: 'hold', x: 62, z: 34.4 },
+      { room: 'Lab', name: 'Scan ID', game: 'swipe', x: 70.2, z: 30 },
+      { room: 'Lookout', name: 'Signal with the lantern', game: 'simon', x: 80, z: 11.6 },
     ],
     vents: [
-      { room: 'Radio', x: 65.5, z: 11.5, group: 0 },
-      { room: 'Boathouse', x: 49.5, z: 29.5, group: 0 },
-      { room: 'Lab', x: 58.5, z: 49.5, group: 0 },
-      { room: 'Helipad', x: 18.5, z: 11.5, group: 1 },
-      { room: 'Camp', x: 34.5, z: 31.5, group: 1 },
-      { room: 'Temple', x: 40.5, z: 53.5, group: 1 },
-      { room: 'Greenhouse', x: 2.5, z: 16.5, group: 2 },
-      { room: 'Generator', x: 13.5, z: 24.5, group: 2 },
-      { room: 'Mine', x: 19.5, z: 54.5, group: 2 },
+      { room: 'Radio', x: 61.5, z: 6.5, group: 0 },
+      { room: 'Lab', x: 59.5, z: 34.5, group: 0 },
+      { room: 'Temple', x: 72.5, z: 56.5, group: 0 },
+      { room: 'Waterfall', x: 44.5, z: 25.5, group: 1 },
+      { room: 'Camp', x: 44.5, z: 40.5, group: 1 },
+      { room: 'Boathouse', x: 37.5, z: 61.5, group: 1 },
+      { room: 'Helipad', x: 16.5, z: 12.5, group: 2 },
+      { room: 'Crystal Cave', x: 13.5, z: 30.5, group: 2 },
+      { room: 'Generator', x: 24.5, z: 56.5, group: 2 },
     ],
     fixes: [
-      { kind: 'lights', room: 'Greenhouse', name: 'Reset floodlights', game: 'switches', x: 2.7, z: 10 },
-      { kind: 'comms', room: 'Radio', name: 'Reboot radio', game: 'wires', x: 62, z: 11.4 },
-      { kind: 'meltdown', room: 'Generator', name: 'Hold generator valve', x: 3.7, z: 24.6 },
-      { kind: 'meltdown', room: 'Generator', name: 'Hold generator valve', x: 13.3, z: 33.4 },
+      { kind: 'lights', room: 'Boathouse', name: 'Reset floodlights', game: 'switches', x: 37, z: 54 },
+      { kind: 'comms', room: 'Radio', name: 'Reboot radio', game: 'wires', x: 63, z: 12 },
+      { kind: 'meltdown', room: 'Generator', name: 'Hold generator valve', x: 16, z: 55.5 },
+      { kind: 'meltdown', room: 'Generator', name: 'Hold generator valve', x: 25, z: 49 },
     ],
     screens: [
-      { kind: 'cams', room: 'Radio', x: 56.7, z: 8 },
-      { kind: 'admin', room: 'Lab', x: 66, z: 38.6 },
+      { kind: 'cams', room: 'Treehouse', x: 26, z: 28.2 },
+      { kind: 'admin', room: 'Lab', x: 64.5, z: 26.6 },
     ],
     cams: [
-      { name: 'Helipad', x: 33.5, z: 2.5, lx: 19, lz: 11 },
-      { name: 'East bridge', x: 34.5, z: 22.5, lx: 50, lz: 24.5 },
-      { name: 'Temple', x: 24.5, z: 40.5, lx: 40, lz: 53 },
-      { name: 'Mine', x: 2.5, z: 42.5, lx: 10, lz: 54 },
+      { name: 'Rope bridge', x: 38, z: 7, lx: 52, lz: 8 },
+      { name: 'Camp', x: 31, z: 36, lx: 44, lz: 40 },
+      { name: 'Temple steps', x: 59, z: 52, lx: 52, lz: 57.5 },
+      { name: 'Cave mouth', x: 28, z: 38, lx: 20, lz: 37 },
     ],
+  },
+  // ~110 x 100 m on the rim of a crater at the lunar south pole, in the long night. Ten pressurized modules (domes and
+  // vaults) joined by glass tunnels: the hub, three dorms round the west, the labs east, the greenhouse and reactor south.
+  // Three airlocks lead out onto the regolith, where you need a suit and gravity is a sixth: the launch pad north with
+  // the steel ship (a lift up its hull to the crew cabin at 42 m), the solar farm, the observatory up on its mesa, and
+  // the ice mine sunk in the permanently shadowed crater floor.
+  moon: {
+    title: 'Selene Station',
+    spawn: { x: 60, z: 62 },
+    land: [0, 0],
+    areas: [
+      oval('Hub', 0xbcd4ff, 60, 62, 9.5, 8),
+      oval('Comms', 0x5ad8c0, 60, 43, 6.5, 4.5),
+      oval('Polaris Dorm', 0x6a8cff, 36, 50, 6.5, 5.5),
+      oval('Terra Dorm', 0xffa860, 22, 68, 6.5, 5.5),
+      oval('Nova Dorm', 0xc078ff, 38, 86, 6.5, 5.5),
+      oval('Greenhouse', 0xff5ac8, 60, 89, 10, 7),
+      rect('Biolab', 0x70ff9a, 78, 52, 14, 10),
+      oval('Medbay', 0xff7a8a, 86, 40, 6, 4.5),
+      oval('Quantum Lab', 0xffc850, 98, 76, 7, 6),
+      rect('Reactor', 0x3aa8ff, 76, 86, 14, 11),
+      airlock(rect('Airlock N', 0xe8eef8, 56, 29, 8, 6)),
+      airlock(rect('Airlock W', 0xe8eef8, 14, 44, 7, 6)),
+      airlock(rect('Airlock E', 0xe8eef8, 104, 54, 7, 6)),
+      airlock(oval('Rocket', 0xe0e8ff, 60, 12, 4.5, 4.5, 42)), // the crew cabin, high in the ship's nose: pressurized
+      land(oval('', 0, 60, 12, 6.2, 6.2, 0)), // the launch mount, under the ship's legs (and round the cabin: its wall)
+      outside(oval('Launch Pad', 0xfff0d8, 60, 14, 18, 11.5)),
+      outside(rect('Solar Farm', 0xffd070, 6, 6, 24, 20)),
+      outside(oval('Observatory', 0x8a9aff, 98, 22, 8, 6.5, 3)),
+      outside(oval('Ice Mine', 0x6ae0ff, 108, 94, 9, 7, -5)), // down in the crater, where the sun never reaches
+      tube(1.5, [[60, 34.5], [60, 39]]), // airlock N - comms
+      tube(1.5, [[60, 47], [60, 54.5]]), // comms - hub
+      tube(1.5, [[60, 69.5], [60, 82.5]]), // hub - greenhouse, the long tunnel
+      tube(1.4, [[51.5, 59.5], [41.5, 52.5]]), // hub - polaris
+      tube(1.5, [[30, 48], [20.5, 48]]), // polaris - airlock W
+      tube(1.4, [[32.5, 54.5], [25.5, 63.5]]), // polaris - terra
+      tube(1.4, [[25.5, 72.5], [33.5, 81.5]]), // terra - nova
+      tube(1.5, [[44, 87], [50.5, 88]]), // nova - greenhouse
+      tube(1.5, [[69, 60], [78.5, 57]]), // hub - biolab
+      tube(1.4, [[66, 42], [80.5, 40]]), // comms - medbay
+      tube(1.5, [[86, 44], [86, 52.5]]), // medbay - biolab
+      tube(1.5, [[91.5, 57], [104.5, 57]]), // biolab - airlock E
+      tube(1.4, [[90.5, 61.5], [94.5, 70.5]]), // biolab - quantum lab
+      tube(1.4, [[94.5, 81], [88.5, 87]]), // quantum lab - reactor
+      tube(1.5, [[69.5, 90], [76.5, 90]]), // greenhouse - reactor
+      track(1.5, [[60, 25], [60, 29.5]]), // launch pad - airlock N
+      track(1.5, [[29.5, 15], [43, 15]]), // launch pad - solar farm
+      track(1.5, [[18, 25.5], [18, 44.5]]), // solar farm - airlock W
+      track(1.5, [[77, 15, 0], [84, 17.5, 1.5], [90.5, 20, 3]]), // launch pad - observatory, up the mesa
+      track(1.5, [[101, 28, 3], [105, 40, 1], [107.5, 54.5, 0]]), // observatory - airlock E, down off it
+      track(1.5, [[108, 59.5, 0], [112.5, 72, 0], [111.5, 80, -2.5], [108.5, 88, -5]]), // airlock E - ice mine, down into the crater
+      land(oval('', 0, 98, 22, 12.5, 10, 3)), // the observatory's mesa
+    ],
+    stations: [
+      { room: 'Hub', name: 'Sync the mission clock', game: 'order', x: 65, z: 66.5 },
+      { room: 'Comms', name: 'Decode the Earth uplink', game: 'order', x: 63, z: 40.4 },
+      { room: 'Polaris Dorm', name: 'Tidy the sleep pods', game: 'hold', x: 36, z: 45.8 },
+      { room: 'Terra Dorm', name: 'Water the window garden', game: 'hold', x: 17.6, z: 68 },
+      { room: 'Terra Dorm', name: 'Fix the bunk lights', game: 'wires', x: 22, z: 63.8 },
+      { room: 'Nova Dorm', name: 'Reset the sleep cycle', game: 'simon', x: 38, z: 90.2 },
+      { room: 'Greenhouse', name: 'Harvest the lettuce', game: 'hold', x: 55, z: 94 },
+      { room: 'Greenhouse', name: 'Tune the grow lights', game: 'simon', x: 65, z: 84 },
+      { room: 'Biolab', name: 'Analyze a regolith sample', game: 'hold', x: 81, z: 52.6 },
+      { room: 'Biolab', name: 'Feed the tardigrades', game: 'order', x: 83, z: 61.4 },
+      { room: 'Medbay', name: 'Run a bone-density scan', game: 'hold', x: 86, z: 36.6 },
+      { room: 'Medbay', name: 'Scan crew ID', game: 'swipe', x: 90.2, z: 41 },
+      { room: 'Quantum Lab', name: 'Calibrate the entangler', game: 'simon', x: 103, z: 76 },
+      { room: 'Quantum Lab', name: 'Cool the qubits', game: 'hold', x: 98, z: 71 },
+      { room: 'Reactor', name: 'Top up the coolant pool', game: 'wires', x: 81, z: 86.6 },
+      { room: 'Launch Pad', name: 'Refuel the ship', game: 'hold', x: 49, z: 8.5 },
+      { room: 'Launch Pad', name: 'Inspect the landing legs', game: 'simon', x: 70, z: 20 },
+      { room: 'Rocket', name: 'Run the preflight checks', game: 'simon', x: 60, z: 9.4 },
+      { room: 'Solar Farm', name: 'Dust the solar panels', game: 'hold', x: 11, z: 10 },
+      { room: 'Solar Farm', name: 'Re-aim the arrays', game: 'order', x: 25, z: 22 },
+      { room: 'Observatory', name: 'Calibrate the telescope', game: 'simon', x: 98, z: 16.9 },
+      { room: 'Observatory', name: 'Download the star charts', game: 'swipe', x: 103, z: 25 },
+      { room: 'Ice Mine', name: 'Drill an ice core', game: 'hold', x: 104, z: 97 },
+      { room: 'Ice Mine', name: 'Restart the excavator', game: 'wires', x: 113, z: 92 },
+    ],
+    vents: [ // in the pressurized ducts only: nobody vents out onto the regolith
+      { room: 'Polaris Dorm', x: 38.5, z: 53.5, group: 0 },
+      { room: 'Terra Dorm', x: 22.5, z: 71.5, group: 0 },
+      { room: 'Nova Dorm', x: 35.5, z: 85.5, group: 0 },
+      { room: 'Hub', x: 55.5, z: 57.5, group: 1 },
+      { room: 'Greenhouse', x: 55.5, z: 84.5, group: 1 },
+      { room: 'Reactor', x: 77.5, z: 87.5, group: 1 },
+      { room: 'Comms', x: 63.5, z: 45.5, group: 2 },
+      { room: 'Medbay', x: 82.5, z: 38.5, group: 2 },
+      { room: 'Biolab', x: 89.5, z: 53.5, group: 2 },
+      { room: 'Quantum Lab', x: 100.5, z: 80.5, group: 2 },
+    ],
+    fixes: [
+      { kind: 'lights', room: 'Greenhouse', name: 'Reset the power breakers', game: 'switches', x: 65, z: 94 },
+      { kind: 'comms', room: 'Comms', name: 'Reboot the Earth uplink', game: 'wires', x: 57, z: 45.6 },
+      { kind: 'meltdown', room: 'Reactor', name: 'Hold the SCRAM lever', x: 78.5, z: 96.4 },
+      { kind: 'meltdown', room: 'Reactor', name: 'Hold the SCRAM lever', x: 89.2, z: 94 },
+    ],
+    screens: [
+      { kind: 'cams', room: 'Comms', x: 57, z: 40.4 },
+      { kind: 'admin', room: 'Hub', x: 55, z: 66.5 },
+    ],
+    cams: [
+      { name: 'Launch pad', x: 60, z: 27, lx: 60, lz: 21 },
+      { name: 'Glass tunnel', x: 60, z: 71, lx: 60, lz: 80 },
+      { name: 'Ice mine ramp', x: 111.5, z: 80, lx: 108, lz: 93 },
+      { name: 'Dorm ring', x: 29.2, z: 58.5, lx: 23, lz: 66 },
+    ],
+    lift: { x: 60, z: 18.7, stops: [[60, 20.5], [60, 15.2]], to: 'the crew cabin' }, // up the ship's hull from the pad
   },
 }
 export const isMap = (id: unknown): id is MapId => typeof id === 'string' && Object.hasOwn(MAPS, id)
-export const mainRects = (m: GameMap) => m.areas.filter((a, i) => a.name !== 'Hall' && m.areas.findIndex(b => b.name === a.name) === i)
+export const isFloor = (a?: Area) => !!a && a.kind !== 'water' && a.kind !== 'land'
+export const mainRects = (m: GameMap) => m.areas.filter((a, i) => a.name && a.name !== 'Hall' && m.areas.findIndex(b => b.name === a.name) === i)
 export const roomsOf = (m: GameMap) => [...new Set(m.stations.map(s => s.room))] // every room has a task: the doors you can lock
 
-export function grid(areas: Area[]) {
-  const W = Math.max(...areas.map(a => a.x + a.w)) + 1
-  const D = Math.max(...areas.map(a => a.z + a.d)) + 1
-  const cells: (Area | undefined)[] = new Array(W * D)
-  for (const a of areas) for (let z = a.z; z < a.z + a.d; z++) for (let x = a.x; x < a.x + a.w; x++) cells[x + z * W] ??= a
-  const at = (x: number, z: number) => (x < 0 || z < 0 || x >= W || z >= D ? undefined : cells[x + z * W])
-  return { W, D, at }
+// The nearest point of a trail: how far it is, and the trail's height there. On the inside of a bend two legs are about
+// equally near at different heights along the trail (a metre apart at the spire stair's corners): taking the nearer
+// one's height puts a cliff along the bisector. So each leg within BLEND m of the nearest counts too, fading out with
+// distance: the floor ramps across the bend instead, and is the same as before on straight runs and outside bends.
+// ponytail: BLEND has to stay under the gap to any other part of the same trail (0.6 m round the spire, whose legs
+// pass 2 m apart at very different heights), or that part's height leaks in; maps.test.ts checks the floor is smooth.
+const BLEND = 0.5
+function near(path: number[][], x: number, z: number) {
+  let d = Infinity
+  for (let i = 1; i < path.length; i++) d = Math.min(d, leg(path, i, x, z)[0])
+  let w = 0, wy = 0
+  for (let i = 1; i < path.length; i++) {
+    const [e, y] = leg(path, i, x, z)
+    const k = Math.max(0, 1 - (e - d) / BLEND)
+    ;(w += k), (wy += k * y)
+  }
+  return { d, y: wy / w }
+}
+// How far a point is from leg i of a trail (from point i-1 to point i), and the leg's height at its nearest point.
+function leg(path: number[][], i: number, x: number, z: number) {
+  const [ax, az, ay] = path[i - 1], [bx, bz, by] = path[i]
+  const dx = bx - ax, dz = bz - az
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
+  return [Math.hypot(ax + t * dx - x, az + t * dz - z), ay + t * (by - ay)] as const
+}
+export const covers = (a: Area, x: number, z: number) =>
+  a.path ? near(a.path, x, z).d <= a.r!
+  : a.oval ? ((x - a.x - a.w / 2) / (a.w / 2)) ** 2 + ((z - a.z - a.d / 2) / (a.d / 2)) ** 2 <= 1
+  : x >= a.x && x < a.x + a.w && z >= a.z && z < a.z + a.d
+// An area's floor (or surface) height at a point: flat, or along the trail.
+export const height = (a: Area, x: number, z: number) => (a.path ? near(a.path, x, z).y : a.y)
+
+export type Grid = ReturnType<typeof makeGrid>
+const grids = new WeakMap<GameMap, Grid>()
+export const grid = (m: GameMap) => grids.get(m) ?? grids.set(m, makeGrid(m)).get(m)!
+function makeGrid(m: GameMap) {
+  const floors = m.areas.filter(a => isFloor(a))
+  const W = Math.ceil(Math.max(...floors.map(a => a.x + a.w))) + 3
+  const D = Math.ceil(Math.max(...floors.map(a => a.z + a.d))) + 3
+  const cells: (Area | undefined)[] = []
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) cells.push(m.areas.find(a => covers(a, x + 0.5, z + 0.5)))
+  const cell = (x: number, z: number) => (x < 0 || z < 0 || x >= W || z >= D ? undefined : cells[x + z * W]) // whatever the cell is
+  const at = (x: number, z: number) => (isFloor(cell(x, z)) ? cell(x, z) : undefined) // the floor area there, if it's floor
+  // The floor height at a point, if it's on floor.
+  const h = (x: number, z: number) => {
+    const a = at(Math.floor(x), Math.floor(z))
+    return a && height(a, x, z)
+  }
+  return { W, D, cell, at, h }
 }

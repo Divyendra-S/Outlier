@@ -11,8 +11,9 @@ const codeInput = $<HTMLInputElement>('code')
 const error = $('error')
 const startBtn = $<HTMLButtonElement>('start')
 const BLURB: Record<MapId, string> = {
-  cyberpunk: 'Rain, neon and flying traffic. Back alleys and a skyway between nine rooms.',
-  jungle: 'Ruins and a river at night. Winding trails, three bridges.',
+  cyberpunk: 'Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic.',
+  jungle: 'A river valley at night. Caves, a waterfall, rope bridges, a treehouse over the canopy.',
+  moon: 'A base on the lunar south pole. Glass tunnels under the Milky Way, a ship on the pad, an ice mine. Suit up to go outside.',
 }
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
 const COLOR_NAMES = 'red blue green yellow purple orange cyan pink white brown'.split(' ') // same order as COLORS

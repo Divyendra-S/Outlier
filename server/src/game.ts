@@ -18,7 +18,7 @@ import {
   type Sabotage,
   type Settings,
 } from '../../shared/types'
-import { MAPS, isMap, roomsOf, type MapId } from '../../shared/maps'
+import { MAPS, grid, isMap, roomsOf, type MapId } from '../../shared/maps'
 
 interface Player {
   id: string
@@ -37,14 +37,20 @@ interface Player {
   chatAt: number // ms timestamp of the last chat message (spam limit)
   vent?: number // hiding in this vent (saboteurs)
   voice: boolean // voice chat on
+  air: number // m off the floor, mid-hop (only for drawing them: the server keeps to the map's floor)
+  suit: boolean // wearing a space suit (the moon); also only for drawing them
 }
 
 const BURST = 1 // m; absorbs network jitter (bunched packets) without allowing real speed hacks
+// m a client may report beyond what its budget allows before it's snapped back. Within it the server follows as far as
+// the budget lets it and catches up as the budget refills. After a lag spike the packets queued up arrive together,
+// faster than walking pace: without the leash a quarter-second hiccup snapped the player back (rubber-banding).
+const LEASH = 4
+const MAX_AIR = 3 // m: the highest a moon hop goes, with room to spare; more is a hacked client, drawn at this
 const SLACK = 1.5 // m between centres beyond your aim reach: target size + the lag of server positions
 const RANGE = REACH + SLACK
 const FIRST_KILL = 10_000 // ms into the round
 const CHAT_GAP = 500 // ms between one player's chat messages
-const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
 const spawnAt = (s: { x: number; z: number }, i: number) => ({ x: s.x + 2 * Math.cos((i * Math.PI) / 5), z: s.z + 2 * Math.sin((i * Math.PI) / 5) })
 
 // One room's state. Pure (no sockets, time passed in) so it can be unit-tested.
@@ -71,6 +77,11 @@ export class Room {
   get m() {
     return MAPS[this.map]
   }
+  // Apart in 3D: someone on the deck right over your head is out of reach.
+  private dist(a: { x: number; z: number }, b: { x: number; z: number }) {
+    const { h } = grid(this.m)
+    return Math.hypot(a.x - b.x, a.z - b.z, (h(a.x, a.z) ?? 0) - (h(b.x, b.z) ?? 0))
+  }
 
   join(id: string, name: string, now: number): string | undefined {
     if (this.phase !== 'lobby') return 'That game has already started'
@@ -78,7 +89,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false }
+    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, air: 0, suit: false }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -112,16 +123,20 @@ export class Room {
     return true
   }
 
-  // Returns false if the move is rejected (too fast or garbage); the caller snaps the client back.
-  move(id: string, x: number, z: number, yaw: number, now: number): boolean {
+  // Returns false if the move is rejected (a teleport or garbage); the caller snaps the client back. A move a little
+  // too far is followed as far as the speed budget allows: the server's position never outruns the speed cap.
+  move(id: string, x: number, z: number, yaw: number, now: number, air: unknown = 0, suit: unknown = false): boolean {
     const p = this.players.get(id)
     if (!p || this.phase === 'meeting' || p.vent !== undefined) return true // seated or in a vent: ignore moves (the client is frozen too)
     if (![x, z, yaw].every(Number.isFinite)) return false
+    p.air = typeof air === 'number' && Number.isFinite(air) ? Math.min(Math.max(air, 0), MAX_AIR) : 0
+    p.suit = suit === true
     p.budget = Math.min(p.budget + (this.settings.speed * 1.25 * (now - p.t)) / 1000, BURST)
     p.t = now
     const d = Math.hypot(x - p.x, z - p.z)
-    if (d > p.budget) return false
-    Object.assign(p, { x, z, yaw, budget: p.budget - d })
+    if (d > p.budget + LEASH) return false
+    const k = d > p.budget ? p.budget / d : 1
+    Object.assign(p, { x: p.x + (x - p.x) * k, z: p.z + (z - p.z) * k, yaw, budget: p.budget - d * k })
     return true
   }
 
@@ -149,7 +164,7 @@ export class Room {
     if (!t?.alive || this.saboteurs.has(targetId)) return 'Bad target'
     if (now < a.killAt) return 'Kill not ready'
     if (a.vent !== undefined) return 'In a vent'
-    if (dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
+    if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
     t.alive = false
     a.killAt = now + this.settings.killCooldown * 1000
     this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color })
@@ -163,7 +178,7 @@ export class Room {
     if (body !== null && !found) return 'No such body'
     if (body === null && !p.button) return 'Emergency meeting already used'
     if (body === null && this.broken?.kind === 'meltdown') return 'Not during a meltdown'
-    if (dist(p, found ?? this.m.spawn) > RANGE) return 'Too far'
+    if (this.dist(p, found ?? this.m.spawn) > RANGE) return 'Too far'
     if (body === null) p.button = false
     this.phase = 'meeting'
     this.meeting = { caller: id, body: found?.id, stage: 'discuss', endAt: now + this.settings.discuss * 1000, votes: new Map() }
@@ -229,7 +244,7 @@ export class Room {
     }
     const v = Number.isInteger(i) ? this.m.vents[i] : undefined
     const from = p.vent === undefined ? undefined : this.m.vents[p.vent]
-    if (!v || i === p.vent || (from ? from.group !== v.group : dist(p, v) > RANGE)) return false
+    if (!v || i === p.vent || (from ? from.group !== v.group : this.dist(p, v) > RANGE)) return false
     Object.assign(p, { vent: i, x: v.x, z: v.z })
     return true
   }
@@ -251,7 +266,7 @@ export class Room {
     const p = this.players.get(id)
     const f = Number.isInteger(panel) ? this.m.fixes[panel!] : undefined
     const letGo = this.holding.delete(id)
-    if (this.phase !== 'playing' || !p?.alive || !f || f.kind !== this.broken?.kind || dist(p, f) > RANGE) return letGo
+    if (this.phase !== 'playing' || !p?.alive || !f || f.kind !== this.broken?.kind || this.dist(p, f) > RANGE) return letGo
     if (f.kind === 'meltdown') {
       this.holding.set(id, panel!)
       if (this.held() < 2) return true
@@ -265,7 +280,7 @@ export class Room {
   private held(): number {
     const ok = [...this.holding].filter(([id, i]) => {
       const p = this.players.get(id)
-      return p?.alive && dist(p, this.m.fixes[i]) <= RANGE
+      return p?.alive && this.dist(p, this.m.fixes[i]) <= RANGE
     })
     return new Set(ok.map(([, i]) => i)).size
   }
@@ -274,7 +289,7 @@ export class Room {
   task(id: string, i: number): boolean {
     const p = this.players.get(id)
     if (this.phase !== 'playing' || !p?.todo.has(i)) return false
-    if (dist(p, this.m.stations[i]) > RANGE) return false
+    if (this.dist(p, this.m.stations[i]) > RANGE) return false
     return p.todo.delete(i)
   }
 
@@ -366,6 +381,6 @@ export class Room {
   // The living never see ghosts, or saboteurs hiding in vents.
   // ponytail: every living player is sent to everyone (wallhack-able); cull by distance if cheating matters.
   moves(withGhosts: boolean): Move[] {
-    return [...this.players.values()].filter(p => withGhosts || (p.alive && p.vent === undefined)).map(p => [p.id, p.x, p.z, p.yaw])
+    return [...this.players.values()].filter(p => withGhosts || (p.alive && p.vent === undefined)).map(p => [p.id, p.x, p.z, p.yaw, p.air, p.suit ? 1 : 0])
   }
 }

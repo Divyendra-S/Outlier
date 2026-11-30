@@ -89,11 +89,11 @@ export interface Meeting {
   ejected?: string // result: who was voted out; none = nobody (tie or skip)
   saboteur?: boolean // result: whether they were a saboteur
 }
-export type Move = [id: string, x: number, z: number, yaw: number]
+export type Move = [id: string, x: number, z: number, yaw: number, air: number, suit: 0 | 1] // air: m off the floor (a moon hop); suit: in a space suit
 
 export interface ServerToClient {
   room: (state: RoomState) => void
-  moves: (moves: Move[]) => void
+  moves: (moves: Move[], at: number) => void // at: the server's clock (ms, monotonic), for smooth interpolation
   teleport: (x: number, z: number) => void
   killed: (by: string) => void
   chat: (from: string, text: string, ghost: boolean) => void
@@ -105,7 +105,7 @@ export interface ClientToServer {
   color: (color: number) => void
   map: (map: MapId) => void // host, in the lobby
   settings: (s: Partial<Settings>) => void // host, in the lobby
-  move: (x: number, z: number, yaw: number) => void
+  move: (x: number, z: number, yaw: number, air?: number, suit?: boolean) => void
   start: (ack: (error?: string) => void) => void
   kill: (target: string) => void
   task: (station: number) => void

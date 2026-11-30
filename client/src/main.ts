@@ -9,14 +9,13 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { FilmPass } from 'three/addons/postprocessing/FilmPass.js'
-import { VignetteShader } from 'three/addons/shaders/VignetteShader.js'
-import { MAPS, roomsOf, type MapId } from '../../shared/maps'
+import { LUNAR_G, MAPS, grid, roomsOf, type MapId } from '../../shared/maps'
 import { COLORS, DEFAULTS, DOORS_MS, END_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
-import { STRIDE, ghostly, hands } from './character'
+import { STRIDE, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
-import { Player } from './player'
-import { ambient, ambientOn, listener, play, toggleMute } from './sound'
+import { GRAVITY, Player } from './player'
+import { FinishShader, GRADES, adaptive } from './post'
+import { ambient, ambientOn, breathe, listener, outside, play, toggleMute } from './sound'
 import { renderHud, splash, taskLabel } from './ui/hud'
 import { flipVoice, renderRoom } from './ui/lobby'
 import { renderMeeting } from './ui/meeting'
@@ -27,8 +26,7 @@ import { buildWorld, dispose, type World } from './world/world'
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
-const renderer = new THREE.WebGLRenderer({ antialias: true })
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' }) // antialiasing happens in the composer's buffers (MSAA)
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon blooms to white instead of clipping
 renderer.toneMappingExposure = 1.6
@@ -38,15 +36,33 @@ document.body.append(renderer.domElement)
 
 const scene = new THREE.Scene()
 const fog = (scene.fog = new THREE.Fog(0, 2, DEFAULTS.crewVision))
+let vision = DEFAULTS.crewVision // your fog, m; the frame loop opens it up when you're high over the map
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 100)
 camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
+
+// The frame: the world and your arms into multisampled HDR buffers (smooth edges), bloom off the bright parts, tone
+// mapping, then the finish: the map's grade, vignette, grain.
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }))
+composer.addPass(new RenderPass(scene, camera))
+const handsScene = new THREE.Scene()
+const handsPass = new RenderPass(handsScene, camera)
+handsPass.clear = false
+handsPass.clearDepth = true
+composer.addPass(handsPass)
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9))
+composer.addPass(new OutputPass())
+const finish = new ShaderPass(FinishShader)
+composer.addPass(finish)
+const quality = adaptive(renderer, composer)
 
 // The map: built at load, rebuilt when the host picks another one in the lobby.
 let mapId: MapId
 let map = MAPS.cyberpunk
 let world: World
 let doorTrees = new Map<string, Octree>()
+let sealTree: Octree | undefined // the airlocks' outer doors (the moon): shut to you without a space suit
+let suited = false // in a space suit
 let camViews: THREE.PerspectiveCamera[] = [] // the security cameras
 function load(id: MapId) {
   if (world) scene.remove(world.group), dispose(world.group), world.backdrop.dispose()
@@ -55,16 +71,26 @@ function load(id: MapId) {
   world = buildWorld(id)
   scene.add(world.group)
   scene.background = world.backdrop
+  dress(id, world.backdrop) // the crew's helmets reflect this sky
+  const g = GRADES[id]
+  finish.uniforms.lift.value.set(...g.lift)
+  finish.uniforms.gain.value.set(...g.gain)
+  finish.uniforms.saturation.value = g.saturation
+  finish.uniforms.contrast.value = g.contrast
   fog.color.setHex(world.sky)
   document.body.dataset.map = id // UI accent colors
   player.octree = new Octree().fromGraphNode(world.colliders)
+  player.ground = grid(map).h
   doorTrees = new Map([...world.doors].map(([room, mesh]) => [room, new Octree().fromGraphNode(mesh)]))
+  sealTree = world.seal && new Octree().fromGraphNode(world.seal)
+  suited = false
   ambient(id)
   showMap(map)
+  const { h } = grid(map)
   camViews = map.cams.map(c => {
     const v = new THREE.PerspectiveCamera(80, 1, 0.05, 60)
-    v.position.set(c.x, 2.7, c.z)
-    v.lookAt(c.lx, 0.6, c.lz)
+    v.position.set(c.x, h(c.x, c.z)! + 2.7, c.z)
+    v.lookAt(c.lx, h(c.lx, c.lz)! + 0.6, c.lz)
     return v
   })
 }
@@ -72,27 +98,14 @@ load('cyberpunk')
 
 // Your own forearms, drawn after the world over a cleared depth buffer so they never sink into walls.
 const arms = hands()
-const handsScene = new THREE.Scene().add(arms.group, new THREE.HemisphereLight(0xffffff, 0x404050, 2.5))
+handsScene.add(arms.group, arms.light)
 let punch = 0 // 1 right after a kill, eases back to 0
-
-const composer = new EffectComposer(renderer)
-composer.addPass(new RenderPass(scene, camera))
-const handsPass = new RenderPass(handsScene, camera)
-handsPass.clear = false
-handsPass.clearDepth = true
-composer.addPass(handsPass)
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9))
-composer.addPass(new OutputPass())
-const vignette = new ShaderPass(VignetteShader)
-vignette.uniforms.darkness.value = 1.25
-composer.addPass(vignette)
-composer.addPass(new FilmPass(0.12)) // grain
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
   renderer.setSize(innerWidth, innerHeight)
-  composer.setSize(innerWidth, innerHeight)
+  composer.setSize(innerWidth, innerHeight) // at the adaptive pixel ratio
 })
 
 // HUD
@@ -100,11 +113,13 @@ const $ = (id: string) => document.getElementById(id)!
 const overlay = $('overlay')
 const prompt = $('prompt')
 const crosshair = $('crosshair')
+// Called every frame: only touch the DOM on a change, or the page re-lays out the HUD each frame.
+const setText = (e: Element, s: string) => e.textContent !== s && (e.textContent = s)
 const act = (id: string, on: boolean, wait = 0) => {
   const a = $(id)
   a.classList.toggle('on', on)
   const b = a.querySelector('b')
-  if (b) b.textContent = wait > 0 ? String(wait) : ''
+  if (b) setText(b, wait > 0 ? String(wait) : '')
 }
 // "[E] Use" -> keycaps, built as DOM nodes (names in it are player input, never HTML)
 let shown = ''
@@ -145,6 +160,16 @@ let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
 let vent = -1 // the vent I'm standing on (saboteurs)
 let screen: 'cams' | 'admin' | undefined // a monitor
+let ride: number[][] | undefined // the lift, and where it would carry me
+let rack = false // a rack of space suits
+// The lift: from where you stand into the shaft, up or down to the stop on the other level, and out.
+// ponytail: others see you by your x,z on the heightfield: standing at the foot of the shaft till you step out at the top.
+function liftRide() {
+  const { h } = grid(map), { x, z, stops } = map.lift!, y = h(camera.position.x, camera.position.z) ?? 0
+  const [sx, sz] = stops.reduce((a, b) => (Math.abs(h(...b)! - y) > Math.abs(h(...a)! - y) ? b : a))
+  const to = h(sx, sz)!
+  return [[x, y, z], [x, to, z], [sx, to, sz]]
+}
 function aim() {
   const killRange = state?.settings.killRange ?? REACH
   ray.far = Math.max(REACH, killRange)
@@ -163,6 +188,11 @@ function aim() {
   const s = state?.sabotage
   fix = living && data.fix !== undefined && map.fixes[data.fix].kind === s?.kind ? data.fix : undefined
   screen = state && state.phase !== 'meeting' ? data.watch : undefined
+  ride = data.lift && state?.phase !== 'meeting' && !player.lift.length ? liftRide() : undefined
+  rack = !!data.suit && !player.ghost && state?.phase !== 'meeting'
+  // In an airlock without a suit, at the outer door: say why it won't open.
+  const { at } = grid(map), p = camera.position
+  const shut = !suited && !player.ghost && at(Math.floor(p.x), Math.floor(p.z))?.zone === 'lock' && world.seals.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 2.2)
   const hiding = state?.vent
   vent = living && me?.saboteur && hiding === undefined ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
   showPrompt(
@@ -174,11 +204,14 @@ function aim() {
     : vent >= 0 ? '[V] Vent'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
     : screen ? `[E] ${screen === 'cams' ? 'Security cameras' : 'Admin map'}`
+    : rack ? `[E] ${suited ? 'Hang up your space suit' : 'Put on a space suit'}`
+    : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? `up to ${map.lift?.to ?? 'the sky deck'}` : 'down'}`
+    : shut ? 'Vacuum outside: put on a space suit at the rack'
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
   const sabIn = secsTo(sabReadyAt)
-  act('a-use', station !== undefined || fix !== undefined || !!screen || (button && !!state?.button && s?.kind !== 'meltdown'))
+  act('a-use', station !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && s?.kind !== 'meltdown'))
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim, killIn)
@@ -188,12 +221,12 @@ function aim() {
   // Top banner: what's broken, for everyone
   const d = state?.doors
   const where = (k: Sabotage) => map.fixes.find(f => f.kind === k)!.room
-  alertBox.textContent = [
+  setText(alertBox, [
     s?.kind === 'lights' && `Lights out: reset the breakers in ${where('lights')}`,
     s?.kind === 'comms' && `Comms down: reboot them in ${where('comms')}`,
     s?.kind === 'meltdown' && `MELTDOWN in ${secsTo(meltdownAt)}s: hold both ${where('meltdown')} panels at once (${s.held}/2)`,
     d && `${d.room} doors locked (${secsTo(doorsAt)}s)`,
-  ].filter(Boolean).join(' · ')
+  ].filter(Boolean).join(' · '))
   alertBox.hidden = !playing || !alertBox.textContent
 }
 
@@ -296,6 +329,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE' && fix !== undefined) useFix(fix)
   else if (e.code === 'KeyE' && button && state?.button) socket.emit('meeting', null)
   else if (e.code === 'KeyE' && screen) watch(screen)
+  else if (e.code === 'KeyE' && rack) suit(!suited)
+  else if (e.code === 'KeyE' && ride) player.ride(ride)
   else if (e.code === 'KeyE' && station !== undefined) {
     const i = station
     openTask(taskLabel(map, i), map.stations[i].game, () => (socket.emit('task', i), play('task'), resume()))
@@ -305,23 +340,52 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
 })
 
+// The space suit: its helmet's visor at the edges of your view, your breathing, big gloves. The airlock doors open for it.
+function suit(on: boolean) {
+  if (on === suited) return
+  suited = on
+  play('hiss', undefined, 0.5)
+}
+let wasSuited = false
+let wasOut = false
+
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
 let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
+const gaze = new THREE.Vector3()
 renderer.setAnimationLoop(t => {
+  if (last) quality.tick(t - last)
+  finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
   last = t
   const hiding = state?.vent !== undefined
+  // Outside on the Moon: a sixth of Earth's gravity, so you can hop (inside, the station's grav plating holds you to the
+  // floor). The suit: you can't get out without one (the airlock's outer door stays shut), and you leave it on the rack
+  // as you go back in (stepping out of the airlock into the station, it's hung up for you).
+  const here = grid(map).at(Math.floor(camera.position.x), Math.floor(camera.position.z))
+  const out = here?.zone === 'vacuum'
+  if (!player.ghost && out) suit(true) // only a teleport could get you out here bare: it's on
+  if (!player.ghost && here && !here.zone && suited) suit(false)
+  player.gravity = out ? LUNAR_G : GRAVITY
+  player.hop = out
+  player.seal = suited || player.ghost ? undefined : sealTree
   if (!hiding) player.update(dt) // frozen in a vent
   const moved = Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z)
   lastEye.copy(camera.position)
   const step = Math.floor(stride / Math.PI)
-  if (moved < 1) stride += moved * STRIDE // not a teleport
-  if (Math.floor(stride / Math.PI) !== step && !player.ghost) play(mapId === 'jungle' ? 'leaves' : 'step', undefined, 0.15)
-  walking += ((moved > 0.001 ? 1 : 0) - walking) * Math.min(1, dt * 8)
-  camera.position.y = 1.6 + (Math.abs(Math.sin(stride)) - 0.5) * 0.06 * walking // the foot lands at the bottom of the bob
+  if (moved < 1) stride += moved * STRIDE * (out ? 0.55 : 1) // not a teleport; on the Moon, long slow strides
+  const under = here?.kind
+  const aloft = player.air > 0.05
+  if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
+    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, out ? 0.35 : 0.15) // leaf litter; planks and rock knock; in a suit, just a thud through your body
+  if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
+  walking += ((moved > 0.001 && !aloft ? 1 : 0) - walking) * Math.min(1, dt * 8)
+  camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
+  const helmet = suited && !player.ghost
+  if (helmet !== wasSuited) (wasSuited = helmet), document.body.classList.toggle('suited', helmet), breathe(helmet), arms.gloves(helmet)
+  if (out !== wasOut) (wasOut = out), outside(out)
 
   arms.group.visible = !hiding && overlay.hidden === true
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
@@ -337,12 +401,21 @@ renderer.setAnimationLoop(t => {
     l.color.setHex(s === 'meltdown' ? 0xff2020 : l.userData.color)
     l.intensity = l.userData.intensity * (s === 'lights' ? (Math.random() < 0.02 ? 0.5 : 0.04) : s === 'meltdown' ? pulse : 1)
   }
+  arms.light.intensity = arms.light.userData.intensity * (s === 'lights' ? 0.25 : 1) // your own arms go dark with the room
 
   mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
-  for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
+  for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
+
+  // Up a lookout (over the canopy, over the rooftops) the haze thins: you see seven times as far; from the sky deck,
+  // thirteen, and the haze only starts a good way out.
+  const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
+  fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
+  fog.near = 2 + fog.far * 0.4 * high
+  camera.far = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
+  camera.updateProjectionMatrix()
 
   updateAvatars(dt, t / 1000)
-  world.update(t / 1000, camera.position)
+  world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost)
   aim()
   if (watching === 'cams' && !camsBox.classList.contains('off')) renderCams()
   else composer.render()
@@ -375,7 +448,7 @@ socket.on('room', r => {
   document.body.classList.toggle('ghost', player.ghost)
   const s = r.sabotage?.kind
   fog.color.setHex(s === 'lights' ? 0x000000 : world.sky) // lights out: the haze goes black too
-  fog.far = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
+  vision = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing'
@@ -442,5 +515,5 @@ setInterval(() => {
   if (watching) watchTick()
 }, 250)
 setInterval(() => {
-  if (state) socket.emit('move', camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
+  if (state) socket.emit('move', camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y, player.air, suited && !player.ghost)
 }, 1000 / TICK_HZ)

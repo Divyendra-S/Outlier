@@ -40,10 +40,39 @@ test('move: walking speed passes, teleports and garbage are rejected', () => {
   let { x, z } = p
   // walk at full speed for 2 s at 20 Hz
   for (let t = 50; t <= 2000; t += 50) assert.ok(r.move('a', (x += 0.2), z, 0, t), `step at ${t}ms`)
-  assert.equal(r.move('a', x + 5, z, 0, 2050), false) // teleport hack
+  assert.equal(r.move('a', x + 6, z, 0, 2050), false) // teleport hack
   assert.equal(r.move('a', NaN, z, 0, 2100), false)
   assert.equal(r.move('a', 'x' as any, z, 0, 2150), false)
   assert.equal(p.x, x) // position unchanged after rejections
+})
+
+test('move: a moon hop and a space suit are passed on to the others, within reason', () => {
+  const r = new Room('ABCD', 1)
+  r.join('a', 'A', 0)
+  const { x, z } = r.players.get('a')!
+  const seen = () => r.moves(false).find(([id]) => id === 'a')!.slice(4)
+  assert.deepEqual(seen(), [0, 0]) // an old client sends neither: on the ground, no suit
+  r.move('a', x, z, 0, 50, 1.4, true)
+  assert.deepEqual(seen(), [1.4, 1])
+  r.move('a', x, z, 0, 100, 500, 'yes')
+  assert.deepEqual(seen(), [3, 0]) // a hacked hop is drawn at the cap; only true is a suit
+  r.move('a', x, z, 0, 150, NaN, true)
+  assert.deepEqual(seen(), [0, 1])
+})
+
+test('move: a lag spike is followed at the speed cap, not snapped back', () => {
+  const r = new Room('ABCD', 1)
+  r.join('a', 'A', 0)
+  const p = r.players.get('a')!
+  const x0 = p.x
+  let x = x0
+  for (let t = 50; t <= 1000; t += 50) r.move('a', (x += 0.2), p.z, 0, t)
+  // 0.6 s without a packet, then the 12 queued up arrive at once: 2.4 m in no time
+  for (let i = 0; i < 12; i++) assert.ok(r.move('a', (x += 0.2), p.z, 0, 1600), `queued move ${i}`)
+  assert.ok(p.x < x && p.x - x0 <= 4 * 1.25 * 1.6 + 1, 'never faster than the cap allows')
+  // walking on, the server catches up
+  for (let t = 1650; t <= 4000; t += 50) assert.ok(r.move('a', (x += 0.2), p.z, 0, t))
+  assert.ok(Math.abs(p.x - x) < 1e-9, 'caught up')
 })
 
 // A started room with n players; returns it plus one saboteur and the crew ids.
@@ -98,7 +127,7 @@ test('tasks: must be yours and you must be standing at it; fake tasks never fill
   const notMine = STATIONS.findIndex((_, j) => !p.todo.has(j))
   Object.assign(p, { x: STATIONS[i].x + 20, z: STATIONS[i].z })
   assert.equal(r.task(p.id, i), false, 'too far')
-  Object.assign(p, { x: STATIONS[i].x + 1, z: STATIONS[i].z })
+  Object.assign(p, { x: STATIONS[i].x, z: STATIONS[i].z }) // at it (1 m east is through the wall for some panels)
   assert.equal(r.task(p.id, notMine), false, 'not assigned')
   assert.equal(r.task(p.id, 'x' as any), false)
   assert.equal(r.task(p.id, i), true)
