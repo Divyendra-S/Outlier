@@ -1,6 +1,6 @@
 # Plan: 3D first-person social deduction game
 
-Working title: **Blackout** (rename anytime).
+Title: **Outlier**.
 
 A first-person (FPP) 3D game of hidden traitors for 4–10 friends, playable in a browser. The crew walks a jungle outpost or a cyberpunk station doing tasks. One or two hidden **saboteurs** try to eliminate them. Players report bodies, argue in meetings, and vote someone out.
 
