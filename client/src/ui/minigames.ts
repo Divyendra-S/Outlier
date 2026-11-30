@@ -169,6 +169,184 @@ const GAMES: Record<Minigame, (done: () => void) => void> = {
     next()
   },
 
+  // Drag the crosshair onto the drifting target (a star, a satellite, Earth) and keep it there for 2 s. Off it, the
+  // lock drains away again, a little slower than it built.
+  aim(done) {
+    const [c, g] = canvas(340, 220)
+    const bar = el('progress', { max: 1, value: 0 })
+    const msg = el('p', { textContent: 'Keep the crosshair on the target' })
+    const stars = Array.from({ length: 70 }, () => [Math.random() * 340, Math.random() * 220, Math.random()])
+    let mx = 170, my = 110, held = 0, last = performance.now(), won = false
+    const t0 = Math.random() * 100
+    c.onpointermove = e => {
+      const r = c.getBoundingClientRect()
+      ;[mx, my] = [((e.clientX - r.left) * 340) / r.width, ((e.clientY - r.top) * 220) / r.height]
+    }
+    const frame = (now: number) => {
+      if (!c.isConnected || won) return
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      const t = t0 + now / 1000
+      const tx = 170 + Math.sin(t * 0.7) * 105 + Math.sin(t * 1.9) * 18, ty = 110 + Math.sin(t * 0.9 + 1) * 62 + Math.cos(t * 2.3) * 12
+      const on = Math.hypot(mx - tx, my - ty) < 20
+      held = on ? held + dt : Math.max(0, held - dt * 0.8)
+      bar.value = held / 2
+      g.fillStyle = '#05070c'
+      g.fillRect(0, 0, 340, 220)
+      for (const [x, y, b] of stars) (g.fillStyle = `rgba(220,230,255,${0.25 + b * 0.6})`), g.fillRect(x, y, 1.2, 1.2)
+      const accent = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#00e5ff'
+      g.strokeStyle = accent
+      g.fillStyle = accent
+      g.lineWidth = 2
+      g.beginPath()
+      g.arc(tx, ty, 20, 0, Math.PI * 2)
+      g.stroke()
+      g.beginPath()
+      g.arc(tx, ty, 4, 0, Math.PI * 2)
+      g.fill()
+      g.strokeStyle = on ? '#3ddc84' : '#ffffffcc'
+      g.beginPath()
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) g.moveTo(mx + dx * 6, my + dy * 6), g.lineTo(mx + dx * 16, my + dy * 16)
+      g.stroke()
+      g.beginPath()
+      g.arc(mx, my, 24, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * held) / 2)
+      g.stroke()
+      if (held >= 2) return void ((won = true), (msg.textContent = 'Locked on'), setTimeout(done, 300))
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+    root.append(c, bar, msg)
+  },
+
+  // Wipe the dust off the panel: hold the mouse button down and scrub till it's clean.
+  scrub(done) {
+    const box = el('div', { className: 'scrub' })
+    const [under, u] = canvas(320, 190)
+    const [dust, d] = canvas(320, 190)
+    // the panel: a grid of dark blue cells with silver lines, catching the light at one corner
+    const sheen = u.createLinearGradient(0, 0, 320, 190)
+    sheen.addColorStop(0, '#2a4a8a')
+    sheen.addColorStop(0.5, '#0e1f44')
+    sheen.addColorStop(1, '#16306a')
+    u.fillStyle = sheen
+    u.fillRect(0, 0, 320, 190)
+    u.strokeStyle = '#b8c4d8'
+    u.lineWidth = 1.5
+    for (let x = 0; x <= 320; x += 40) u.strokeRect(x, 0, 0.5, 190)
+    for (let y = 0; y <= 190; y += 38) u.strokeRect(0, y, 320, 0.5)
+    // the dust: grey, grainy, thicker in places
+    d.fillStyle = '#8a8478'
+    d.fillRect(0, 0, 320, 190)
+    for (let i = 0; i < 2500; i++) (d.fillStyle = `rgba(${Math.random() < 0.5 ? '60,56,50' : '170,164,150'},0.5)`), d.fillRect(Math.random() * 320, Math.random() * 190, 2, 2)
+    d.globalCompositeOperation = 'destination-out'
+    const msg = el('p', { textContent: 'Drag to scrub off the dust' })
+    let down = false, px = 0, py = 0, won = false
+    const at = (e: PointerEvent) => {
+      const r = dust.getBoundingClientRect()
+      return [((e.clientX - r.left) * 320) / r.width, ((e.clientY - r.top) * 190) / r.height]
+    }
+    dust.onpointerdown = e => ((down = true), ([px, py] = at(e)), dust.setPointerCapture(e.pointerId))
+    dust.onpointerup = dust.onpointercancel = () => (down = false)
+    dust.onpointermove = e => {
+      if (!down || won) return
+      const [x, y] = at(e)
+      d.lineWidth = 34
+      d.lineCap = 'round'
+      d.beginPath()
+      d.moveTo(px, py)
+      d.lineTo(x, y)
+      d.stroke()
+      ;[px, py] = [x, y]
+    }
+    const check = setInterval(() => {
+      if (!dust.isConnected) return clearInterval(check)
+      const a = d.getImageData(0, 0, 640, 380).data
+      let left = 0, n = 0
+      for (let i = 3; i < a.length; i += 4 * 37) (n += 1), (left += a[i] > 60 ? 1 : 0)
+      msg.textContent = `Drag to scrub off the dust (${Math.round(100 - (100 * left) / n)}% clean)`
+      if (left / n < 0.05) clearInterval(check), (won = true), (msg.textContent = 'Clean'), setTimeout(done, 300)
+    }, 200)
+    box.append(under, dust)
+    root.append(box, msg)
+  },
+
+  // Turn the valve to keep the needle in the green band, which wanders. 3 s in the band fills it; out of it, it drains.
+  valve(done) {
+    const [c, g] = canvas(320, 170)
+    const knob = el('input', { type: 'range', className: 'dial', min: '-1', max: '1', step: '0.01', value: '0', ariaLabel: 'Valve' })
+    const bar = el('progress', { max: 1, value: 0 })
+    const msg = el('p', { textContent: 'Turn the valve: keep the needle in the green' })
+    let needle = 0, fill = 0, last = performance.now(), won = false
+    const t0 = Math.random() * 100
+    const A = 1.15 // the dial's sweep either side of straight up, radians
+    const frame = (now: number) => {
+      if (!c.isConnected || won) return
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      const t = t0 + now / 1000
+      const band = 0.55 * Math.sin(t * 0.45) + 0.22 * Math.sin(t * 1.3 + 1), half = 0.17
+      needle += (+knob.value + 0.22 * Math.sin(t * 0.8 + 2) - needle) * Math.min(1, dt * 2.5) // pressure lags the valve, and surges
+      needle = Math.max(-1, Math.min(1, needle))
+      const ok = Math.abs(needle - band) < half
+      fill = ok ? fill + dt / 3 : Math.max(0, fill - dt * 0.25)
+      bar.value = fill
+      g.clearRect(0, 0, 320, 170)
+      const cx = 160, cy = 150, R = 120
+      g.lineWidth = 18
+      g.strokeStyle = '#ffffff14'
+      g.beginPath()
+      g.arc(cx, cy, R, -Math.PI / 2 - A, -Math.PI / 2 + A)
+      g.stroke()
+      g.strokeStyle = '#3ddc84'
+      g.beginPath()
+      g.arc(cx, cy, R, -Math.PI / 2 + (band - half) * A, -Math.PI / 2 + (band + half) * A)
+      g.stroke()
+      g.lineWidth = 3
+      g.strokeStyle = ok ? '#3ddc84' : '#ff3355'
+      g.beginPath()
+      g.moveTo(cx, cy)
+      g.lineTo(cx + Math.sin(needle * A) * (R + 12), cy - Math.cos(needle * A) * (R + 12))
+      g.stroke()
+      g.fillStyle = '#d8dce4'
+      g.beginPath()
+      g.arc(cx, cy, 7, 0, Math.PI * 2)
+      g.fill()
+      if (fill >= 1) return void ((won = true), (msg.textContent = 'Steady'), setTimeout(done, 300))
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+    root.append(c, knob, bar, msg)
+  },
+
+  // Pick the rock whose spectrum matches the target's. Two rounds; a wrong pick just flashes.
+  sample(done) {
+    const target = el('div', { className: 'spectrum target' })
+    const rocks = el('div', { className: 'spectra' })
+    const msg = el('p')
+    let round = 0
+    const next = () => {
+      if (++round > 2) return void setTimeout(done, 300)
+      const peaks = Array.from({ length: 3 }, () => [0.1 + Math.random() * 0.8, 0.5 + Math.random() * 0.5, 0.03 + Math.random() * 0.04])
+      // the others: the same rock with one or two peaks moved well over
+      const variants = Array.from({ length: 3 }, (_, k) =>
+        peaks.map((p, i) => (i === k || (k === 2 && i === 0) ? [Math.min(0.92, Math.max(0.08, p[0] + (Math.random() < 0.5 ? -1 : 1) * (0.14 + Math.random() * 0.12))), p[1], p[2]] : p)),
+      )
+      const options = shuffle([peaks, ...variants])
+      target.replaceChildren(spectrum(peaks, 300, 64))
+      msg.textContent = `Find the rock that matches (${round}/2)`
+      rocks.replaceChildren(
+        ...options.map((o, i) => {
+          const b = el('button', { ariaLabel: `Rock ${'ABCD'[i]}` })
+          b.append(spectrum(o, 150, 44), `Rock ${'ABCD'[i]}`)
+          b.onclick = () => (o === peaks ? next() : (b.classList.add('bad'), setTimeout(() => b.classList.remove('bad'), 300)))
+          return b
+        }),
+      )
+    }
+    root.append(target, rocks, msg)
+    next()
+  },
+
   // Tap the numbers 1 to 9 in order. A wrong tap starts over.
   order(done) {
     const grid = el('div', { className: 'grid' })
@@ -187,6 +365,31 @@ const GAMES: Record<Minigame, (done: () => void) => void> = {
     grid.append(...pads)
     root.append(grid, msg)
   },
+}
+
+// A canvas drawn at twice its size, for sharp lines on a high-DPI screen.
+function canvas(w: number, h: number) {
+  const c = el('canvas', { width: w * 2, height: h * 2 })
+  c.style.cssText = `width:${w}px;height:${h}px;touch-action:none`
+  const g = c.getContext('2d')!
+  g.scale(2, 2)
+  return [c, g] as const
+}
+// An absorption spectrum: a baseline with dips at the peaks ([where 0..1, depth, width]).
+function spectrum(peaks: number[][], w: number, h: number) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  s.setAttribute('viewBox', `0 0 ${w} ${h}`)
+  s.setAttribute('width', String(w))
+  s.setAttribute('height', String(h))
+  const pts = Array.from({ length: 61 }, (_, i) => {
+    const x = i / 60
+    const y = peaks.reduce((v, [at, depth, width]) => v - depth * Math.exp(-(((x - at) / width) ** 2)), 1)
+    return `${(x * w).toFixed(1)},${(h * 0.12 + (1 - y) * h * 0.76).toFixed(1)}`
+  })
+  const p = document.createElementNS(s.namespaceURI, 'polyline')
+  p.setAttribute('points', pts.join(' '))
+  s.append(p)
+  return s
 }
 
 // A glyph: four strokes between the points of a 3 x 3 grid, as an SVG path ("M x y L x y ...").

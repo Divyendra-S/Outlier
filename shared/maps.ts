@@ -1,5 +1,5 @@
 // Map layouts, shared by client (geometry) and server (where tasks, vents and panels are, and how high the floor is there).
-import type { Minigame, Sabotage } from './types'
+import { AIRLOCKS, type Minigame, type Sabotage } from './types'
 
 // The world is a grid of 1 m cells. Each cell belongs to the first area in the list whose shape covers its centre:
 // a rect, an oval, or a trail (everything within r of a line of points). Rooms and trails are floor; water and land
@@ -19,14 +19,29 @@ export interface Area {
   // and the pressurized base, where the suits hang. No zone: pressurized, with gravity plating underfoot.
   zone?: 'vacuum' | 'lock'
 }
+// What you carry between the steps of a task chain: between them it's in your hand, for everyone to see.
+export type Item = 'ice' | 'sample' | 'drive' | 'cell' | 'canister'
+export const ITEMS: Record<Item, string> = { ice: 'ice core', sample: 'sample bag', drive: 'data drive', cell: 'power cell', canister: 'canister' }
+// A task panel. A chain is a run of them: the first names what you carry (`carry`) and the next step (`next`, a station
+// name on this map), and so on. Only the first is ever dealt; finishing a step deals you the next.
+export interface Station {
+  room: string
+  name: string
+  game: Minigame
+  x: number
+  z: number
+  next?: string
+  carry?: Item
+}
 export interface GameMap {
   title: string
   spawn: { x: number; z: number } // the meeting table; players spawn and are seated in a ring around it
   land: [base: number, vary: number] // height of the ground where no area is (in the city: rooftops, base + up to `vary`)
   areas: Area[]
-  stations: { room: string; name: string; game: Minigame; x: number; z: number }[] // task panels
+  stations: Station[] // task panels
   vents: { room: string; x: number; z: number; group: number }[] // saboteurs hop between vents of one group
-  fixes: { kind: Sabotage; room: string; name: string; game?: Minigame; x: number; z: number }[] // meltdown: two panels, held at once
+  fixes: { kind: Sabotage; room: string; name: string; game?: Minigame; x: number; z: number }[] // meltdown: two panels, held at once; breach: one per module that can spring a leak
+  sabotages: Sabotage[] // the systems saboteurs can break here
   screens: { kind: 'cams' | 'admin'; room: string; x: number; z: number }[] // the security camera monitor and the admin map table
   cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 cameras: where they hang, what they look at
   lift?: { x: number; z: number; stops: [number, number][]; to?: string } // a glass lift: its shaft at x,z; it carries you to the stop on the other level (`to`: what's up there)
@@ -99,7 +114,7 @@ export const MAPS: Record<MapId, GameMap> = {
     ],
     stations: [
       { room: 'Plaza', name: 'Check in ID', game: 'swipe', x: 31, z: 33.4 },
-      { room: 'Plaza', name: 'Reboot terminal', game: 'simon', x: 41, z: 22.6 },
+      { room: 'Plaza', name: 'Load the logs into the terminal', game: 'simon', x: 41, z: 22.6 },
       { room: 'Market', name: 'Restock vendor', game: 'order', x: 14, z: 3.6 },
       { room: 'Market', name: 'Fix the sign', game: 'wires', x: 28, z: 9.4 },
       { room: 'Arcade', name: 'Reset cabinets', game: 'simon', x: 5, z: 12.6 },
@@ -107,15 +122,15 @@ export const MAPS: Record<MapId, GameMap> = {
       { room: 'Maglev', name: 'Sync timetable', game: 'order', x: 52, z: 2.6 },
       { room: 'Maglev', name: 'Scan ticket', game: 'swipe', x: 66, z: 6 },
       { room: 'Server Farm', name: 'Defrag servers', game: 'order', x: 67, z: 16.6 },
-      { room: 'Server Farm', name: 'Cool the core', game: 'hold', x: 69.2, z: 23 },
-      { room: 'Clinic', name: 'Run bio-scan', game: 'hold', x: 66, z: 54.4 },
+      { room: 'Server Farm', name: 'Cool the core', game: 'valve', x: 69.2, z: 23 },
+      { room: 'Clinic', name: 'Run bio-scan', game: 'sample', x: 66, z: 54.4 },
       { room: 'Clinic', name: 'Sort implants', game: 'order', x: 56, z: 54.4 },
-      { room: 'Docks', name: 'Pump coolant', game: 'hold', x: 31, z: 55.4 },
+      { room: 'Docks', name: 'Fill a coolant canister', game: 'valve', x: 31, z: 55.4, next: 'Cool the core', carry: 'canister' },
       { room: 'Docks', name: 'Rewire cargo lift', game: 'wires', x: 43, z: 55.4 },
       { room: 'Reactor', name: 'Calibrate core', game: 'simon', x: 10, z: 24.6 },
       { room: 'Reactor', name: 'Splice power line', game: 'wires', x: 3.7, z: 30 },
-      { room: 'Security', name: 'Badge in', game: 'swipe', x: 11, z: 54.4 },
-      { room: 'Spire', name: 'Align the dish', game: 'order', x: 51.6, z: 17.6 },
+      { room: 'Security', name: 'Copy the access logs', game: 'swipe', x: 11, z: 54.4, next: 'Load the logs into the terminal', carry: 'drive' },
+      { room: 'Spire', name: 'Align the dish', game: 'aim', x: 51.6, z: 17.6 },
     ],
     vents: [
       { room: 'Maglev', x: 46.5, z: 3.5, group: 0 },
@@ -134,6 +149,7 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'meltdown', room: 'Reactor', name: 'Hold reactor panel', x: 4, z: 24.6 },
       { kind: 'meltdown', room: 'Reactor', name: 'Hold reactor panel', x: 14.8, z: 35.4 },
     ],
+    sabotages: ['lights', 'comms', 'meltdown'],
     screens: [
       { kind: 'cams', room: 'Security', x: 7, z: 46.6 },
       { kind: 'admin', room: 'Server Farm', x: 66, z: 29.4 },
@@ -194,21 +210,21 @@ export const MAPS: Record<MapId, GameMap> = {
     stations: [
       { room: 'Camp', name: 'Log samples', game: 'order', x: 38, z: 33 },
       { room: 'Camp', name: 'Cook rations', game: 'hold', x: 33, z: 42 },
-      { room: 'Helipad', name: 'Refuel chopper', game: 'hold', x: 18, z: 3.6 },
+      { room: 'Helipad', name: 'Refuel chopper', game: 'valve', x: 18, z: 3.6 },
       { room: 'Helipad', name: 'Check rotors', game: 'simon', x: 27, z: 12.4 },
       { room: 'Radio', name: 'Tune radio', game: 'wires', x: 65, z: 3.6 },
       { room: 'Radio', name: 'Send report', game: 'swipe', x: 69, z: 11 },
-      { room: 'Waterfall', name: 'Filter water', game: 'hold', x: 39, z: 26 },
-      { room: 'Waterfall', name: 'Collect samples', game: 'order', x: 37.5, z: 20.5 },
+      { room: 'Waterfall', name: 'Filter water', game: 'scrub', x: 39, z: 26 },
+      { room: 'Waterfall', name: 'Collect samples', game: 'order', x: 37.5, z: 20.5, next: 'Analyze sample', carry: 'sample' },
       { room: 'Crystal Cave', name: 'Mine crystals', game: 'hold', x: 7, z: 33 },
       { room: 'Crystal Cave', name: 'Chart the cave', game: 'simon', x: 12, z: 36.5 },
-      { room: 'Treehouse', name: 'Spot wildlife', game: 'simon', x: 26, z: 23.8 },
+      { room: 'Treehouse', name: 'Spot wildlife', game: 'aim', x: 26, z: 23.8 },
       { room: 'Generator', name: 'Prime generator', game: 'wires', x: 20.5, z: 48.6 },
       { room: 'Boathouse', name: 'Patch the boat', game: 'wires', x: 40, z: 61.4 },
-      { room: 'Boathouse', name: 'Fill fuel cans', game: 'hold', x: 44.8, z: 55 },
+      { room: 'Boathouse', name: 'Fill fuel cans', game: 'valve', x: 44.8, z: 55, next: 'Refuel chopper', carry: 'canister' },
       { room: 'Temple', name: 'Decode glyphs', game: 'glyphs', x: 66, z: 57.4 },
       { room: 'Temple', name: 'Light the braziers', game: 'hold', x: 61, z: 45.6 },
-      { room: 'Lab', name: 'Analyze sample', game: 'hold', x: 62, z: 34.4 },
+      { room: 'Lab', name: 'Analyze sample', game: 'sample', x: 62, z: 34.4 },
       { room: 'Lab', name: 'Scan ID', game: 'swipe', x: 70.2, z: 30 },
       { room: 'Lookout', name: 'Signal with the lantern', game: 'simon', x: 80, z: 11.6 },
     ],
@@ -229,6 +245,7 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'meltdown', room: 'Generator', name: 'Hold generator valve', x: 16, z: 55.5 },
       { kind: 'meltdown', room: 'Generator', name: 'Hold generator valve', x: 25, z: 49 },
     ],
+    sabotages: ['lights', 'comms', 'meltdown'],
     screens: [
       { kind: 'cams', room: 'Treehouse', x: 26, z: 28.2 },
       { kind: 'admin', room: 'Lab', x: 64.5, z: 26.6 },
@@ -295,27 +312,33 @@ export const MAPS: Record<MapId, GameMap> = {
     stations: [
       { room: 'Hub', name: 'Sync the mission clock', game: 'order', x: 65, z: 66.5 },
       { room: 'Comms', name: 'Decode the Earth uplink', game: 'order', x: 63, z: 40.4 },
+      { room: 'Comms', name: 'Confirm the Earth link', game: 'simon', x: 58.2, z: 43 },
+      { room: 'Comms', name: 'Upload the star charts to Earth', game: 'wires', x: 61.8, z: 43 },
       { room: 'Polaris Dorm', name: 'Tidy the sleep pods', game: 'hold', x: 36, z: 45.8 },
-      { room: 'Terra Dorm', name: 'Water the window garden', game: 'hold', x: 17.6, z: 68 },
+      { room: 'Terra Dorm', name: 'Water the window garden', game: 'valve', x: 17.6, z: 68 },
       { room: 'Terra Dorm', name: 'Fix the bunk lights', game: 'wires', x: 22, z: 63.8 },
       { room: 'Nova Dorm', name: 'Reset the sleep cycle', game: 'simon', x: 38, z: 90.2 },
       { room: 'Greenhouse', name: 'Harvest the lettuce', game: 'hold', x: 55, z: 94 },
       { room: 'Greenhouse', name: 'Tune the grow lights', game: 'simon', x: 65, z: 84 },
-      { room: 'Biolab', name: 'Analyze a regolith sample', game: 'hold', x: 81, z: 52.6 },
+      { room: 'Greenhouse', name: 'Melt the ice core for water', game: 'valve', x: 60, z: 95 },
+      { room: 'Biolab', name: 'Analyze a regolith sample', game: 'sample', x: 81, z: 52.6 },
       { room: 'Biolab', name: 'Feed the tardigrades', game: 'order', x: 83, z: 61.4 },
       { room: 'Medbay', name: 'Run a bone-density scan', game: 'hold', x: 86, z: 36.6 },
       { room: 'Medbay', name: 'Scan crew ID', game: 'swipe', x: 90.2, z: 41 },
       { room: 'Quantum Lab', name: 'Calibrate the entangler', game: 'simon', x: 103, z: 76 },
-      { room: 'Quantum Lab', name: 'Cool the qubits', game: 'hold', x: 98, z: 71 },
+      { room: 'Quantum Lab', name: 'Cool the qubits', game: 'valve', x: 98, z: 71 },
       { room: 'Reactor', name: 'Top up the coolant pool', game: 'wires', x: 81, z: 86.6 },
-      { room: 'Launch Pad', name: 'Refuel the ship', game: 'hold', x: 49, z: 8.5 },
+      { room: 'Reactor', name: 'Balance the power grid', game: 'valve', x: 84, z: 86.6 },
+      { room: 'Launch Pad', name: 'Refuel the ship', game: 'valve', x: 49, z: 8.5 },
       { room: 'Launch Pad', name: 'Inspect the landing legs', game: 'simon', x: 70, z: 20 },
+      { room: 'Launch Pad', name: 'Collect a regolith sample', game: 'scrub', x: 47, z: 20.5, next: 'Analyze a regolith sample', carry: 'sample' },
+      { room: 'Launch Pad', name: 'Re-aim the comms dish', game: 'aim', x: 54, z: 22.5, next: 'Confirm the Earth link', carry: 'drive' },
       { room: 'Rocket', name: 'Run the preflight checks', game: 'simon', x: 60, z: 9.4 },
-      { room: 'Solar Farm', name: 'Dust the solar panels', game: 'hold', x: 11, z: 10 },
-      { room: 'Solar Farm', name: 'Re-aim the arrays', game: 'order', x: 25, z: 22 },
-      { room: 'Observatory', name: 'Calibrate the telescope', game: 'simon', x: 98, z: 16.9 },
-      { room: 'Observatory', name: 'Download the star charts', game: 'swipe', x: 103, z: 25 },
-      { room: 'Ice Mine', name: 'Drill an ice core', game: 'hold', x: 104, z: 97 },
+      { room: 'Solar Farm', name: 'Dust the solar panels', game: 'scrub', x: 11, z: 10, next: 'Balance the power grid', carry: 'cell' },
+      { room: 'Solar Farm', name: 'Re-aim the arrays', game: 'aim', x: 25, z: 22 },
+      { room: 'Observatory', name: 'Calibrate the telescope', game: 'aim', x: 98, z: 16.9, next: 'Download the star charts', carry: 'drive' },
+      { room: 'Observatory', name: 'Download the star charts', game: 'swipe', x: 103, z: 25, next: 'Upload the star charts to Earth' },
+      { room: 'Ice Mine', name: 'Drill an ice core', game: 'hold', x: 104, z: 97, next: 'Melt the ice core for water', carry: 'ice' },
       { room: 'Ice Mine', name: 'Restart the excavator', game: 'wires', x: 113, z: 92 },
     ],
     vents: [ // in the pressurized ducts only: nobody vents out onto the regolith
@@ -335,7 +358,11 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'comms', room: 'Comms', name: 'Reboot the Earth uplink', game: 'wires', x: 57, z: 45.6 },
       { kind: 'meltdown', room: 'Reactor', name: 'Hold the SCRAM lever', x: 78.5, z: 96.4 },
       { kind: 'meltdown', room: 'Reactor', name: 'Hold the SCRAM lever', x: 89.2, z: 94 },
+      { kind: 'breach', room: 'Greenhouse', name: 'Patch the hull', game: 'valve', x: 68, z: 86.5 },
+      { kind: 'breach', room: 'Biolab', name: 'Patch the hull', game: 'valve', x: 79, z: 61.4 },
+      { kind: 'breach', room: 'Polaris Dorm', name: 'Patch the hull', game: 'valve', x: 40.5, z: 47.8 },
     ],
+    sabotages: ['lights', 'comms', 'meltdown', 'flare', 'breach'],
     screens: [
       { kind: 'cams', room: 'Comms', x: 57, z: 40.4 },
       { kind: 'admin', room: 'Hub', x: 55, z: 66.5 },
@@ -353,6 +380,32 @@ export const isMap = (id: unknown): id is MapId => typeof id === 'string' && Obj
 export const isFloor = (a?: Area) => !!a && a.kind !== 'water' && a.kind !== 'land'
 export const mainRects = (m: GameMap) => m.areas.filter((a, i) => a.name && a.name !== 'Hall' && m.areas.findIndex(b => b.name === a.name) === i)
 export const roomsOf = (m: GameMap) => [...new Set(m.stations.map(s => s.room))] // every room has a task: the doors you can lock
+export const hasAirlocks = (m: GameMap) => m.areas.some(a => a.zone === 'lock')
+export const doorRooms = (m: GameMap) => [...roomsOf(m), ...(hasAirlocks(m) ? [AIRLOCKS] : [])] // the doors sabotage: a room, or the airlocks (lockout)
+export const breachRooms = (m: GameMap) => (m.sabotages.includes('breach') ? m.fixes.filter(f => f.kind === 'breach').map(f => f.room) : [])
+
+// Task chains: for each station, which chain it's in (its first station), its step (0 = the first), how many steps
+// the chain has, and what you carry along it. Single tasks are chains of one.
+export type Link = { head: number; step: number; steps: number; carry?: Item }
+const links = new WeakMap<GameMap, Link[]>()
+export const chains = (m: GameMap) => links.get(m) ?? links.set(m, makeLinks(m)).get(m)!
+function makeLinks(m: GameMap): Link[] {
+  const index = new Map(m.stations.map((s, i) => [s.name, i]))
+  const out: Link[] = []
+  const pointed = new Set(m.stations.flatMap(s => (s.next === undefined ? [] : [index.get(s.next)])))
+  m.stations.forEach((s, head) => {
+    if (pointed.has(head)) return
+    const run = [head]
+    for (let n = s.next; n !== undefined && run.length < 10; n = m.stations[run.at(-1)!].next) run.push(index.get(n) ?? -1)
+    run.forEach((i, step) => i >= 0 && (out[i] = { head, step, steps: run.length, carry: s.carry }))
+  })
+  return out
+}
+// What a player with these unfinished stations is carrying: they're partway along a chain.
+export const carrying = (m: GameMap, todo: Iterable<number>): Item | undefined => {
+  const l = chains(m)
+  for (const i of todo) if (l[i]?.step) return l[i].carry
+}
 
 // The nearest point of a trail: how far it is, and the trail's height there. On the inside of a bend two legs are about
 // equally near at different heights along the trail (a metre apart at the spire stair's corners): taking the nearer

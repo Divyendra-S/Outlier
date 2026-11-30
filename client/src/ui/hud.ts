@@ -1,14 +1,29 @@
-import { MAPS, type GameMap } from '../../../shared/maps'
+import { ITEMS, MAPS, chains, type GameMap } from '../../../shared/maps'
 import type { PlayerInfo, RoomState } from '../../../shared/types'
 
 const $ = (id: string) => document.getElementById(id)!
-export const taskLabel = (m: GameMap, i: number) => `${m.stations[i].room}: ${m.stations[i].name}`
+// A step of a chain says which: "Melt the ice core for water (2/2)".
+const step = (m: GameMap, i: number) => {
+  const l = chains(m)[i]
+  return l && l.steps > 1 ? ` (${l.step + 1}/${l.steps})` : ''
+}
+export const taskLabel = (m: GameMap, i: number) => `${m.stations[i].room}: ${m.stations[i].name}${step(m, i)}`
+// What you're carrying, if you're partway along a chain: "with the ice core".
+export const carryLabel = (m: GameMap, i: number) => {
+  const l = chains(m)[i]
+  return l?.step && l.carry ? `with the ${ITEMS[l.carry]}` : ''
+}
 const li = (...kids: (string | Node)[]) => {
   const el = document.createElement('li')
   el.append(...kids)
   return el
 }
-const task = (m: GameMap, i: number) => li(Object.assign(document.createElement('b'), { textContent: m.stations[i].room }), m.stations[i].name)
+const task = (m: GameMap, i: number) => {
+  const item = li(Object.assign(document.createElement('b'), { textContent: m.stations[i].room }), m.stations[i].name + step(m, i))
+  const what = carryLabel(m, i)
+  if (what) item.append(Object.assign(document.createElement('small'), { textContent: what }))
+  return item
+}
 
 // Top-left: role, crew task bar, your task list. Bottom-right: the action buttons (main.ts lights them up as you aim).
 export function renderHud(r: RoomState, me: PlayerInfo | undefined) {

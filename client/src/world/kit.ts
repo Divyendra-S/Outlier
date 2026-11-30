@@ -34,6 +34,7 @@ export interface Theme {
   light: number // room light intensity
   relief?: (x: number, z: number) => number // m added to the ground at a grid corner where no area is: hills and craters (0 next to any area)
   update?: (t: number, eye: THREE.Vector3, look: THREE.Vector3, suited: boolean) => void // animation, every frame: where you are and look, whether you're in a space suit
+  cine?: { ship: THREE.Mesh[]; sky: THREE.Object3D; pad: [number, number]; ground: THREE.Material; earth: THREE.Vector3 } // the moon: what the ejection's launch shot reuses (launch.ts); earth: which way it hangs
 }
 
 // Hand-built surfaces, one mesh per material: quads from four [x, y, z] corners, counter-clockwise seen from the front.

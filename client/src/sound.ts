@@ -4,6 +4,7 @@ import type { MapId } from '../../shared/maps'
 // Every sound is synthesized here at load: no audio files. Positional ones use the listener on the camera.
 export const listener = new THREE.AudioListener()
 const ctx = listener.context
+export const audioCtx = ctx
 const out = listener.getInput()
 const RATE = ctx.sampleRate
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => ctx.resume()) // browsers start audio muted until a click
@@ -55,6 +56,25 @@ const SOUNDS = {
   // In a suit on the Moon there's no air to carry a sound: you hear your boots only through your own body, a dull thud.
   thud: make(0.3, t => (0.9 * thump(t) + 0.5 * sin(70, t)) * Math.exp(-t * 18)),
   hiss: make(1.4, t => 0.3 * hissy() * Math.min(1, t * 12) * Math.exp(-t * 2.2) + 0.12 * sin(880, t) * Math.exp(-t * 30)), // seals, valves: a suit on, an airlock
+  // The suit radio's squelch: a click as a channel opens or closes, a breath of hiss after it.
+  click: make(0.18, t => (t < 0.004 ? noise() : 0) + 0.35 * hissy() * Math.exp(-t * 28)),
+  // A geiger counter's tick: in a solar flare, out on the regolith, faster as it comes.
+  tick: make(0.03, t => (t < 0.0015 ? 1 : 0) * noise() + 0.5 * sin(3200, t) * Math.exp(-t * 400)),
+  // The flare warning: a slow rising whoop, twice.
+  siren: make(3.2, t => {
+    const u = t % 1.6
+    return 0.22 * square(2 * Math.PI * (420 * u + 260 * u * u)) * Math.min(1, u * 20, (1.6 - u) * 10)
+  }),
+  // A heartbeat: lub-dub, low and dull, felt more than heard.
+  beat: make(0.6, t => {
+    const thump = (u: number, k: number) => (u < 0 ? 0 : k * (sin(48, u) + 0.4 * sin(72, u)) * Math.exp(-u * 22) * Math.min(1, u * 400))
+    return 0.9 * (thump(t, 1) + thump(t - 0.26, 0.65)) + 0.15 * thump(t, 1) * noise()
+  }),
+  // A rocket: the engines lighting (a roar that builds), for the moon's ejection.
+  roar: make(5, t => {
+    const k = Math.min(1, t / 1.2) * Math.min(1, (5 - t) * 2)
+    return k * (2.2 * rumble(t) + 0.12 * noise() * (0.6 + 0.4 * Math.sin(t * 37))) * (0.7 + 0.3 * sin(9, t))
+  }),
 }
 export type Sound = keyof typeof SOUNDS
 
@@ -91,6 +111,14 @@ function start(buffer: AudioBuffer, volume: number, at?: { x: number; z: number 
   src.start()
   return src
 }
+
+// The radio's static: a loop of band-limited noise (voice.ts plays it under transmissions, louder with comms down).
+let staticLoop: AudioBuffer | undefined
+export const radioStatic = () =>
+  (staticLoop ??= make(3, (() => {
+    const lo = lowpass(0.5, noise), hi = lowpass(0.08, noise)
+    return () => (lo(0) - hi(0)) * (Math.random() < 0.002 ? 4 : 1)
+  })()))
 
 // A one-shot, optionally from a spot in the world. Skipped until audio is unlocked, so nothing piles up and plays at once.
 export function play(s: Sound, at?: { x: number; z: number }, volume = 1, loop = false) {
@@ -368,9 +396,22 @@ const breath = (() => {
 const breathVolume = new GainNode(ctx, { gain: 0 })
 breathVolume.connect(out)
 let breathing: AudioBufferSourceNode | undefined
+let breathFrom = 0 // ctx time the loop started
 export function breathe(on: boolean) {
-  if (on && !breathing && ctx.state === 'running') (breathing = new AudioBufferSourceNode(ctx, { buffer: breath, loop: true })).connect(breathVolume), breathing.start()
+  if (on && !breathing && ctx.state === 'running') (breathing = new AudioBufferSourceNode(ctx, { buffer: breath, loop: true })).connect(breathVolume), breathing.start(), (breathFrom = ctx.currentTime)
   breathVolume.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.3)
 }
+// How hard you're breathing out right now, 0..1, in step with the breath you hear (the visor mists as you do).
+export function exhale() {
+  const lengths = [4, 4.4, 3.7]
+  let u = breathing ? (ctx.currentTime - breathFrom) % 12.1 : (performance.now() / 1000) % 12.1
+  let k = 0
+  while (k < 2 && u >= lengths[k]) u -= lengths[k++]
+  const c = lengths[k]
+  return u > 0.4 * c && u < 0.9 * c ? Math.sin((Math.PI * (u - 0.4 * c)) / (0.5 * c)) ** 2 : 0
+}
+
+// Your heartbeat, alone in the dark: main.ts calls it once a beat.
+export const heartbeat = (volume: number) => play('beat', undefined, volume)
 
 export const toggleMute = () => listener.setMasterVolume(listener.getMasterVolume() ? 0 : 1)

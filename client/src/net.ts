@@ -17,7 +17,7 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 const DELAY = 100 // ms behind the server: two ticks
 let clock: number | undefined // our clock minus the server's, as of the quickest update lately
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
-type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[] }
+type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
@@ -62,7 +62,7 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
       c.group.add(nameTag(p.name, COLORS[p.color], data))
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [] }))
+      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }))
     }
     a.c.suit.color.setHex(COLORS[p.color])
     a.ghost = !!p.dead // other ghosts, as seen by a ghost
@@ -70,8 +70,9 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
   }
 }
 
-// Where the people you can see are (the server only sends you those): for voice and the admin map.
-export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(([id, a]) => ({ id, x: a.x, z: a.z }))
+// Where the people you can see are (the server only sends you those): for voice and the admin map. suit: in a space
+// suit, so on the radio.
+export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(([id, a]) => ({ id, x: a.x, z: a.z, suit: a.suit, ghost: a.ghost }))
 export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
 
 // Bodies fall where the kill happened and lie there until the next meeting.
@@ -106,12 +107,13 @@ socket.on('moves', (moves, at) => {
   const now = performance.now()
   clock = clock === undefined ? now - at : Math.min(now - at, clock + 0.5) // a quicker update takes over; a slower route creeps it up
   const seen = new Set<string>()
-  for (const [id, x, z, yaw, air = 0, suit = 0] of moves) {
+  for (const [id, x, z, yaw, air = 0, suit = 0, carry = ''] of moves) {
     const a = avatars.get(id)
     if (!a) continue
     seen.add(id)
-    Object.assign(a, { x, z, yaw })
+    Object.assign(a, { x, z, yaw, suit: !!suit })
     a.c.suited(!!suit)
+    a.c.carry(carry || undefined)
     const g = a.c.group
     const last = a.snaps.at(-1)
     if (!g.visible || !last || Math.hypot(x - last.x, z - last.z) > 3) {

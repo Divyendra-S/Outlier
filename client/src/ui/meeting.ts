@@ -13,7 +13,7 @@ const skip = $('m-skip') as HTMLButtonElement
 const input = $('m-input') as HTMLInputElement
 const camBtn = $('m-cam') as HTMLButtonElement
 const cluesBtn = $('m-clues') as HTMLButtonElement
-const EJECT_MS = 5000 // the end of the result stage is the ejection screen
+export const EJECT_MS = 5000 // the end of the result stage is the ejection screen
 let room: RoomState | undefined
 let endAt = 0 // this stage's end, on the local clock
 let openCluesCb: ((clips: ClueClip[]) => void) | undefined
@@ -28,6 +28,13 @@ export function setCluesOpener(cb: (clips: ClueClip[]) => void) {
 const player = (id?: string) => room?.players.find(p => p.id === id)
 const name = (id?: string) => player(id)?.name ?? 'Someone'
 const ejecting = () => room?.meeting?.stage === 'result' && endAt - performance.now() < EJECT_MS
+// The ejection screen, while it's up and someone was voted out: who, and ms into it (main.ts films the launch).
+export function ejection() {
+  const m = room?.meeting
+  if (!m?.ejected || !ejecting()) return
+  const p = player(m.ejected)
+  return { name: p?.name ?? 'Someone', color: p?.color ?? 8, ms: EJECT_MS - (endAt - performance.now()) }
+}
 const dots = (ids: string[]) =>
   ids.map(id => Object.assign(document.createElement('i'), { title: name(id), style: `background:${hex(COLORS[player(id)?.color ?? 8])}` }))
 
@@ -141,7 +148,7 @@ export function renderMeeting(r: RoomState) {
       b.onclick = () => socket.emit('vote', p.id)
 
       const row = Object.assign(document.createElement('span'), { className: 'card-row' })
-      row.append(p.name + (p.id === r.you ? ' (you)' : ''), m.voted.includes(p.id) ? ' ✓' : '', ...dots(votersFor(p.id)))
+      row.append(p.name + (p.id === r.you ? ' (you)' : p.bot ? ' (bot)' : ''), m.voted.includes(p.id) ? ' ✓' : '', ...dots(votersFor(p.id)))
       b.append(row)
 
       const showCam = !!p.cam && (me?.dead || !p.dead)

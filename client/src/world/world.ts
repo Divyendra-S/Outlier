@@ -158,7 +158,7 @@ export function buildWorld(id: MapId) {
   const lights = mainRects(m).map(a => {
     const light = new THREE.PointLight(a.color, theme.light, Math.max(a.w, a.d), 1) // range-capped: no shadows, so keep light from leaking through walls; decay 1 reaches the walls of a big room
     light.position.set(a.x + a.w / 2, a.y + (a.kind === 'cave' ? 2.4 : 2.8), a.z + a.d / 2)
-    light.userData = { color: a.color, intensity: theme.light }
+    light.userData = { color: a.color, intensity: theme.light, room: a.name, lock: a.zone === 'lock' }
     group.add(light)
     return light
   })
@@ -254,7 +254,7 @@ export function buildWorld(id: MapId) {
     if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !o.userData.noShadow)
   })
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}) }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), cine: theme.cine }
 }
 
 // Free the GPU side of a world we're leaving.

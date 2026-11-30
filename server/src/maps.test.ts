@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAPS, STEP, grid, height, roomsOf } from '../../shared/maps'
+import { MAPS, STEP, breachRooms, chains, grid, height, mainRects, roomsOf } from '../../shared/maps'
 
 // Catches layout typos: a panel inside a wall, a room you can't walk to, a ledge in the only way there.
 for (const [id, m] of Object.entries(MAPS))
@@ -84,4 +84,29 @@ for (const [id, m] of Object.entries(MAPS).filter(([, m]) => m.areas.some(a => a
       }
     for (const [name, sides] of locks) assert.deepEqual([...sides].sort(), ['air', 'vacuum'], `${name} doesn't lead from the base outside`)
     assert.ok(locks.size >= 2, 'at least two airlocks')
+  })
+
+// Task chains, minigame variety and each map's sabotages.
+for (const [id, m] of Object.entries(MAPS))
+  test(`map ${id}: chains lead somewhere, few "hold" tasks, the sabotages it lists can be fixed`, () => {
+    const names = new Set(m.stations.map(s => s.name))
+    assert.equal(names.size, m.stations.length, 'station names are unique (chains name the next step)')
+    const links = chains(m)
+    m.stations.forEach((s, i) => {
+      if (s.next !== undefined) assert.ok(names.has(s.next), `${s.name} leads to ${s.next}, which isn't a station`)
+      assert.ok(links[i], `${s.name} is in a loop`)
+      if (links[i].steps > 1 && links[i].step === 0) assert.ok(s.carry, `${s.name} starts a chain but carries nothing`)
+    })
+    assert.ok(m.stations.filter((_, i) => links[i].steps === 1).length >= 7, 'enough single tasks for the most a player can be dealt')
+    assert.ok(m.stations.some(s => s.next), 'at least one chain')
+    assert.ok(m.stations.filter(s => s.game === 'hold').length <= m.stations.length / 5, 'at most 1 in 5 stations is the hold game')
+    const out = m.areas.some(a => a.zone === 'vacuum')
+    assert.ok(m.sabotages.includes('lights') && m.sabotages.includes('comms') && m.sabotages.includes('meltdown'))
+    assert.equal(m.sabotages.includes('flare'), out, 'a solar flare needs somewhere outside')
+    if (m.sabotages.includes('breach')) {
+      const rooms = breachRooms(m)
+      assert.ok(rooms.length >= 2)
+      for (const f of m.fixes.filter(f => f.kind === 'breach')) assert.ok(f.game, `${f.room}'s breach panel needs a game`)
+      for (const r of rooms) assert.ok(mainRects(m).some(a => a.name === r && !a.zone), `${r} is a pressurized module`)
+    }
   })

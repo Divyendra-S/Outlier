@@ -9,22 +9,25 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { LUNAR_G, MAPS, grid, roomsOf, type MapId } from '../../shared/maps'
-import { COLORS, DEFAULTS, DOORS_MS, END_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type MapId } from '../../shared/maps'
+import { AIRLOCKS, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
 import { GRAVITY, Player } from './player'
 import { FinishShader, GRADES, adaptive } from './post'
-import { ambient, ambientOn, breathe, listener, outside, play, toggleMute } from './sound'
+import { ambient, ambientOn, breathe, exhale, heartbeat, listener, outside, play, toggleMute } from './sound'
 import { renderHud, splash, taskLabel } from './ui/hud'
 import { flipVoice, renderRoom } from './ui/lobby'
-import { renderMeeting, setCluesOpener } from './ui/meeting'
+import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
+import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
 import { adminMap, mapMarks, mapYou, showMap, toggleMap } from './ui/minimap'
 import { updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
 import { useRenderer } from './world/kit'
+import { launch, type Launch } from './world/launch'
+import { bootPrints } from './world/prints'
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
@@ -47,7 +50,8 @@ const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
 // The frame: the world and your arms into multisampled HDR buffers (smooth edges), bloom off the bright parts, tone
 // mapping, then the finish: the map's grade, vignette, grain.
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }))
-composer.addPass(new RenderPass(scene, camera))
+const scenePass = new RenderPass(scene, camera)
+composer.addPass(scenePass)
 const handsScene = new THREE.Scene()
 const handsPass = new RenderPass(handsScene, camera)
 handsPass.clear = false
@@ -59,6 +63,45 @@ const finish = new ShaderPass(FinishShader)
 composer.addPass(finish)
 const quality = adaptive(renderer, composer)
 
+let exertion = 0 // 0..1: how hard you're breathing in the suit
+let wasAloft = false
+let frost = 0 // 0..1 on the visor
+let flaring = 0 // 0..1: the flare's light, eased
+let alone = 0 // s alone in the dark
+let beatIn = 0 // s to the next heartbeat
+let beat = 0 // 1 on a heartbeat, fading
+let launching = false // the ejection shot is running
+let hissAt = 0 // ms: the breach's next hiss
+
+// A breached module fills with vapour (its air, freezing as it goes): drifting, rising, round the room.
+let vapour: THREE.Points | undefined
+const puff = (() => {
+  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  grad.addColorStop(0, 'rgba(255,255,255,0.9)')
+  grad.addColorStop(1, 'rgba(255,255,255,0)')
+  g.fillStyle = grad
+  g.fillRect(0, 0, 64, 64)
+  return new THREE.CanvasTexture(c)
+})()
+function breachVapour(room?: string) {
+  if (vapour) scene.remove(vapour), vapour.geometry.dispose(), (vapour.material as THREE.Material).dispose(), (vapour = undefined)
+  const a = room && map.areas.find(a => a.name === room)
+  if (!a) return
+  const { at, h } = grid(map)
+  const base: number[] = []
+  for (let i = 0; base.length < 160 * 3 && i < 4000; i++) {
+    const x = a.x + Math.random() * a.w, z = a.z + Math.random() * a.d
+    if (at(Math.floor(x), Math.floor(z))?.name === room) base.push(x, (h(x, z) ?? a.y) + 0.2 + Math.random() * 2.2, z)
+  }
+  const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(base), 3))
+  vapour = new THREE.Points(geo, new THREE.PointsMaterial({ map: puff, size: 1.8, color: 0xdde8f0, transparent: true, opacity: 0.16, depthWrite: false }))
+  vapour.userData = { base: new Float32Array(base), x: a.x + a.w / 2, z: a.z + a.d / 2 }
+  vapour.frustumCulled = false
+  scene.add(vapour)
+}
+
 // The map: built at load, rebuilt when the host picks another one in the lobby.
 let mapId: MapId
 let map = MAPS.cyberpunk
@@ -67,13 +110,20 @@ let doorTrees = new Map<string, Octree>()
 let sealTree: Octree | undefined // the airlocks' outer doors (the moon): shut to you without a space suit
 let suited = false // in a space suit
 let camViews: THREE.PerspectiveCamera[] = [] // the security cameras
+let prints: ReturnType<typeof bootPrints> | undefined // boot prints in the regolith (maps with an outside)
+let cine: Launch | undefined // the moon's ejection shot, made the first time it's needed
 function load(id: MapId) {
   if (world) scene.remove(world.group), dispose(world.group), world.backdrop.dispose()
+  if (prints) scene.remove(prints.mesh), prints.dispose(), (prints = undefined)
+  cine?.dispose()
+  cine = undefined
+  breachVapour()
   mapId = id
   map = MAPS[id]
   world = buildWorld(id)
   scene.add(world.group)
   scene.background = world.backdrop
+  if (MAPS[id].areas.some(a => a.zone === 'vacuum')) scene.add((prints = bootPrints(grid(MAPS[id]).h)).mesh)
   dress(id, world.backdrop) // the crew's helmets reflect this sky
   const g = GRADES[id]
   finish.uniforms.lift.value.set(...g.lift)
@@ -135,7 +185,7 @@ const showPrompt = (text: string) => {
 const alertBox = $('alert')
 $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => (overlay.hidden = true))
-player.controls.addEventListener('unlock', () => (overlay.hidden = busy() || state?.phase === 'meeting')) // panels and meetings free the mouse too
+player.controls.addEventListener('unlock', () => (overlay.hidden = busy() || state?.phase === 'meeting' || replayOpen())) // panels, meetings and the replay free the mouse too
 document.addEventListener('pointerlockerror', () => (overlay.hidden = false))
 
 // What the server has told this player (only what they're allowed to know)
@@ -144,7 +194,7 @@ let me: PlayerInfo | undefined
 let todo = new Set<number>()
 let killReadyAt = 0
 let sabReadyAt = 0
-let meltdownAt = 0
+let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach
 let doorsAt = 0
 let fixOpen: number | undefined // the fix panel on screen
 let watching: 'cams' | 'admin' | undefined // at the security monitor or the admin table
@@ -189,13 +239,14 @@ function aim() {
   report = living ? data.body : undefined
   button = living && !!data.button
   const s = state?.sabotage
-  fix = living && data.fix !== undefined && map.fixes[data.fix].kind === s?.kind ? data.fix : undefined
+  fix = living && data.fix !== undefined && fixes(map.fixes[data.fix]) ? data.fix : undefined
+  const critical = s?.kind === 'meltdown' || s?.kind === 'flare' || s?.kind === 'breach'
   screen = state && state.phase !== 'meeting' ? data.watch : undefined
   ride = data.lift && state?.phase !== 'meeting' && !player.lift.length ? liftRide() : undefined
   rack = !!data.suit && !player.ghost && state?.phase !== 'meeting'
   // In an airlock without a suit, at the outer door: say why it won't open.
   const { at } = grid(map), p = camera.position
-  const shut = !suited && !player.ghost && at(Math.floor(p.x), Math.floor(p.z))?.zone === 'lock' && world.seals.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 2.2)
+  const shut = (!suited || lockout()) && !player.ghost && at(Math.floor(p.x), Math.floor(p.z))?.zone === 'lock' && world.seals.some(([x, z]) => Math.hypot(x - p.x, z - p.z) < 2.2)
   const hiding = state?.vent
   vent = living && me?.saboteur && hiding === undefined ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
   showPrompt(
@@ -203,18 +254,18 @@ function aim() {
     : victim ? `[Q] Kill ${victim.name}`
     : report ? '[R] Report body'
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
-    : button ? (s?.kind === 'meltdown' ? 'No meetings during a meltdown' : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
+    : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : 'meltdown'}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
     : vent >= 0 ? '[V] Vent'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
     : screen ? `[E] ${screen === 'cams' ? 'Security cameras' : 'Admin map'}`
     : rack ? `[E] ${suited ? 'Hang up your space suit' : 'Put on a space suit'}`
     : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? `up to ${map.lift?.to ?? 'the sky deck'}` : 'down'}`
-    : shut ? 'Vacuum outside: put on a space suit at the rack'
+    : shut ? (lockout() ? 'Outer doors sealed: airlock lockout' : 'Vacuum outside: put on a space suit at the rack')
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
   const sabIn = secsTo(sabReadyAt)
-  act('a-use', station !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && s?.kind !== 'meltdown'))
+  act('a-use', station !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim, killIn)
@@ -227,11 +278,20 @@ function aim() {
   setText(alertBox, [
     s?.kind === 'lights' && `Lights out: reset the breakers in ${where('lights')}`,
     s?.kind === 'comms' && `Comms down: reboot them in ${where('comms')}`,
-    s?.kind === 'meltdown' && `MELTDOWN in ${secsTo(meltdownAt)}s: hold both ${where('meltdown')} panels at once (${s.held}/2)`,
-    d && `${d.room} doors locked (${secsTo(doorsAt)}s)`,
+    s?.kind === 'meltdown' && `MELTDOWN in ${secsTo(sabEndAt)}s: hold both ${where('meltdown')} panels at once (${s.held}/2)`,
+    s?.kind === 'flare' && `SOLAR FLARE in ${secsTo(sabEndAt)}s: get inside, or into an airlock`,
+    s?.kind === 'breach' && `HULL BREACH in ${s.room}: patch it in ${secsTo(sabEndAt)}s, or get out (a space suit protects you)`,
+    d && (d.room === AIRLOCKS ? `Airlocks sealed (${secsTo(doorsAt)}s)` : `${d.room} doors locked (${secsTo(doorsAt)}s)`),
   ].filter(Boolean).join(' · '))
   alertBox.hidden = !playing || !alertBox.textContent
 }
+
+// A fix panel for what's broken right now (a breach: that module's panel).
+const fixes = (f: (typeof map.fixes)[number]) => {
+  const s = state?.sabotage
+  return f.kind === s?.kind && (!s.room || f.room === s.room)
+}
+const lockout = () => state?.phase === 'playing' && state.doors?.room === AIRLOCKS
 
 // Lights and comms: a minigame at the panel. Reactor: keep the panel open (that's holding it) until both are held.
 function useFix(i: number) {
@@ -245,19 +305,30 @@ function useFix(i: number) {
   player.controls.unlock()
 }
 
+// The map's sabotages: one system at a time, or a room's doors (on the Moon, every airlock: the lockout). A flare and a
+// lockout never overlap, or the flare would be a sure kill.
 function openSabotage() {
   const wait = secsTo(sabReadyAt)
+  const s = state?.sabotage
   const pick = (text: string, kind: Sabotage | 'doors', room?: string) =>
-    el('button', { textContent: text, disabled: wait > 0 || (kind !== 'doors' && !!state?.sabotage), onclick: () => (socket.emit('sabotage', kind, room), resume()) })
+    el('button', {
+      textContent: text,
+      disabled: wait > 0 || (kind !== 'doors' && !!s) || (kind === 'flare' && lockout()) || (room === AIRLOCKS && s?.kind === 'flare'),
+      onclick: () => (socket.emit('sabotage', kind, room), resume()),
+    })
   const row = (...kids: Node[]) => {
     const d = el('div', { className: 'row' })
     d.append(...kids)
     return d
   }
+  const has = (k: Sabotage) => map.sabotages.includes(k)
+  const systems: [Sabotage, string][] = [['lights', 'Lights out'], ['meltdown', `${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`], ['comms', 'Comms down'], ['flare', 'Solar flare']]
+  const breach = breachRooms(map)
   openTask(wait > 0 ? `Sabotage (ready in ${wait}s)` : 'Sabotage', [
-    row(pick('Lights out', 'lights'), pick(`${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`, 'meltdown'), pick('Comms down', 'comms')),
-    el('p', { textContent: `Lock a room's doors for ${DOORS_MS / 1000}s` }),
-    row(...roomsOf(map).map(r => pick(r, 'doors', r))),
+    row(...systems.filter(([k]) => has(k)).map(([k, label]) => pick(label, k))),
+    ...(breach.length ? [el('p', { textContent: 'Hull breach: a module loses its air (unsuited, get out or patch it)' }), row(...breach.map(r => pick(r, 'breach', r)))] : []),
+    el('p', { textContent: `Lock a room's doors for ${DOORS_MS / 1000}s` + (hasAirlocks(map) ? `, or every airlock for ${LOCKOUT_MS / 1000}s` : '') }),
+    row(...roomsOf(map).map(r => pick(r, 'doors', r)), ...(hasAirlocks(map) ? [pick('All airlocks', 'doors', AIRLOCKS)] : [])),
   ])
   player.controls.unlock()
 }
@@ -371,10 +442,12 @@ renderer.setAnimationLoop(t => {
   const here = grid(map).at(Math.floor(camera.position.x), Math.floor(camera.position.z))
   const out = here?.zone === 'vacuum'
   if (!player.ghost && out) suit(true) // only a teleport could get you out here bare: it's on
-  if (!player.ghost && here && !here.zone && suited) suit(false)
+  const breach = state?.phase === 'playing' && state.sabotage?.kind === 'breach' ? state.sabotage.room : undefined
+  if (!player.ghost && here && !here.zone && suited && !breach) suit(false) // in a breach you keep it on: you may be going in to help
   player.gravity = out ? LUNAR_G : GRAVITY
   player.hop = out
-  player.seal = suited || player.ghost ? undefined : sealTree
+  player.seal = player.ghost || (suited && !lockout()) ? undefined : sealTree // the lockout seals them, suit or not
+  player.breach = breach && !suited && !player.ghost ? doorTrees.get(breach) : undefined // its doors open for a suit
   if (!hiding) player.update(dt) // frozen in a vent
   const moved = Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z)
   lastEye.copy(camera.position)
@@ -382,6 +455,10 @@ renderer.setAnimationLoop(t => {
   if (moved < 1) stride += moved * STRIDE * (out ? 0.55 : 1) // not a teleport; on the Moon, long slow strides
   const under = here?.kind
   const aloft = player.air > 0.05
+  // Breathing hard in the suit: hops and long walks outside, easing off at rest. The visor mists as you breathe out.
+  if (aloft && !wasAloft) exertion += 0.12
+  wasAloft = aloft
+  exertion = Math.min(1, Math.max(0, exertion + (out && moved > 0.001 ? dt * 0.03 : -dt * 0.05) + (player.landed > 1 ? 0.08 : 0)))
   if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
     play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, out ? 0.35 : 0.15) // leaf litter; planks and rock knock; in a suit, just a thud through your body
   if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
@@ -390,6 +467,12 @@ renderer.setAnimationLoop(t => {
   const helmet = suited && !player.ghost
   if (helmet !== wasSuited) (wasSuited = helmet), document.body.classList.toggle('suited', helmet), breathe(helmet), arms.gloves(helmet)
   if (out !== wasOut) (wasOut = out), outside(out)
+  // The visor: mist with each breath out (more the harder you're breathing); frost creeping in down in the ice mine,
+  // where the sun never reaches, melting back once you're out of it.
+  frost = helmet ? Math.min(1, Math.max(0, frost + (here?.name === 'Ice Mine' ? dt / 10 : -dt / 6))) : 0
+  finish.uniforms.mist.value = helmet ? exhale() * (0.08 + 0.6 * exertion) : 0
+  finish.uniforms.frost.value = frost
+  finish.uniforms.aspect.value = innerWidth / innerHeight
 
   arms.group.visible = !hiding && overlay.hidden === true
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
@@ -399,13 +482,40 @@ renderer.setAnimationLoop(t => {
   punch = Math.max(0, punch - dt * 4)
 
   // Sabotage you can see: lights out kills the room lights (a dying flicker), a meltdown pulses them red.
+  // A lockout turns the airlocks' lights red; a breached module's lights stutter, tinged red.
   const s = state?.phase === 'playing' ? state.sabotage?.kind : undefined
   const pulse = 0.55 + 0.45 * Math.sin(t / 150)
+  const sealed = lockout()
   for (const l of world.lights) {
-    l.color.setHex(s === 'meltdown' ? 0xff2020 : l.userData.color)
-    l.intensity = l.userData.intensity * (s === 'lights' ? (Math.random() < 0.02 ? 0.5 : 0.04) : s === 'meltdown' ? pulse : 1)
+    const leak = l.userData.room === breach
+    l.color.setHex(s === 'meltdown' || (sealed && l.userData.lock) || leak ? 0xff2020 : l.userData.color)
+    l.intensity = l.userData.intensity * (s === 'lights' ? (Math.random() < 0.02 ? 0.5 : 0.04) : s === 'meltdown' || (sealed && l.userData.lock) ? pulse : leak ? (Math.random() < 0.08 ? 0.15 : 0.7) : 1)
   }
   arms.light.intensity = arms.light.userData.intensity * (s === 'lights' ? 0.25 : 1) // your own arms go dark with the room
+
+  // A solar flare: the light goes harsh and white as it comes (most of all out on the regolith), and outside your suit's
+  // geiger counter ticks, faster and faster.
+  const flareLeft = s === 'flare' ? Math.max(0, sabEndAt - performance.now()) / FLARE_MS : 1
+  flaring += ((s === 'flare' ? (out ? 0.55 : 0.25) + (out ? 0.45 : 0.15) * (1 - flareLeft) : 0) - flaring) * Math.min(1, dt * 2)
+  const g = GRADES[mapId], k = flaring
+  finish.uniforms.saturation.value = g.saturation * (1 - 0.5 * k)
+  finish.uniforms.contrast.value = g.contrast * (1 + 0.3 * k)
+  finish.uniforms.gain.value.set(g.gain[0] + 0.3 * k, g.gain[1] + 0.28 * k, g.gain[2] + 0.2 * k)
+  if (s === 'flare' && out && !player.ghost && Math.random() < dt * (3 + 30 * (1 - flareLeft))) play('tick', undefined, 0.3)
+  if (vapour) {
+    const p = vapour.geometry.attributes.position as THREE.BufferAttribute, base = vapour.userData.base as Float32Array
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, base[i * 3] + Math.sin(t / 1300 + i) * 0.5, base[i * 3 + 1] + ((t / 2500 + i * 0.37) % 1) * 1.2, base[i * 3 + 2] + Math.cos(t / 1700 + i * 1.3) * 0.5)
+    p.needsUpdate = true
+    if (t > hissAt && Math.hypot(camera.position.x - vapour.userData.x, camera.position.z - vapour.userData.z) < 16) (hissAt = t + 1400), play('hiss', { x: vapour.userData.x, z: vapour.userData.z }, 0.7)
+  }
+
+  // Alone in the dark: the lights out and nobody alive in sight for a while, you hear your heart, quickening, and the
+  // edges of your view pulse with it. Only what you can see counts: it never knows where anyone else is.
+  const dark = state?.phase === 'playing' && s === 'lights' && !me?.dead && !hiding
+  alone = dark && !seen().some(o => !o.ghost && Math.hypot(o.x - camera.position.x, o.z - camera.position.z) < fog.far + 1) ? alone + dt : 0
+  if (alone > 8 && (beatIn -= dt) <= 0) heartbeat(0.5 + Math.min(0.4, (alone - 8) / 40)), (beatIn = 60 / (62 + Math.min(48, (alone - 8) * 2.5))), (beat = 1)
+  beat = Math.max(0, beat - dt * 3)
+  finish.uniforms.darkness.value = 1.25 + beat * 0.4
 
   mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
   for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
@@ -419,11 +529,26 @@ renderer.setAnimationLoop(t => {
   camera.updateProjectionMatrix()
 
   updateAvatars(dt, t / 1000)
-  world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost)
+  world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
   aim()
-  if (watching === 'cams' && !camsBox.classList.contains('off')) renderCams()
+  // Voted out on the Moon: everyone watches the ship launch with them aboard, in its own little scene.
+  const ej = mapId === 'moon' && state?.phase === 'meeting' && world.cine ? ejection() : undefined
+  if (ej) {
+    cine ??= launch(world)
+    if (!launching) (launching = true), play('roar', undefined, 0.9)
+    cine.update(ej.ms, innerWidth / innerHeight)
+    scenePass.scene = cine.scene
+    scenePass.camera = cine.camera
+    handsPass.enabled = false
+    composer.render()
+    scenePass.scene = scene
+    scenePass.camera = camera
+    handsPass.enabled = true
+  } else if (watching === 'cams' && !camsBox.classList.contains('off')) renderCams()
   else composer.render()
   if (isCluesOpen()) tickClues(dt)
+  if (!ej) launching = false
+  if (!!ej !== document.body.classList.contains('cine')) document.body.classList.toggle('cine', !!ej) // no crosshair or visor on the shot
 })
 
 setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
@@ -441,7 +566,7 @@ socket.on('room', r => {
   todo = new Set(r.tasks)
   killReadyAt = performance.now() + r.killIn
   sabReadyAt = performance.now() + r.sabIn
-  meltdownAt = performance.now() + (r.sabotage?.endIn ?? 0)
+  sabEndAt = performance.now() + (r.sabotage?.endIn ?? 0)
   doorsAt = performance.now() + (r.doors?.endIn ?? 0)
   renderRoom(r)
   renderHud(r, me)
@@ -460,21 +585,33 @@ socket.on('room', r => {
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing'
   for (const c of world.consoles) lit(c, hint(c.userData.station)), (c.userData.marker.visible = hint(c.userData.station))
-  for (const c of world.fixes) lit(c, map.fixes[c.userData.fix].kind === s, 3), (c.userData.marker.visible = map.fixes[c.userData.fix].kind === s)
-  mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(f => f.kind === s))
-  for (const [room, mesh] of world.doors) mesh.visible = r.doors?.room === room
+  for (const c of world.fixes) lit(c, fixes(map.fixes[c.userData.fix]), 3), (c.userData.marker.visible = fixes(map.fixes[c.userData.fix]))
+  mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(fixes))
+  const leak = r.phase === 'playing' && s === 'breach' ? r.sabotage?.room : undefined
+  for (const [room, mesh] of world.doors) mesh.visible = r.doors?.room === room || leak === room
   player.door = r.doors && doorTrees.get(r.doors.room)
+  if (leak !== old?.sabotage?.room || (leak && !vapour)) breachVapour(leak)
+  arms.carry(r.phase === 'playing' ? carrying(map, todo) : undefined)
+  replayRoom(r)
   ambientOn(r.phase === 'playing')
-  const alarm = r.phase === 'playing' && s === 'meltdown'
+  document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
+  const alarm = r.phase === 'playing' && (s === 'meltdown' || s === 'flare' || s === 'breach')
   document.body.classList.toggle('alarm', alarm)
   if (alarm && !klaxon) klaxon = play('klaxon', undefined, 0.6, true)
   if (!alarm && klaxon) klaxon.stop(), (klaxon = undefined)
   const was = old?.sabotage?.kind
   if (s !== was && (s === 'lights' || s === 'comms')) play('down')
+  if (s !== was && s === 'flare') play('siren', undefined, 0.7)
+  if (s !== was && s === 'breach') play('alarm')
   if (was && !s && r.phase === 'playing') play('task') // fixed
   if ((r.doors && !old?.doors) || (old && r.vent !== old.vent)) play('clank') // doors slam; your vent lid
   if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s && taskOpen()) resume() // someone else fixed it
   if (r.phase !== prev) announce(r, prev)
+})
+socket.on('prints', (list, from) => prints?.add(list, from))
+socket.on('replay', r => {
+  setReplay(r)
+  if (state) renderRoom(state) // "watch last round" in the lobby
 })
 
 function announce(r: RoomState, prev?: RoomState['phase']) {
@@ -496,7 +633,17 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
     splash('CREW', `Finish your tasks. ${n} saboteur${n === 1 ? ' is' : 's are'} among you.`, '', 4000)
   } else if (r.phase === 'over') {
     const sabs = r.players.filter(p => p.saboteur).map(p => p.name)
-    splash(r.winner === 'crew' ? 'CREW WINS' : 'SABOTEURS WIN', `Saboteurs: ${sabs.join(', ') || 'left the game'}`, r.winner === 'crew' ? '' : 'sab', END_MS)
+    splash(r.winner === 'crew' ? 'CREW WINS' : 'SABOTEURS WIN', `Saboteurs: ${sabs.join(', ') || 'left the game'}`, r.winner === 'crew' ? '' : 'sab', 3500)
+    // then the replay, till the host takes everyone back to the lobby
+    setTimeout(() => {
+      if (state?.phase !== 'over' || !hasReplay()) return
+      openReplay()
+      overlay.hidden = true
+      player.controls.unlock()
+    }, 3500)
+  } else if (r.phase === 'lobby' && prev === 'over') {
+    closeReplay()
+    if (!player.controls.isLocked) overlay.hidden = false
   }
 }
 
@@ -508,9 +655,11 @@ function hit() {
   setTimeout(() => document.body.classList.remove('hit'), 600) // it shares ::after with the ghost tint
 }
 
-socket.on('killed', by => {
+socket.on('killed', (by, cause) => {
   if (busy()) resume()
-  splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
+  if (cause === 'flare') splash('CAUGHT IN THE FLARE', 'The radiation got you out on the regolith. Finish your tasks as a ghost.', 'sab', 4000)
+  else if (cause === 'breach') splash('NO AIR', `${state?.sabotage?.room ?? 'The module'} lost its air with you in it. Finish your tasks as a ghost.`, 'sab', 4000)
+  else splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
 })
 socket.on('teleport', (x, z) => {
   player.teleport(x, z)
@@ -518,7 +667,7 @@ socket.on('teleport', (x, z) => {
 })
 socket.on('lost', () => state && location.reload()) // back after the server restarted: to the menu (the ?room= link survives)
 setInterval(() => {
-  updateVoice(state, camera.position.x, camera.position.z)
+  updateVoice(state, camera.position.x, camera.position.z, suited && !player.ghost)
   if (watching) watchTick()
 }, 250)
 setInterval(() => {

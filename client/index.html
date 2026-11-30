@@ -113,7 +113,8 @@
       progress::-webkit-progress-value { background: var(--ok); transition: width 0.4s; }
       progress::-moz-progress-bar { background: var(--ok); }
       #tasks { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 12px; }
-      #tasks li { display: grid; grid-template-columns: 74px 1fr; gap: 8px; }
+      #tasks li { display: grid; grid-template-columns: 74px 1fr; gap: 0 8px; }
+      #tasks li small { grid-column: 2; color: var(--warn); font-size: 10px; letter-spacing: 0.06em; }
       #tasks b { color: var(--dim); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #map { position: fixed; right: 16px; top: 16px; width: 256px; padding: 8px 10px 8px; pointer-events: none; }
       .map-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 1px 6px; }
@@ -148,6 +149,10 @@
       #visor span { position: absolute; top: 9%; font: 500 10px var(--mono); letter-spacing: 0.12em; color: #b4ccffaa; text-shadow: 0 0 6px #6a9aff80; }
       #visor .l { left: 13%; } #visor .r { right: 13%; text-align: right; }
       body.suited #visor { display: block; }
+      /* comms down: the visor's readouts stutter, and the link light goes */
+      @media (prefers-reduced-motion: no-preference) { body.comms #visor span { animation: stutter 1.3s steps(1) infinite; } }
+      @keyframes stutter { 10%, 14%, 52%, 55%, 80% { opacity: 0.1; } 12%, 53%, 82% { opacity: 1; transform: translateX(2px); } }
+      body.comms #visor .r::after { content: ' ✕ NO LINK'; color: #ff6a7a; }
       body.hit::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(transparent 30%, #ff0022aa); animation: hit 0.6s ease-out forwards; }
       @keyframes hit { to { opacity: 0; } }
       #splash { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; background: radial-gradient(ellipse, #000000d0, transparent 65%); }
@@ -168,7 +173,7 @@
       #game { position: relative; width: 380px; height: 260px; display: grid; place-content: center; justify-items: center; gap: 12px; user-select: none; }
       #game svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       #game progress { width: 300px; height: 14px; }
-      #game p { margin: 0; color: #c4c2c9; font-size: 12px; }
+      #game p { margin: 0; color: #c4c2c9; font-size: 12px; text-align: center; }
       .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
       .wire { position: absolute; width: 40px; height: 30px; padding: 0; border: 0; border-radius: 2px; }
       .wire.l { left: 0; } .wire.r { right: 0; }
@@ -189,6 +194,23 @@
       .switches { display: flex; gap: 14px; }
       .switches input { appearance: none; width: 40px; height: 80px; margin: 0; padding: 0; border: 1px solid #ffffff40; border-radius: 2px; background: linear-gradient(#15151c 50%, var(--bad) 50%); cursor: pointer; }
       .switches input:checked { background: linear-gradient(var(--ok) 50%, #15151c 50%); }
+      #game canvas { display: block; border: 1px solid var(--rule); border-radius: 2px; cursor: crosshair; }
+      .scrub { position: relative; width: 320px; height: 190px; }
+      .scrub canvas { position: absolute; inset: 0; }
+      #game .scrub canvas:last-child { cursor: grab; }
+      #game canvas.dial, .dial { width: 300px; }
+      .dial { appearance: none; height: 30px; padding: 0; border-radius: 15px; background: #15151c; }
+      .dial::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px #ffffff22; cursor: grab; }
+      .dial::-moz-range-thumb { width: 30px; height: 30px; border: 0; border-radius: 50%; background: var(--ink); cursor: grab; }
+      #game .spectrum svg, #game .spectra svg { position: static; display: block; }
+      .spectrum polyline, .spectra polyline { fill: none; stroke-width: 2; stroke-linejoin: round; }
+      .spectrum { padding: 4px 6px; border: 1px solid var(--warn); background: #ffc43d14; }
+      .spectrum polyline { stroke: var(--warn); }
+      .spectra { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .spectra button { display: grid; justify-items: center; gap: 2px; padding: 4px 6px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+      .spectra polyline { stroke: var(--ink); }
+      .spectra button.bad { background: var(--bad); }
+      #game:has(.spectra) { height: auto; }
 
       /* Security cameras and the admin map */
       #cams { position: fixed; inset: 0; display: grid; grid-template: 1fr 1fr / 1fr 1fr; pointer-events: none; background: repeating-linear-gradient(transparent 0 2px, #00000030 2px 4px); }
@@ -204,6 +226,49 @@
       body:has(#cams:not([hidden])) :is(#hud, #map, #actions, #prompt, #crosshair) { visibility: hidden; }
       .admin text { font: 800 2.4px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #fff; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000a; stroke-width: 0.5px; }
       .admin g circle { fill: var(--ok); stroke: #000; stroke-width: 0.3px; }
+
+      /* Replay, after a round */
+      body.cine #crosshair, body.cine #visor, body.cine #prompt { display: none !important; }
+      #replay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax #000000b0; width: min(1180px, 96vw); max-height: 94vh; box-sizing: border-box; display: grid; grid-template-rows: auto 1fr auto auto; gap: 12px; padding: 18px 22px; }
+      .r-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+      .r-head h2 { margin: 0; font: 800 30px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; }
+      .r-body { display: grid; grid-template-columns: 1fr 280px; gap: 18px; min-height: 0; }
+      .r-map svg { display: block; width: 100%; height: auto; max-height: 62vh; }
+      .replay-plan text { font: 800 2.2px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #ffffff99; text-anchor: middle; dominant-baseline: middle; }
+      .replay-plan circle.dead { fill-opacity: 0.25; stroke-dasharray: 0.5 0.4; }
+      .replay-plan circle.vent { stroke: #fff; stroke-dasharray: 0.6 0.4; fill-opacity: 0.5; }
+      .replay-plan .mark path { stroke-width: 0.55; stroke-linecap: round; }
+      .replay-plan .kill path { stroke: var(--bad); }
+      .replay-plan .death path { stroke: var(--warn); }
+      .replay-plan .vent circle { fill: none; stroke: #fff; stroke-width: 0.35; stroke-dasharray: 0.6 0.5; }
+      .r-side { display: grid; grid-template-rows: auto 1fr; gap: 12px; min-height: 0; }
+      .r-players, .r-events { margin: 0; padding: 0; list-style: none; }
+      .r-players li { display: grid; grid-template-columns: 5px 1fr auto; align-items: center; gap: 8px; height: 22px; font: 700 15px var(--display); letter-spacing: 0.02em; }
+      .r-players li i { height: 13px; background: var(--c); }
+      .r-players li small { font: 600 9px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bad); }
+      .r-players li.dead { opacity: 0.4; text-decoration: line-through; }
+      .r-events { overflow-y: auto; max-height: 46vh; border-top: 1px solid var(--rule); padding-top: 6px; }
+      .r-events button { display: grid; grid-template-columns: 38px 1fr; gap: 6px; width: 100%; padding: 4px 6px; border: 0; background: none; text-align: left; font-size: 11px; color: var(--dim); }
+      .r-events li.past button { color: var(--ink); }
+      .r-events li[data-now] button { background: #ffffff10; }
+      .r-events b { font-weight: 500; color: var(--dim); }
+      .r-events .kill, .r-events .death { box-shadow: inset 2px 0 var(--bad); }
+      .r-events .meeting, .r-events .eject { box-shadow: inset 2px 0 var(--warn); }
+      .r-bar { display: grid; grid-template-columns: 70px 1fr auto auto; align-items: center; gap: 12px; }
+      .r-track { position: relative; padding-top: 12px; }
+      .r-track input { width: 100%; margin: 0; padding: 0; border: 0; accent-color: var(--accent); }
+      .r-ticks { position: absolute; left: 7px; right: 7px; top: 0; height: 10px; }
+      .r-ticks button { position: absolute; top: 0; width: 3px; height: 10px; margin-left: -1px; padding: 0; border: 0; border-radius: 0; background: var(--dim); }
+      .r-ticks .kill, .r-ticks .death { background: var(--bad); }
+      .r-ticks .meeting, .r-ticks .eject { background: var(--warn); }
+      .r-ticks .sabotage { background: #ff8a3d; }
+      .r-ticks .fix { background: var(--ok); }
+      .r-clock { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+      .r-speed { display: flex; gap: 4px; }
+      .r-speed button { padding: 6px 9px; font-size: 11px; }
+      .r-speed .on { border-color: var(--accent); color: var(--accent); }
+      .r-foot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; }
+      @media (max-width: 860px) { .r-body { grid-template-columns: 1fr; } .r-events { max-height: 20vh; } }
 
       /* Meeting */
       #meeting { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(920px, 95vw); display: grid; gap: 12px; padding: 22px 24px; }
@@ -329,7 +394,7 @@
         <section id="lobby" hidden>
           <div class="code-row">
             <div><p class="label">Room code</p><div id="room-code"></div></div>
-            <div class="links"><button id="voice" class="link">Turn on voice</button><button id="copy" class="link">Copy invite link</button></div>
+            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="copy" class="link">Copy invite link</button></div>
           </div>
           <div class="cols">
             <div>
@@ -357,6 +422,7 @@
         </footer>
       </div>
     </div>
+    <div id="replay" class="panel" hidden></div>
     <div id="splash" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

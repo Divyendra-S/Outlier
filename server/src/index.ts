@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
-import { END_MS, MIN_PLAYERS, TICK_HZ, type ClientToServer, type ServerToClient } from '../../shared/types'
+import { MIN_PLAYERS, OVER_MS, TICK_HZ, type ClientToServer, type ServerToClient } from '../../shared/types'
+import { stepBots } from './bots'
 import { Room } from './game'
 
 const DEV = process.env.NODE_ENV !== 'production'
@@ -42,9 +43,9 @@ const newCode = () => {
   return code
 }
 
-// Each player gets their own view: roles and deaths are hidden information.
+// Each player gets their own view: roles and deaths are hidden information. Bots have no socket.
 const sync = (r: Room) => {
-  for (const id of r.players.keys()) io.to(id).emit('room', r.state(id, Date.now()))
+  for (const p of r.players.values()) if (!p.bot) io.to(p.id).emit('room', r.state(p.id, Date.now()))
 }
 const snapBack = (r: Room, id: string) => {
   const p = r.players.get(id)
@@ -53,9 +54,27 @@ const snapBack = (r: Room, id: string) => {
 const snapAll = (r: Room) => {
   for (const id of r.players.keys()) snapBack(r, id)
 }
-// After anything that can end the round (call before sync, so the result goes out with it).
+// After anything that can end the round (call before sync, so the result goes out with it). Game over: everyone gets
+// the replay, and goes back to the lobby when the host says so (or after OVER_MS).
+const overs = new Map<Room, ReturnType<typeof setTimeout>>()
+const toLobby = (r: Room) => {
+  clearTimeout(overs.get(r))
+  overs.delete(r)
+  if (r.phase !== 'over') return
+  r.reset()
+  io.to(r.code).emit('prints', [], 0)
+  sync(r)
+  snapAll(r)
+}
 const checkWin = (r: Room) => {
-  if (r.checkWin(Date.now())) setTimeout(() => (r.reset(), sync(r), snapAll(r)), END_MS)
+  if (!r.checkWin(Date.now())) return
+  r.overAt = Date.now() + OVER_MS
+  overs.set(r, setTimeout(() => toLobby(r), OVER_MS))
+  if (r.replay) io.to(r.code).emit('replay', r.replay)
+}
+// Flare and breach victims: told they're dead, like a kill.
+const deaths = (r: Room) => {
+  for (const d of r.deaths.splice(0)) io.to(d.id).emit('killed', '', d.cause)
 }
 
 io.on('connection', socket => {
@@ -68,8 +87,11 @@ io.on('connection', socket => {
     clearTimeout(seat.drop)
     ;({ room, id: me } = seat)
     socket.join(me) // io.to(me) reaches this socket now
+    socket.join(room.code)
     sync(room)
     snapBack(room, me)
+    socket.emit('prints', room.prints, room.dropped)
+    if (room.replay && room.phase !== 'playing' && room.phase !== 'meeting') socket.emit('replay', room.replay)
   } else socket.emit('lost')
 
   // Everything below is untrusted client input: check types before use.
@@ -131,8 +153,13 @@ io.on('connection', socket => {
     const err = room.start(me, Date.now())
     ack(err)
     if (err) return
+    io.to(room.code).emit('prints', [], 0)
     sync(room)
     snapAll(room)
+  })
+
+  socket.on('lobby', () => {
+    if (room && me === room.hostId) toLobby(room)
   })
 
   socket.on('kill', target => {
@@ -181,7 +208,7 @@ io.on('connection', socket => {
     const leave = () => {
       if (token) seats.delete(token)
       r.leave(me)
-      if (!r.players.size) return void rooms.delete(r.code)
+      if (!r.humans) return void (rooms.delete(r.code), clearTimeout(overs.get(r)), overs.delete(r))
       checkWin(r)
       sync(r)
     }
@@ -193,13 +220,23 @@ io.on('connection', socket => {
   })
 })
 
+const printsSent = new WeakMap<Room, number>()
 setInterval(() => {
   for (const r of rooms.values()) {
-    if (r.tick(Date.now())) checkWin(r), sync(r) // meeting stages, doors opening, meltdown
+    const now = Date.now()
+    if (r.tick(now)) deaths(r), checkWin(r), sync(r) // meeting stages, doors opening, timed sabotages running out
+    const fx = stepBots(r, now)
+    for (const [victim, by] of fx.killed) io.to(victim).emit('killed', by)
+    if (fx.sync) checkWin(r), sync(r)
+    if (fx.snap) snapAll(r)
     const living = r.moves(false)
     const all = r.moves(true)
     const at = performance.now()
-    for (const p of r.players.values()) io.to(p.id).emit('moves', p.alive ? living : all, at)
+    for (const p of r.players.values()) if (!p.bot) io.to(p.id).emit('moves', p.alive ? living : all, at)
+    // New boot prints, to everyone in the room (evidence: every client sees the same ones).
+    const sent = Math.max(printsSent.get(r) ?? 0, r.dropped), count = r.printCount
+    if (count < sent) printsSent.set(r, count) // a new round: start counts again
+    else if (count > sent) io.to(r.code).emit('prints', r.prints.slice((sent - r.dropped) * 4), sent), printsSent.set(r, count)
   }
 }, 1000 / TICK_HZ)
 

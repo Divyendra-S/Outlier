@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import type { MapId } from '../../shared/maps'
+import type { Item, MapId } from '../../shared/maps'
 
 // The crew: original stylised people, chunky and readable from across a room. A round helmet in the player's color with
 // a dark glass faceplate and two glowing eyes that blink and look about; a padded suit, chest plate, backpack, gloves and
@@ -206,6 +206,38 @@ export function look(style: MapId, sky: THREE.Texture) {
   for (const l of armLights) l.color.setHex(L.arms[0]), l.groundColor.setHex(L.arms[1]), (l.userData.intensity = l.intensity = L.arms[2])
 }
 
+// What you carry between the steps of a task: small, simple, and each with a lit part so it reads in the dark.
+const items = new Map<Item, () => THREE.Object3D>()
+function itemMesh(kind: Item): THREE.Object3D {
+  if (!items.has(kind)) {
+    const std = (color: number, roughness = 0.5, metalness = 0.3) => new THREE.MeshStandardMaterial({ color, roughness, metalness })
+    const glowing = (color: number, k = 1.6) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k) })
+    const parts: [THREE.BufferGeometry, THREE.Material][] =
+      kind === 'ice' ? [[cyl(0.055, 0.26, 16), std(0xc8ccd2, 0.35, 0.7)], [cyl(0.058, 0.14, 16), glowing(0x8ae8ff, 1.3)], [cyl(0.06, 0.03, 16).translate(0, 0.13, 0), std(0x30343a)]] // a steel canister, the core glowing through a window
+      : kind === 'canister' ? [[cyl(0.07, 0.24, 16), std(0xd04a2a, 0.5, 0.4)], [cyl(0.072, 0.03, 16), std(0xf0e8d8)], [cyl(0.02, 0.04, 8).translate(0, 0.14, 0), std(0x30343a)]]
+      : kind === 'sample' ? [[sphere(0.08, 14, 10).scale(1, 1.3, 0.8), new THREE.MeshStandardMaterial({ color: 0xe8eef2, roughness: 0.2, transparent: true, opacity: 0.55 })], [new THREE.DodecahedronGeometry(0.045), std(0x6a665e, 1, 0)], [rbox(0.06, 0.02, 0.012, 0.004).translate(0, 0.09, -0.06), glowing(0xffc43d)]] // a sealed bag with a rock in it, a tag
+      : kind === 'drive' ? [[rbox(0.09, 0.14, 0.03, 0.008), std(0x1c1f25, 0.4, 0.5)], [rbox(0.06, 0.012, 0.032, 0.004).translate(0, 0.04, 0), glowing(0x40e0ff)]]
+      : [[rbox(0.09, 0.17, 0.07, 0.01), std(0x2a2c30, 0.5, 0.4)], [rbox(0.092, 0.05, 0.072, 0.008), glowing(0xffd040, 1.2)]] // cell: a battery, its charge band lit
+    items.set(kind, () => {
+      const g = new THREE.Group()
+      for (const [geo, mat] of parts) g.add(Object.assign(new THREE.Mesh(geo, mat), { castShadow: false }))
+      return g
+    })
+  }
+  return items.get(kind)!()
+}
+// Put an item in a hand (the joint it hangs from), or take it away.
+function holder(hand: THREE.Object3D, at: THREE.Vector3) {
+  let kind: Item | undefined, held: THREE.Object3D | undefined
+  return (k?: Item) => {
+    if (k === kind) return
+    kind = k
+    if (held) hand.remove(held)
+    held = k && itemMesh(k)
+    if (held) held.position.copy(at), hand.add(held)
+  }
+}
+
 export type Character = ReturnType<typeof character>
 export const STRIDE = 2.25 // walk-cycle radians per metre: a footstep every 1.4 m, about 3 a second at full speed
 
@@ -256,6 +288,7 @@ export function character(style: MapId, color: number, data: object) {
   group.add(blob)
   return {
     group, root, spine, head, legs, arms, eyes, blob, suit: body, mats,
+    carry: holder(arms[1], new THREE.Vector3(0, -0.66, -0.07)), // in the right hand
     seed: Math.random() * 10,
     suited: (on: boolean) => void (eva.visible = on),
     // A body: crosses for eyes, the head lolled to one side, no blob (it lies flat)
@@ -347,5 +380,5 @@ export function hands() {
     for (const f of fists) f.scale.setScalar(on ? 1.35 : 1)
   }
   if (dressed) look(...dressed) // made after the map was: dress them for it now
-  return { group, arms, suit, gloves, light, mats: [suit, glove, screen] }
+  return { group, arms, suit, gloves, light, mats: [suit, glove, screen], carry: holder(arms[1], new THREE.Vector3(0, -0.6, -0.11)) }
 }

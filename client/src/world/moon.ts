@@ -1017,6 +1017,8 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   // gantry at the hatch (main.ts rides it). Floodlights wash it from below; red lights blink at the top.
   const ship = room('Rocket'), [SX, SZ] = centre(ship), R = 4.5, FL = ship.y, TOP = 58
   const reds: List = []
+  const shipParts: THREE.Mesh[] = [] // its outside: main.ts films it lifting off when someone's voted out
+  const hull$ = <T extends THREE.Mesh>(mesh: T) => (shipParts.push(mesh), mesh)
   {
     const hullTex = canvasTexture(1024, 2048, g => {
       const base = g.createLinearGradient(0, 0, 1024, 0)
@@ -1079,10 +1081,10 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     // the nose: an ogive up to the tip
     const nose = Array.from({ length: 17 }, (_, i) => new THREE.Vector2(Math.max(R * (1 - (i / 16) ** 2.1) ** 0.55, 0.001), 50 + (i / 16) * (TOP - 50)))
     ring.push(part(new THREE.LatheGeometry(nose, 48).translate(SX, 0, SZ), 50, TOP))
-    group.add(new THREE.Mesh(mergeGeometries(ring.map(flat)), hull))
+    group.add(hull$(new THREE.Mesh(mergeGeometries(ring.map(flat)), hull)))
     const panes = mergeGeometries(glassBand)
     group.add(
-      new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: glow(0xffc880, 0.9), transparent: true, opacity: 0.6, depthWrite: false, fog: false })), // outside: the cabin lit behind them
+      hull$(new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: glow(0xffc880, 0.9), transparent: true, opacity: 0.6, depthWrite: false, fog: false }))), // outside: the cabin lit behind them
       new THREE.Mesh(panes, Object.assign(glass.clone(), { side: THREE.BackSide, fog: false })), // inside: clear, the view
     )
     // flaps: two big aft, two small forward, black; the engine skirt and three bells
@@ -1090,10 +1092,10 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       const shape = new THREE.Shape([new THREE.Vector2(0, y0), new THREE.Vector2(w0, y0 + 0.6), new THREE.Vector2(w1, y1), new THREE.Vector2(0, y1)])
       return new THREE.ExtrudeGeometry(shape, { depth: 0.28, bevelEnabled: false }).translate(R - 0.1, 0, -0.14).rotateY(-a).translate(SX, 0, SZ)
     }
-    group.add(new THREE.Mesh(mergeGeometries([flap(4, 14, 2.6, 1.3, 0.1), flap(4, 14, 2.6, 1.3, Math.PI + 0.1), flap(47, 52, 1.7, 0.6, 0.15), flap(47, 52, 1.7, 0.6, Math.PI + 0.15)].map(flat)), black))
+    group.add(hull$(new THREE.Mesh(mergeGeometries([flap(4, 14, 2.6, 1.3, 0.1), flap(4, 14, 2.6, 1.3, Math.PI + 0.1), flap(47, 52, 1.7, 0.6, 0.15), flap(47, 52, 1.7, 0.6, Math.PI + 0.15)].map(flat)), black)))
     const engine: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R, R * 0.85, 1.2, 48).translate(SX, 1.8, SZ)]
     for (let k = 0; k < 3; k++) engine.push(new THREE.CylinderGeometry(0.45, 1.05, 1.5, 20, 1, true).translate(SX + Math.cos((k * Math.PI * 2) / 3) * 1.6, 0.55, SZ + Math.sin((k * Math.PI * 2) / 3) * 1.6))
-    group.add(new THREE.Mesh(mergeGeometries(engine.map(flat)), new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6, metalness: 0.6, side: THREE.DoubleSide, fog: false })))
+    group.add(hull$(new THREE.Mesh(mergeGeometries(engine.map(flat)), new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.6, metalness: 0.6, side: THREE.DoubleSide, fog: false }))))
     // six legs splayed out to footpads on the pad
     const legs: THREE.BufferGeometry[] = []
     for (let k = 0; k < 6; k++) {
@@ -1103,7 +1105,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       strut(legs, V(SX + c * (R - 0.2), 3.5, SZ + s * (R - 0.2)), foot, 0.2)
       solid(steel, cyl(0.6, 0.3, 16).translate(foot.x, 0, foot.z))
     }
-    group.add(new THREE.Mesh(mergeGeometries(legs), new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.4, metalness: 0.8, envMap: backdrop, fog: false })))
+    group.add(hull$(new THREE.Mesh(mergeGeometries(legs), new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.4, metalness: 0.8, envMap: backdrop, fog: false }))))
     reds.push({ p: V(SX, TOP + 0.1, SZ) }, { p: V(SX + R, 50, SZ) }, { p: V(SX - R, 50, SZ) })
 
     // Inside the cabin: a liner with the same windows, a ceiling, four couches facing out at the view, the ladder well.
@@ -1153,7 +1155,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   }
   // The pad: scorched round the mount, a landing ring painted round it, the pad's name.
   {
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.9, map: canvasTexture(1024, 1024, g => {
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 0.9, map: canvasTexture(1024, 1024, g => { // paint: no depth, or it'd hide the boot prints
       g.translate(512, 512)
       const burn = g.createRadialGradient(0, 0, 200, 0, 0, 470)
       burn.addColorStop(0, '#0c0b0aee')
@@ -1331,6 +1333,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     hatch: new THREE.MeshStandardMaterial({ map: slats('#8a9098', '#1a1d22'), roughness: 0.5, metalness: 0.5 }),
     light: 7,
     relief,
+    cine: { ship: shipParts, sky, pad: [SX, SZ], ground: regolith, earth: EARTH.clone() },
     update(t, eye, look, suited) {
       const dt = Math.min(0.05, Math.max(0, t - last))
       last = t
