@@ -686,7 +686,7 @@ renderer.setAnimationLoop(t => {
   fog.color.lerp(haze, ease)
   const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
   fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
-  fog.near = 2 + fog.far * 0.4 * high
+  fog.near = Math.max(2, fog.far * world.clear) + fog.far * 0.4 * high // where it starts: the map's own (only its far end is your vision)
   if (cutscene) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle: see down to it
   const nextFar = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
   if (Math.abs(nextFar - camera.far) > 0.5) (camera.far = nextFar), camera.updateProjectionMatrix()

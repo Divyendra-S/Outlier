@@ -24,6 +24,7 @@ export interface Kit extends Omit<Grid, 'W' | 'D'> {
 export interface Theme {
   sky: number // fog, and the backdrop's horizon
   mist?: number // the haze with the lights out (black if not given)
+  clear?: number // how much of your vision is clear before the haze starts thickening (0: it starts at 2 m)
   backdrop: THREE.Texture // the sky past the fog (equirect, or a cube map: skybox): skyline, mountains
   moon: { color: number; intensity: number; dir: [number, number, number] } // the one shadow-casting light
   floor: (a: Area) => THREE.Material // UVs are in metres

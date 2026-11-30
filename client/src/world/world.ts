@@ -181,7 +181,17 @@ export function buildWorld(id: MapId) {
   s.radius = 2.5 // soft edges: the same five taps, spread wider
   group.add(moon, moon.target)
 
-  const consoleGeo = new THREE.BoxGeometry(1.2, 1, 0.7).translate(0, 0.5, 0)
+  // A console: a cabinet on a recessed plinth, a deck with a lip round the screen, grips at the ends and vent slats
+  // front and back, all in the map's metal (one mesh, which is also what you bump into).
+  const part = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z)
+  const consoleGeo = mergeGeometries([
+    part(1, 0.1, 0.5, 0, 0, 0), // plinth
+    part(1.2, 0.8, 0.7, 0, 0.1, 0), // cabinet
+    part(1.28, 0.07, 0.78, 0, 0.9, 0), // deck
+    ...[-1, 1].flatMap(s => [part(1.1, 0.05, 0.05, 0, 0.97, s * 0.3), part(0.05, 0.05, 0.55, s * 0.575, 0.97, 0)]), // lip round the screen
+    ...[-1, 1].map(s => part(0.04, 0.05, 0.4, s * 0.63, 0.62, 0)), // grips
+    ...[-1, 1].flatMap(s => [0.3, 0.38, 0.46, 0.54].map(y => part(0.7, 0.025, 0.02, 0, y, s * 0.355))), // vents
+  ])
   // A chevron floating over a console you should use; past the fog, so you can spot it down a hall.
   const chevron = canvasTexture(64, 64, g => {
     g.fillStyle = '#fff'
@@ -192,10 +202,36 @@ export function buildWorld(id: MapId) {
     g.lineTo(32, 26)
     g.fill()
   })
-  const screenGeo = new THREE.BoxGeometry(1, 0.04, 0.5)
+  // Its screen, and a light strip round the foot of the cabinet in the same colour (both lit up for your own tasks): a
+  // readout of a grid, a trace and level bars, brightest at the frame. The strip takes the frame's colour.
+  const screenTex = canvasTexture(256, 128, g => {
+    g.fillStyle = '#8c8c8c'
+    g.fillRect(0, 0, 256, 128)
+    g.fillStyle = '#ffffff40'
+    for (let x = 24; x < 160; x += 16) g.fillRect(x, 16, 1, 96)
+    for (let y = 24; y < 112; y += 16) g.fillRect(16, y, 148, 1)
+    g.strokeStyle = '#fff'
+    g.lineWidth = 3
+    g.beginPath()
+    for (let x = 16; x <= 164; x += 4) g.lineTo(x, 64 - Math.sin(x / 9) * 22 * Math.sin(x / 41))
+    g.stroke()
+    g.fillStyle = '#fff'
+    for (let i = 0; i < 4; i++) g.fillRect(180 + i * 16, 108 - [60, 36, 76, 48][i], 10, [60, 36, 76, 48][i])
+    g.lineWidth = 8
+    g.strokeRect(4, 4, 248, 120)
+  })
+  const strip = (w: number, d: number, x: number, z: number) => {
+    const b = new THREE.BoxGeometry(w, 0.025, d).translate(x, 0.13, z)
+    b.attributes.uv.array.fill(0.012) // in the frame
+    return b
+  }
+  const screenGeo = mergeGeometries([
+    new THREE.BoxGeometry(1.05, 0.03, 0.55).translate(0, -0.035, 0), // the screen sits on the deck (it's placed 1.02 up)
+    ...[-1, 1].flatMap(s => [strip(1.21, 0.01, 0, s * 0.352), strip(0.01, 0.71, s * 0.602, 0)].map(b => b.translate(0, -1.02, 0))),
+  ])
   const addConsole = (x: number, z: number, color: number, data: object) => {
     const y = h(x, z) ?? 0
-    const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ color }))
+    const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ color, map: screenTex }))
     screen.position.set(x, y + 1.02, z)
     const body = new THREE.Mesh(consoleGeo, theme.metal)
     body.position.set(x, y, z)
@@ -274,7 +310,7 @@ export function buildWorld(id: MapId) {
   }
   cast(group, false)
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
 }
 
 // Free the GPU side of a world we're leaving.

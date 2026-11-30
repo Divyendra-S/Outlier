@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mainRects, type Area } from '../../../shared/maps'
 import { nature } from '../sound'
 import { meadow } from './grass'
@@ -83,26 +83,92 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     g.fillRect(0, 1000, 4096, 30)
   })
 
-  // Rock: strata, cracks, moss creeping down from the top. Tiles every 4 m along and up a cliff.
-  const rockTex = canvasTexture(256, 256, g => {
-    g.fillStyle = '#2b2d28'
-    g.fillRect(0, 0, 256, 256)
-    for (let y = 0; y < 256; y += rand(10, 26)) (g.fillStyle = `hsl(${rand(60, 110)} ${rand(4, 12)}% ${rand(14, 26)}%)`), g.fillRect(0, y, 256, rand(6, 20))
-    for (let i = 0; i < 900; i++) (g.fillStyle = Math.random() < 0.5 ? '#ffffff0c' : '#00000022'), g.fillRect(rand(0, 256), rand(0, 256), rand(2, 8), 2)
-    g.strokeStyle = '#0c0d0a'
-    for (let i = 0; i < 10; i++) {
-      g.lineWidth = rand(1, 3)
-      g.beginPath()
-      let x = rand(0, 256), y = 0
-      g.moveTo(x, y)
-      while (y < 256) g.lineTo((x += rand(-14, 14)), (y += rand(8, 24)))
-      g.stroke()
+  // Rock: weathered stone out of layered noise (each layer wraps at the edges, so it tiles), faint bedding warped through
+  // it, cracks, pale lichen and moss in patches. The same bumps make a normal map, so a cliff catches the light like
+  // stone instead of reading as a painted wall. Tiles every 4 m along and up a cliff.
+  const N = 256
+  const smooth = (t: number) => t * t * (3 - 2 * t)
+  const layer = (p: number) => {
+    const g = Array.from({ length: p * p }, Math.random), at = (i: number, j: number) => g[(((j % p) + p) % p) * p + (((i % p) + p) % p)]
+    return (x: number, y: number) => {
+      const u = (x / N) * p, v = (y / N) * p, i = Math.floor(u), j = Math.floor(v), su = smooth(u - i), sv = smooth(v - j)
+      return (at(i, j) * (1 - su) + at(i + 1, j) * su) * (1 - sv) + (at(i, j + 1) * (1 - su) + at(i + 1, j + 1) * su) * sv
     }
-    for (let i = 0; i < 260; i++) (g.fillStyle = `hsla(${rand(85, 125)}, 45%, ${rand(14, 26)}%, ${rand(0.3, 0.8)})`), g.fillRect(rand(0, 256), rand(0, 256) ** 1.4 / 4, rand(3, 9), rand(3, 9)) // moss, thickest at the top
-  })
-  rockTex.repeat.set(0.25, 0.25) // v counts up in metres
-  const rock = new THREE.MeshStandardMaterial({ map: rockTex, roughness: 1 })
-  const caveRock = new THREE.MeshStandardMaterial({ map: rockTex, color: 0x8a8aa0, roughness: 0.9 })
+  }
+  const fbm = (...ps: number[]) => {
+    const ls = ps.map(layer)
+    return (x: number, y: number) => ls.reduce((v, l, i) => v + l(x, y) / 2 ** i, 0) / ls.reduce((t, _, i) => t + 1 / 2 ** i, 0)
+  }
+  const grain = fbm(4, 8, 16, 32, 64), warp = fbm(4, 8), mossy = fbm(4, 8, 16), cracks = [layer(5), layer(9)], specks = layer(64)
+  const ridge = (x: number, y: number) => Math.max(...cracks.map((l, i) => 1 - Math.abs(2 * l(x + 40 * warp(y, x + i * 50), y + 40 * warp(x + i * 90, y)) - 1)))
+  const H = new Float32Array(N * N), rgb = new Uint8ClampedArray(N * N * 4)
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x, n = grain(x, y), band = Math.sin(((y / N) * 6 + warp(x, y) * 3) * Math.PI * 2)
+      const crack = THREE.MathUtils.smoothstep(ridge(x, y), 0.95, 0.99)
+      H[i] = n + 0.04 * band - 0.3 * crack
+      let k = (0.72 + 2.2 * (n - 0.5) + 0.06 * band) * (1 - 0.6 * crack), c = [56 * k, 57 * k, 50 * k]
+      const lichen = THREE.MathUtils.smoothstep(specks(x, y) * grain(y, x), 0.42, 0.5) * (1 - crack)
+      c = c.map((v, j) => v + ([88, 92, 78][j] - v) * lichen * 0.4)
+      const m = THREE.MathUtils.smoothstep(mossy(x, y) + 0.1 * (1 - y / N) + 0.1 * crack, 0.6, 0.72) * 0.85
+      c = c.map((v, j) => v + ([36, 52, 22][j] * (0.6 + n * 0.8) - v) * m)
+      rgb.set([...c, 255], i * 4)
+    }
+  const rockTex = canvasTexture(N, N, g => g.putImageData(new ImageData(rgb, N, N), 0, 0))
+  const rockBump = canvasTexture(N, N, g => {
+    const d = new Uint8ClampedArray(N * N * 4), h = (x: number, y: number) => H[(((y + N) % N) * N + ((x + N) % N))]
+    for (let y = 0; y < N; y++)
+      for (let x = 0; x < N; x++) {
+        const nx = (h(x - 1, y) - h(x + 1, y)) * 6, ny = (h(x, y + 1) - h(x, y - 1)) * 6, l = Math.hypot(nx, ny, 1) // canvas y runs down the texture
+        d.set([(nx / l) * 127.5 + 127.5, (ny / l) * 127.5 + 127.5, 127.5 / l + 127.5, 255], (y * N + x) * 4)
+      }
+    g.putImageData(new ImageData(d, N, N), 0, 0)
+  }, false)
+  for (const t of [rockTex, rockBump]) t.repeat.set(0.25, 0.25) // v counts up in metres
+  const rock = new THREE.MeshStandardMaterial({ map: rockTex, normalMap: rockBump, roughness: 1 })
+  // In the caves the same stone, lighter (the texture is dark for cliffs in full sun; here only the sky light and a lamp
+  // reach it) and earthier, and a little light bounced in from the mouths.
+  const caveRock = new THREE.MeshStandardMaterial({ map: rockTex, normalMap: rockBump, color: new THREE.Color(3.4, 3, 2.4), emissive: 0x0b0c08, roughness: 0.9 })
+  // Loose rocks and boulders: the same stone, laid on in the world's own metres from all three sides (a rock has no
+  // seams to unwrap it along, and this way it matches the cliff it fell from), moss on whatever faces the sky, and
+  // dark in its hollows and where it sits in the ground (the rock's vertex colours). One program for both kinds.
+  const stone = (moss: number, params: THREE.MeshStandardMaterialParameters) => {
+    const mat = new THREE.MeshStandardMaterial({ map: rockTex, vertexColors: true, roughness: 0.95, ...params })
+    mat.onBeforeCompile = s => {
+      s.uniforms.moss = { value: moss }
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vStoneP;\nvarying vec3 vStoneN;')
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vec4 stoneP = vec4(transformed, 1.0);
+          vec3 stoneN = objectNormal;
+          #ifdef USE_INSTANCING
+            stoneP = instanceMatrix * stoneP;
+            stoneN = mat3(instanceMatrix) * stoneN;
+          #endif
+          vStoneP = (modelMatrix * stoneP).xyz;
+          vStoneN = mat3(modelMatrix) * stoneN;`,
+        )
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float moss;\nvarying vec3 vStoneP;\nvarying vec3 vStoneN;')
+        .replace(
+          '#include <map_fragment>',
+          `vec3 sn = vStoneN;
+          float sl = length(sn);
+          sn = sl > 1e-4 ? sn / sl : vec3(0.0, 1.0, 0.0);
+          vec3 sw = sn * sn;
+          sw *= sw;
+          sw /= sw.x + sw.y + sw.z + 1e-4;
+          vec3 sp = vStoneP * 0.45;
+          vec3 st = texture2D(map, sp.zy).rgb * sw.x + texture2D(map, sp.xz).rgb * sw.y + texture2D(map, sp.xy).rgb * sw.z;
+          float lump = sin(vStoneP.x * 5.3 + sin(vStoneP.z * 4.1) * 2.0) * sin(vStoneP.z * 3.7 + vStoneP.y * 2.3);
+          float sm = smoothstep(0.6, 0.95, sn.y + 0.3 * lump) * moss;
+          diffuseColor.rgb = mix(diffuseColor.rgb * st, vec3(0.05, 0.075, 0.025) * clamp(0.4 + 25.0 * st.g, 0.5, 1.4), sm);`,
+        )
+    }
+    return mat
+  }
   // The ground between the trees: grass, short and thick, with clover and bare earth showing through.
   const soil = canvasTexture(256, 256, g => {
     g.fillStyle = '#3a5222'
@@ -316,6 +382,15 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     palms.push({ p: V(x, y, z), s: V(bend, t, 1), r: turn })
     fronds.push({ p: V(x + Math.cos(turn) * bend * PALM_LEAN, y + t, z - Math.sin(turn) * bend * PALM_LEAN), s: V(1, 1, 1).multiplyScalar(rand(0.85, 1.2)), r: rand(0, 6), c: green(0.3) })
   }
+  const cliffRocks: List = [], caveRocks: List = [], pebbles: List = [], cavePebbles: List = []
+  // A few stones broken off around a rock, on the floor at (x, y, z), up to `r` m out
+  const scree = (to: List, x: number, y: number, z: number, r: number, n: number) => {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, 6.3), d = rand(0.2, 1) * r
+      to.push({ p: V(x + Math.cos(a) * d, y - 0.01, z + Math.sin(a) * d), s: V(rand(0.8, 1.3), rand(0.5, 0.8), rand(0.8, 1.3)).multiplyScalar(rand(0.05, 0.15)), r: rand(0, 6) })
+    }
+  }
+  const SIDES8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
   // Along every edge of the floor that isn't floor: a hedge of leaves where the ground is level with it (the walls of
   // the trails), bushes and vines along the tops of cliffs, and trees and palms leaning in.
   for (const w of walls) {
@@ -332,7 +407,16 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       if (r < 0.08) tree(x + w.away[0] * 0.4, z + w.away[1] * 0.4, w.y, rand(1, 1.6))
       else if (r < 0.16) palm(x + w.away[0] * 0.3, z + w.away[1] * 0.3, w.y)
     } else if (w.y > w.hi) {
-      // the top of a cliff over the floor: bushes on the rim, vines down the face
+      // the top of a cliff over the floor: bushes on the rim, vines down the face, rocks jutting out of it and fallen at
+      // its foot (set into the face, so they stick out no further than you can come up to it: you don't walk into them)
+      const fx = w.x + 0.5 - w.away[0] * 0.5, fz = w.z + 0.5 - w.away[1] * 0.5
+      if (!SIDES8.some(([dx, dz]) => at(w.x + dx, w.z + dz)?.kind === 'cave')) {
+        const k = rand(0.45, 0.7), d = k * 0.85 // the caves have their own (below)
+        const fy = h(fx - w.away[0] * 0.4, fz - w.away[1] * 0.4) ?? w.lo
+        if (Math.random() < 0.55) cliffRocks.push({ p: V(fx + w.away[0] * d, fy - 0.05, fz + w.away[1] * d), s: V(rand(0.9, 1.3), rand(0.6, 0.9), rand(0.9, 1.3)).multiplyScalar(k), r: rand(0, 6) })
+        if (Math.random() < 0.7) scree(pebbles, fx - w.away[0] * 0.3, fy, fz - w.away[1] * 0.3, 0.4, 3)
+        if (w.y - w.lo > 1.6 && Math.random() < 0.5) cliffRocks.push({ p: V(fx + w.away[0] * 0.5, rand(w.lo + 1, w.y - 0.4), fz + w.away[1] * 0.5), s: V(rand(0.8, 1.3), rand(0.4, 0.7), rand(0.8, 1.3)).multiplyScalar(rand(0.5, 0.8)), r: rand(0, 6) })
+      }
       if (Math.random() < 0.6) bushes.push({ p: V(x + w.away[0] * 0.3, w.y + 0.4, z + w.away[1] * 0.3), s: V(1, 0.7, 1).multiplyScalar(rand(0.8, 1.5)), r: rand(0, 6), c: green(0.24) })
       if (Math.random() < 0.45) vines.push({ p: V(w.x + 0.5 - w.away[0] * 0.45, w.y, w.z + 0.5 - w.away[1] * 0.45), s: V(1, Math.min(w.y - w.lo, rand(1.2, 3.5)), 1), c: green(0.3) })
       if (Math.random() < 0.06) tree(x + w.away[0], z + w.away[1], w.y)
@@ -364,7 +448,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       if (!side) continue
       bank.add(x + z * 1000)
       const y = cell(x + side[0], z + side[1])!.y
-      if (Math.random() < 0.45) boulders.push({ p: V(x + 0.5 + side[0] * rand(0.3, 0.7), y + rand(-0.15, 0.1), z + 0.5 + side[1] * rand(0.3, 0.7)), s: V(rand(0.7, 1.6), rand(0.5, 0.9), rand(0.7, 1.4)), r: rand(0, 6) })
+      if (Math.random() < 0.45) boulders.push({ p: V(x + 0.5 + side[0] * rand(0.3, 0.7), y + rand(-0.15, 0.1), z + 0.5 + side[1] * rand(0.3, 0.7)), s: V(rand(0.7, 1.6), rand(0.5, 0.9), rand(0.7, 1.4)).multiplyScalar(0.5), r: rand(0, 6) })
     }
 
   // Along the foot of the walls: ferns and mushrooms (in caves, crystals that glow in the color of the area). On a drop
@@ -388,6 +472,17 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       continue
     }
     if (e.area.kind === 'cave') {
+      // Heaped with rock: boulders along the foot, ledges up the face, and overhangs where it meets the roof, so it isn't
+      // a square tunnel. Set into the wall: at body height they stick out no further than you can come up to it.
+      for (const [lo, hi, chance, k, deep] of [[0, 0.1, 0.8, 0.5, 0.85], [1, 2.2, 0.4, 0.45, 0.9], [CAVE_H - 0.35, CAVE_H - 0.1, 0.85, 0.75, 0.6]]) {
+        if (Math.random() > chance) continue
+        const size = k * rand(0.8, 1.2), p = pt(rand(0.1, 0.9), -size * deep)
+        caveRocks.push({ p: V(p.x, p.y + rand(lo, hi), p.z), s: V(rand(0.8, 1.3), rand(0.6, 1), rand(0.8, 1.3)).multiplyScalar(size), r: rand(0, 6) })
+      }
+      if (Math.random() < 0.6) {
+        const p = pt(rand(0.1, 0.9), 0.2)
+        scree(cavePebbles, p.x, p.y, p.z, 0.3, 3)
+      }
       if (Math.random() < 0.35) {
         const p = pt(Math.random(), 0.15)
         for (let i = 0; i < 4; i++) crystals.push({ p: V(p.x + rand(-0.2, 0.2), p.y, p.z + rand(-0.2, 0.2)), s: V(1, rand(1, 3.5), 1).multiplyScalar(rand(0.5, 1.2)), r: rand(0, 6), c: glow(e.area.color, rand(0.7, 1.3)) })
@@ -404,11 +499,33 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
         shrooms.push({ p: V(p.x, p.y, p.z), s: V(1, 0.6, 1).multiplyScalar(rand(0.6, 1.4)) })
       }
   }
-  // Caves: stalactites hanging from the roof.
+  // Caves: stalactites hanging from the roof; near a mouth, where the forest gets in, roots and creepers hanging through
+  // it (kept over your head).
   const drips: List = []
+  const root = () => new THREE.Color().setHSL(rand(0.07, 0.11), rand(0.25, 0.4), rand(0.12, 0.2))
   for (let z = 0; z < D; z++)
-    for (let x = 0; x < W; x++)
-      if (at(x, z)?.kind === 'cave' && Math.random() < 0.3) drips.push({ p: V(x + rand(0, 1), h(x + 0.5, z + 0.5)! + CAVE_H, z + rand(0, 1)), s: V(1, rand(0.4, 1.6), 1).multiplyScalar(rand(0.6, 1.3)) })
+    for (let x = 0; x < W; x++) {
+      if (at(x, z)?.kind !== 'cave') continue
+      const roof = h(x + 0.5, z + 0.5)! + CAVE_H
+      if (Math.random() < 0.3) drips.push({ p: V(x + rand(0, 1), roof, z + rand(0, 1)), s: V(1, rand(0.4, 1.6), 1).multiplyScalar(rand(0.6, 1.3)) })
+      const mouth = [1, 2].some(r => SIDES8.some(([dx, dz]) => { const b = at(x + dx * r, z + dz * r); return b && b.kind !== 'cave' }))
+      // the mouth itself: rocks hanging over it, so it isn't a square doorway, and set into the face above it
+      for (const [dx, dz] of SIDES8.slice(0, 4)) {
+        const b = at(x + dx, z + dz)
+        if (!b || b.kind === 'cave') continue
+        for (const [lo, hi] of [[-0.05, 0.15], [-0.05, 0.15], [0.5, 2.2]]) caveRocks.push({ p: V(x + 0.5 + dx * 0.5 + (dz ? rand(-0.5, 0.5) : 0), roof + rand(lo, hi), z + 0.5 + dz * 0.5 + (dx ? rand(-0.5, 0.5) : 0)), s: V(rand(0.8, 1.3), rand(0.6, 0.9), rand(0.8, 1.3)).multiplyScalar(rand(0.55, 0.8)), r: rand(0, 6) })
+        // and outside, on each side of the opening where the cliff face goes on: boulders fallen from it, stones round them
+        for (const s of [1, -1]) {
+          const [px, pz] = [dz * s, dx * s]
+          if (at(x + px, z + pz) || !at(x + dx + px, z + dz + pz)) continue
+          const k = rand(0.45, 0.8), ox = x + 0.5 + dx * (0.5 + k * 0.6) + px * rand(0.6, 1), oz = z + 0.5 + dz * (0.5 + k * 0.6) + pz * rand(0.6, 1)
+          const oy = h(ox, oz) ?? roof - CAVE_H
+          cliffRocks.push({ p: V(ox, oy - 0.1 * k, oz), s: V(rand(0.9, 1.3), rand(0.6, 0.9), rand(0.9, 1.3)).multiplyScalar(k), r: rand(0, 6) })
+          scree(pebbles, ox - px * 0.4, oy, oz - pz * 0.4, 0.6, 4)
+        }
+      }
+      if (mouth) for (let i = 0; i < 3; i++) if (Math.random() < 0.6) vines.push({ p: V(x + rand(0, 1), roof, z + rand(0, 1)), s: V(rand(0.6, 1.4), rand(0.4, 1.3), 1), c: Math.random() < 0.6 ? root() : green(0.3) })
+    }
 
   // Trunks flare at the foot; a palm's curves out over its foot as it rises, ringed where its old fronds fell.
   const trunk = new THREE.CylinderGeometry(0.2, 0.38, 1, 9, 4).translate(0, 0.5, 0)
@@ -430,6 +547,31 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     }),
   })
   palmBark.map!.repeat.set(1, 3)
+  // A rock: a ball split along a few flat planes, as stone breaks, and weathered lumpy between them; smooth-shaded, so
+  // the breaks read as worn edges, not facets. Its hollows and its foot are darker (vertex colours: the dirt and shade
+  // that collect there). Flat underneath, to sit on the ground.
+  const rockGeo = (detail: number) => {
+    const g = mergeVertices(new THREE.IcosahedronGeometry(1, detail).deleteAttribute('normal').deleteAttribute('uv'))
+    const p = g.attributes.position, v = new THREE.Vector3(), seed = rand(0, 100)
+    const cuts = Array.from({ length: 5 }, () => [new THREE.Vector3(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize(), rand(0.55, 0.85)] as const)
+    const shade = new Float32Array(p.count * 3)
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i)
+      const k = 1 + 0.16 * Math.sin(v.x * 2.3 + seed) * Math.sin(v.y * 2.9 + seed * 1.7) + 0.08 * Math.sin(v.z * 6.1 + v.x * 3.3 - seed) + 0.04 * Math.sin(v.y * 11 + v.z * 7 + seed)
+      v.multiplyScalar(k)
+      for (const [n, d] of cuts) {
+        const o = v.dot(n) - d
+        if (o > 0) v.addScaledVector(n, -o)
+      }
+      v.y = Math.max(v.y, -0.45)
+      p.setXYZ(i, v.x, v.y, v.z)
+      shade.fill(THREE.MathUtils.clamp(0.75 + (k - 1) * 2.2, 0.45, 1.1) * (0.4 + 0.6 * THREE.MathUtils.smoothstep(v.y, -0.45, 0.25)), i * 3, i * 3 + 3)
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(shade, 3))
+    g.computeVertexNormals()
+    return g
+  }
+  const boulder = stone(1, { color: new THREE.Color(6, 5.8, 5.2) }), caveStone = stone(0.35, { color: caveRock.color, emissive: caveRock.emissive })
   // Mushrooms in the leaf litter, in the colours of real ones: tan, cream, a red cap here and there.
   const caps = [0xc8b088, 0xe8dcc0, 0xa8382a, 0x8a6a4a].map(c => new THREE.Color(c))
   for (const s of shrooms) s.c = caps[(Math.random() * caps.length) | 0]
@@ -447,7 +589,10 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     instances(new THREE.OctahedronGeometry(0.12, 0).scale(1, 2.5, 1).translate(0, 0.25, 0), new THREE.MeshBasicMaterial(), crystals),
     instances(new THREE.ConeGeometry(0.15, 0.8, 6).rotateX(Math.PI).translate(0, -0.4, 0), caveRock, drips),
     instances(new THREE.CylinderGeometry(0.06, 0.07, 1, 6).translate(0, 0.5, 0), bark, posts),
-    tiled(new THREE.DodecahedronGeometry(0.5, 1), rock, boulders),
+    tiled(rockGeo(3), boulder, [...boulders, ...cliffRocks]),
+    tiled(rockGeo(2), caveStone, caveRocks), // mostly in the walls: fewer faces
+    tiled(rockGeo(1), boulder, pebbles),
+    tiled(rockGeo(1), caveStone, cavePebbles),
   )
   // Foliage past the haze can't be seen: it moves to layer 1, which only the sun's shadow camera (and the security
   // cameras) look at, so it isn't drawn for you but keeps its shadow.
@@ -579,7 +724,13 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       if (r > 0.6) put(M.crate, box(0.55, 0.55, 0.55).rotateY(0.5), 0, s)
     },
     drums: (put, r) => (put(M.drum, cyl(0.33, 0.95)), r > 0.5 && put(M.drum, cyl(0.33, 0.95), 0.7, 0, 0.05)),
-    rocks: (put, r) => put(M.stone, new THREE.DodecahedronGeometry(0.55).scale(1 + r * 0.4, 0.7 + r * 0.6, 1).translate(0, 0.3, 0)),
+    rocks(put, r) {
+      put(boulder, rockGeo(3).scale(0.6 + r * 0.25, 0.45 + r * 0.35, 0.6).rotateY(r * 9).translate(0, 0.12, 0))
+      for (let i = 0; i < 4; i++) {
+        const k = rand(0.06, 0.16) // and a few stones broken off it
+        put(boulder, rockGeo(1).scale(k, k * 0.6, k).translate(Math.cos(i * 1.7 + r) * rand(0.6, 1), 0, Math.sin(i * 1.7 + r) * rand(0.6, 1)))
+      }
+    },
     tent: (put, r) => put(r > 0.5 ? M.canvas : M.paint, new THREE.CylinderGeometry(0.8, 0.8, 1.9, 3).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).translate(0, 0.4, 0)),
     logs(put) {
       for (const [y, x] of [[0.18, 0], [0.18, 0.38], [0.5, 0.19]]) put(M.wood, new THREE.CylinderGeometry(0.18, 0.18, 1.3, 8).rotateZ(Math.PI / 2), 0, y, x - 0.1)
@@ -613,7 +764,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     Helipad: { kit: ['drums', 'crates'], floor: floorMat(4, paint.tiles('#4a4a46', '#2a2a28', 1, 4)) },
     Radio: { kit: ['equipment', 'crates'], floor: floorMat(2, paint.tiles('#3d4448', '#1e2224', 2, 6), { metalness: 0.5, roughness: 0.5 }) },
     Waterfall: { kit: ['rocks'], floor: floorMat(3, paint.concrete('#262a26', 40), { roughness: 0.4 }) }, // wet stone
-    'Crystal Cave': { kit: ['rocks', 'timber'], floor: floorMat(3, paint.concrete('#24222a', 30)) },
+    'Crystal Cave': { kit: ['rocks', 'timber'], floor: floorMat(3, paint.concrete('#2c2a22', 30)) },
     Treehouse: { kit: [], floor: planks },
     Lookout: { kit: [], floor: planks },
     Generator: { kit: ['drums', 'crates'], floor: floorMat(4, paint.concrete('#3b3936', 22)) },
@@ -622,7 +773,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     Lab: { kit: ['bench'], floor: floorMat(1, paint.tiles('#c4ccc9', '#8a9490', 2, 4), { roughness: 0.3 }) },
   }
   const trail = floorMat(3, paint.concrete('#2a2216', 30))
-  const tunnel = floorMat(3, paint.concrete('#1e1c22', 30))
+  const tunnel = floorMat(3, paint.concrete('#2e2a20', 30)) // packed earth and grit
   for (const { x, z, area, wall } of spots) {
     const kit = ROOMS[area.name]?.kit ?? ['crates']
     if (kit.length) KIT[kit[(rng() * kit.length) | 0]](props.at(x, z, wall), rng())
@@ -982,6 +1133,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
   return {
     sky: parseInt(FOG.slice(1), 16),
     mist: 0x9aa6a2, // lights out: a thick white fog rolls in over the valley
+    clear: 0.45, // a morning haze, not a pea-souper: clear for the first few metres, thickening out to the edge of your vision
     backdrop,
     moon: { color: 0xfff0d8, intensity: 3, dir: SUN.toArray() }, // the sun
     floor: a => floors.get(a) ?? floors.set(a, ROOMS[a.name]?.floor ?? (a.kind === 'bridge' ? planks : a.kind === 'cave' ? tunnel : trail)).get(a)!,
