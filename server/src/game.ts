@@ -155,6 +155,12 @@ export class Room {
     this.players.delete(id)
     if (this.hostId === id) this.hostId = [...this.players.values()].find(p => !p.bot)?.id ?? ''
   }
+
+  kick(by: string, target: string): boolean {
+    if (by !== this.hostId || by === target || !this.players.has(target)) return false
+    this.leave(target)
+    return true
+  }
   get humans() {
     return [...this.players.values()].filter(p => !p.bot).length
   }

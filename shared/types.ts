@@ -191,6 +191,7 @@ export interface ServerToClient {
   page: (from: string, text: string) => void // your duo partner paged you
   chat: (from: string, text: string, ghost: boolean) => void
   signal: (from: string, data: unknown) => void // voice chat handshake, relayed from another player
+  kicked: () => void // removed from the room by the host
   lost: () => void // you have no seat (server restarted, or you were gone over 30 s)
 }
 export interface ClientToServer {
@@ -200,6 +201,8 @@ export interface ClientToServer {
   settings: (s: Partial<Settings>) => void // host, in the lobby
   move: (x: number, z: number, yaw: number, air?: number, suit?: boolean) => void
   start: (ack: (error?: string) => void) => void
+  leave: () => void // non-host: leave the room
+  kick: (target: string) => void // host: remove a player from the room
   lobby: () => void // host, at game over: everyone back to the lobby now
   kill: (target: string) => void
   task: (station: number) => void

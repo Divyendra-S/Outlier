@@ -166,6 +166,28 @@ io.on('connection', socket => {
     if (room && me === room.hostId) toLobby(room)
   })
 
+  socket.on('leave', () => {
+    if (!room || me === room.hostId) return
+    const r = room
+    if (token) seats.delete(token)
+    socket.leave(r.code)
+    r.leave(me)
+    room = undefined
+    if (!r.humans) return void (rooms.delete(r.code), clearTimeout(overs.get(r)), overs.delete(r))
+    checkWin(r)
+    sync(r)
+  })
+
+  socket.on('kick', target => {
+    const id = String(target)
+    if (!room || !room.kick(me, id)) return
+    for (const [tok, s] of seats) if (s.id === id) clearTimeout(s.drop), seats.delete(tok)
+    io.to(id).emit('kicked')
+    io.in(id).socketsLeave(room.code)
+    checkWin(room)
+    sync(room)
+  })
+
   socket.on('kill', target => {
     if (!room || room.kill(me, String(target), Date.now())) return
     io.to(String(target)).emit('killed', me)

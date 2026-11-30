@@ -20,13 +20,37 @@ const BLURB: Record<MapId, string> = {
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
 const COLOR_NAMES = 'red blue green yellow purple orange cyan pink white brown'.split(' ') // same order as COLORS
 
-codeInput.value = new URLSearchParams(location.search).get('room') ?? ''
+const joinBtn = $<HTMLButtonElement>('join')
+const createBtn = $<HTMLButtonElement>('create')
+const leaveBtn = $<HTMLButtonElement>('leave')
+const rulesEl = $<HTMLDetailsElement>('rules')
+
+function applyMenuMode(sharedCode: string) {
+  codeInput.value = sharedCode
+  const shared = !!sharedCode
+  createBtn.hidden = shared
+  codeInput.hidden = shared
+  $('code-label').textContent = shared ? `Room ${sharedCode}` : 'Got a code?'
+  joinBtn.classList.toggle('solid', shared)
+  joinBtn.replaceChildren(shared ? `Join room ${sharedCode} ` : 'Join ', Object.assign(document.createElement('i'), { textContent: '→' }))
+}
+
+applyMenuMode(new URLSearchParams(location.search).get('room')?.trim().toUpperCase() ?? '')
 
 function join(code: string | null) {
   socket.emit('join', code, nameInput.value, err => (error.textContent = err ?? ''))
 }
-$('create').onclick = () => join(null)
-$('join').onclick = () => join(codeInput.value.trim())
+function backToMenu(msg = '') {
+  $('lobby').hidden = true
+  $('menu').hidden = false
+  error.textContent = msg
+  history.replaceState(null, '', location.pathname)
+  applyMenuMode('')
+}
+createBtn.onclick = () => join(null)
+joinBtn.onclick = () => join(codeInput.value.trim())
+leaveBtn.onclick = () => (socket.emit('leave'), backToMenu())
+socket.on('kicked', () => backToMenu('You were removed from the room'))
 const cards = Object.entries(MAPS).map(([id, m]) => {
   const b = Object.assign(document.createElement('button'), { className: 'map-card', onclick: () => socket.emit('map', id as MapId) })
   b.dataset.id = id
@@ -70,9 +94,16 @@ export function renderRoom(r: RoomState) {
   $('room-code').textContent = r.code
   const lobby = r.phase === 'lobby'
   $('status').textContent = lobby ? `${r.players.length} / ${MAX_PLAYERS}` : r.phase === 'over' ? 'Game over' : 'In game'
-  const row = (name: string, tag: string, color?: number) => {
+  const host = r.hostId === r.you
+  const row = (name: string, tag: string, color?: number, kickId?: string) => {
     const li = document.createElement('li')
-    li.append(document.createElement('i'), name, Object.assign(document.createElement('small'), { textContent: tag }))
+    const small = Object.assign(document.createElement('small'), { textContent: tag })
+    if (kickId) {
+      const k = Object.assign(document.createElement('button'), { className: 'kick', textContent: '×', title: `Remove ${name}`, ariaLabel: `Remove ${name}` })
+      k.onclick = () => socket.emit('kick', kickId)
+      small.append(k)
+    }
+    li.append(document.createElement('i'), name, small)
     if (color === undefined) li.className = 'open'
     else li.style.setProperty('--c', hex(COLORS[color]))
     return li
@@ -80,7 +111,14 @@ export function renderRoom(r: RoomState) {
   const bots = lobby ? Math.min(r.settings.bots, MAX_PLAYERS - r.players.length) : 0 // they take their seats at the start
   const open = lobby ? Math.max(0, r.minPlayers - r.players.length - bots) : 0 // empty seats until there are enough to start
   $('players').replaceChildren(
-    ...r.players.map(p => row(p.name, [p.id === r.hostId && 'host', p.id === r.you && 'you', p.bot && 'bot'].filter(Boolean).join(' · '), p.color)),
+    ...r.players.map(p =>
+      row(
+        p.name,
+        [p.id === r.hostId && 'host', p.id === r.you && 'you', p.bot && 'bot'].filter(Boolean).join(' · '),
+        p.color,
+        host && p.id !== r.you && !p.bot ? p.id : undefined,
+      ),
+    ),
     ...Array.from({ length: bots }, () => row('Bot', 'joins at the start')),
     ...Array.from({ length: open }, () => row('Waiting for a player…', '')),
   )
@@ -105,7 +143,8 @@ export function renderRoom(r: RoomState) {
     if (document.activeElement !== input) input.value = String(r.settings[key]) // don't yank a slider the host is dragging
     value.textContent = show(key, r.settings[key])
   }
-  const host = r.hostId === r.you
+  rulesEl.hidden = !host
+  leaveBtn.hidden = host
   const need = r.minPlayers - r.players.length - bots
   startBtn.hidden = !lobby
   startBtn.disabled = !host || need > 0

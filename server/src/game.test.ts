@@ -18,6 +18,10 @@ test('join: unique colors, first player hosts, host passes on leave, full room r
   assert.equal(r.join('p10', 'late', 0), 'Room is full')
   r.leave('p0')
   assert.equal(r.hostId, 'p1')
+  assert.equal(r.kick('p2', 'p3'), false, 'only host can kick')
+  assert.equal(r.kick('p1', 'p1'), false, 'host cannot kick self')
+  assert.equal(r.kick('p1', 'p3'), true)
+  assert.equal(r.players.has('p3'), false)
   r.setColor('p1', r.players.get('p2')!.color) // taken: ignored
   assert.notEqual(r.players.get('p1')!.color, r.players.get('p2')!.color)
 })

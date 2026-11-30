@@ -73,7 +73,14 @@
       #players li { counter-increment: p; display: grid; grid-template-columns: 26px 5px 1fr auto; align-items: center; gap: 12px; height: 34px; border-bottom: 1px solid var(--rule); font: 700 21px var(--display); letter-spacing: 0.02em; }
       #players li::before { content: counter(p, decimal-leading-zero); font: 400 11px var(--mono); color: var(--dim); }
       #players li i { height: 18px; background: var(--c); }
-      #players li small { font: 500 10px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+      #players li small { font: 500 10px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); display: inline-flex; align-items: center; gap: 8px; }
+      #players li .kick { padding: 1px 6px; border: 1px solid #ffffff28; background: none; font: 600 11px var(--mono); color: var(--dim); line-height: 1.2; }
+      #players li .kick:hover { border-color: var(--bad); color: var(--bad); background: #ff335518; }
+      #rules { margin-top: 6px; }
+      #rules summary { cursor: pointer; user-select: none; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+      #rules summary::after { content: '+'; font-weight: 600; color: var(--ink); }
+      #rules[open] summary::after { content: '−'; }
+      #rules[open] summary { margin-bottom: 10px; }
       #players li.open { color: #ffffff38; font: 400 12px var(--mono); }
       #players li.open i { background: none; border-left: 1px dashed #ffffff38; }
       #colors { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
@@ -396,15 +403,15 @@
         <section id="menu" class="stack">
           <label class="field"><span class="label">Your name</span><input id="name" placeholder="Type a name" maxlength="16" autocomplete="off" /></label>
           <button id="create" class="btn solid">Create a room <i>→</i></button>
-          <div class="field">
-            <span class="label">Got a code?</span>
+          <div id="code-field" class="field">
+            <span id="code-label" class="label">Got a code?</span>
             <div class="join"><input id="code" placeholder="ABCD" maxlength="4" autocomplete="off" aria-label="Room code" /><button id="join" class="btn">Join <i>→</i></button></div>
           </div>
         </section>
         <section id="lobby" hidden>
           <div class="code-row">
             <div><p class="label">Room code</p><div id="room-code"></div></div>
-            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="copy" class="link">Copy invite link</button></div>
+            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
           </div>
           <div class="cols">
             <div>
@@ -416,8 +423,10 @@
             <div>
               <p class="label">Map</p>
               <div id="maps"></div>
-              <p class="label" style="margin-top: 10px">Rules</p>
-              <div id="settings"></div>
+              <details id="rules" hidden>
+                <summary class="label">Rules</summary>
+                <div id="settings"></div>
+              </details>
               <div class="go">
                 <button id="start" class="btn solid"></button>
                 <button id="play" class="btn"></button>
