@@ -36,7 +36,7 @@ import { bootPrints } from './world/prints'
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
-const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' }) // antialiasing happens in the composer's buffers (MSAA)
+const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance', antialias: true })
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon blooms to white instead of clipping
 renderer.toneMappingExposure = 1.6
@@ -54,9 +54,9 @@ camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
 const dock = new Dock(scene, camera, player.controls) // at a console, working its rig
 
-// The frame: the world and your arms into multisampled HDR buffers (smooth edges), bloom off the bright parts, tone
-// mapping, then the finish: the map's grade, vignette, grain.
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 2 }))
+// The frame: the world and your arms into HDR buffers, bloom off the bright parts, tone mapping, then the finish.
+// (samples: 0 avoids WebGL2/Metal HalfFloat MSAA black-frame flicker and cuts GPU heat significantly)
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 0 }))
 const scenePass = new RenderPass(scene, camera)
 composer.addPass(scenePass)
 const handsScene = new THREE.Scene()
