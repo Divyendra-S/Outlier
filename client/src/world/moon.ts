@@ -1069,26 +1069,28 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       return geo
     }
     const section = (y0: number, y1: number, t0 = 0, tl = Math.PI * 2) => part(new THREE.CylinderGeometry(R, R, y1 - y0, Math.max(4, Math.round((48 * tl) / (Math.PI * 2))), 1, true, t0, tl).translate(SX, (y0 + y1) / 2, SZ), y0, y1, t0, tl)
-    // the cabin is an observation deck: clear glass all the way round, from knee height to just under the ceiling, eight
-    // slim frames holding it
-    const G0 = FL + 0.45, G1 = FL + 3.0
-    const ring: THREE.BufferGeometry[] = [section(2.4, FL), section(FL, G0), section(G1, 50)]
-    const glassBand = [new THREE.CylinderGeometry(R + 0.01, R + 0.01, G1 - G0, 64, 1, true).translate(SX, (G0 + G1) / 2, SZ)]
-    const mullions: THREE.BufferGeometry[] = []
+    // The cabin is an observation deck in a glass nose: from knee height up, the whole nose is clear glass (walls and
+    // roof), on eight slim ribs running up to the tip, so from inside it's all sky.
+    const G0 = FL + 0.45
+    const ring: THREE.BufferGeometry[] = [section(2.4, FL), section(FL, G0)]
+    group.add(hull$(new THREE.Mesh(mergeGeometries(ring.map(flat)), hull)))
+    // the nose's profile, an ogive up to the tip: radius at each height
+    const nose = Array.from({ length: 17 }, (_, i) => new THREE.Vector2(Math.max(R * (1 - (i / 16) ** 2.1) ** 0.55, 0.001), 50 + (i / 16) * (TOP - 50)))
+    const profile = [new THREE.Vector2(R, G0), ...nose]
+    const panes = new THREE.LatheGeometry(profile.map(v => new THREE.Vector2(v.x + 0.01, v.y)), 64).translate(SX, 0, SZ)
+    const ribs: THREE.BufferGeometry[] = [new THREE.TorusGeometry(R - 0.03, 0.045, 6, 64).rotateX(Math.PI / 2).translate(SX, 50, SZ)]
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2 + Math.PI / 8
-      mullions.push(new THREE.BoxGeometry(0.07, G1 - G0, 0.2).rotateY(-a + Math.PI / 2).translate(SX + Math.cos(a) * (R - 0.07), (G0 + G1) / 2, SZ + Math.sin(a) * (R - 0.07)))
+      const pts = [...Array.from({ length: 8 }, (_, i) => new THREE.Vector2(R, G0 + ((50 - G0) * i) / 8)), ...nose.slice(0, 16)]
+      const path = new THREE.CatmullRomCurve3(pts.map(v => V(SX + Math.cos(a) * Math.max(v.x - 0.03, 0.05), v.y, SZ + Math.sin(a) * Math.max(v.x - 0.03, 0.05))), false, 'centripetal')
+      ribs.push(new THREE.TubeGeometry(path, 48, 0.04, 5))
     }
-    // the nose: an ogive up to the tip
-    const nose = Array.from({ length: 17 }, (_, i) => new THREE.Vector2(Math.max(R * (1 - (i / 16) ** 2.1) ** 0.55, 0.001), 50 + (i / 16) * (TOP - 50)))
-    ring.push(part(new THREE.LatheGeometry(nose, 48).translate(SX, 0, SZ), 50, TOP))
-    group.add(hull$(new THREE.Mesh(mergeGeometries(ring.map(flat)), hull)))
-    const panes = mergeGeometries(glassBand)
     group.add(
-      hull$(new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: glow(0xffc880, 0.9), transparent: true, opacity: 0.28, depthWrite: false, fog: false }))), // outside: the cabin lit behind it
-      // inside: all but invisible, a faint sheen of the sky on it so you know it's there
-      new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.025, side: THREE.BackSide, depthWrite: false, fog: false, envMap: backdrop, combine: THREE.AddOperation, reflectivity: 0.05 })),
-      hull$(new THREE.Mesh(mergeGeometries(mullions), new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.6, fog: false }))),
+      // outside: glass, a sheen of the sky on it, the cabin showing through
+      hull$(new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.05, depthWrite: false, fog: false, envMap: backdrop, combine: THREE.AddOperation, reflectivity: 0.22 }))),
+      // inside: as near nothing as glass gets, the faintest sheen so it isn't quite thin air
+      new THREE.Mesh(panes, new THREE.MeshBasicMaterial({ color: 0xdcecff, transparent: true, opacity: 0.012, side: THREE.BackSide, depthWrite: false, fog: false, envMap: backdrop, combine: THREE.AddOperation, reflectivity: 0.03 })),
+      hull$(new THREE.Mesh(mergeGeometries(ribs.map(flat)), new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.5, metalness: 0.6, fog: false }))),
     )
     // flaps: two big aft, two small forward, black; the engine skirt and three bells
     const flap = (y0: number, y1: number, w0: number, w1: number, a: number) => {
@@ -1111,15 +1113,13 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     group.add(hull$(new THREE.Mesh(mergeGeometries(legs), new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: 0.4, metalness: 0.8, envMap: backdrop, fog: false }))))
     reds.push({ p: V(SX, TOP + 0.1, SZ) }, { p: V(SX + R, 50, SZ) }, { p: V(SX - R, 50, SZ) })
 
-    // Inside the cabin: a liner below and above the glass, a ceiling, four couches facing out at the view, the ladder well.
-    const liner: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R - 0.15, R - 0.15, G0 - FL, 48, 1, true).translate(SX, (FL + G0) / 2, SZ), new THREE.CylinderGeometry(R - 0.15, R - 0.15, FL + 3.45 - G1, 48, 1, true).translate(SX, (G1 + FL + 3.45) / 2, SZ)]
-    // the sill and the head of the glass: rings joining the liner to the hull
-    liner.push(new THREE.RingGeometry(R - 0.15, R + 0.01, 48).rotateX(Math.PI / 2).translate(SX, G0, SZ), new THREE.RingGeometry(R - 0.15, R + 0.01, 48).rotateX(-Math.PI / 2).translate(SX, G1, SZ))
+    // Inside the cabin: a liner up to the sill, four couches facing out at the view, and in the middle a low plinth (the
+    // ladder well's head) with a ring of light round its top: nothing overhead but glass and sky.
+    const liner: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(R - 0.15, R - 0.15, G0 - FL, 48, 1, true).translate(SX, (FL + G0) / 2, SZ)]
+    liner.push(new THREE.RingGeometry(R - 0.15, R + 0.01, 48).rotateX(Math.PI / 2).translate(SX, G0, SZ)) // the sill
     group.add(new THREE.Mesh(mergeGeometries(liner.map(flat)), new THREE.MeshStandardMaterial({ map: panelTex, side: THREE.BackSide, roughness: 0.6 })))
-    // the ceiling: darker and matte (the cabin's light hangs just under it), so it doesn't glare over the view
-    group.add(new THREE.Mesh(new THREE.CircleGeometry(R - 0.15, 48).rotateX(Math.PI / 2).translate(SX, FL + 3.45, SZ), new THREE.MeshStandardMaterial({ map: panelTex, color: 0x5a6068, roughness: 0.95 })))
-    put(lit(0xdde8ff, 1.3), new THREE.TorusGeometry(2.6, 0.03, 4, 64).rotateX(Math.PI / 2).translate(SX, FL + 3.42, SZ))
-    solid(steel, cyl(0.38, 3.45, 16).translate(SX, FL, SZ))
+    solid(steel, cyl(0.38, 1.0, 16).translate(SX, FL, SZ))
+    put(lit(0xdde8ff, 0.9), new THREE.TorusGeometry(0.39, 0.025, 4, 32).rotateX(Math.PI / 2).translate(SX, FL + 1.0, SZ))
     for (const deg of [30, 150, 210, 330]) {
       const a = (deg * Math.PI) / 180, x = SX + Math.cos(a) * 2.7, z = SZ + Math.sin(a) * 2.7
       const seat = props.at(x, z, [Math.cos(a), Math.sin(a)], Math.PI, FL)
