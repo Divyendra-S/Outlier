@@ -136,7 +136,7 @@ breathVolume.connect(out)
 let breathing: AudioBufferSourceNode | undefined
 export function breathe(on: boolean) {
   if (on && !breathing && ctx.state === 'running') (breathing = new AudioBufferSourceNode(ctx, { buffer: breath, loop: true })).connect(breathVolume), breathing.start()
-  breathVolume.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.3)
+  breathVolume.gain.setTargetAtTime(on ? 0.15 : 0, ctx.currentTime, 0.3)
 }
 
 export const toggleMute = () => listener.setMasterVolume(listener.getMasterVolume() ? 0 : 1)
