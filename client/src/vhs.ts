@@ -41,38 +41,38 @@ export function drawVhsFrame(ctx: CanvasRenderingContext2D, source: CanvasImageS
   ctx.fillRect(0, 0, w, h)
 
   if (source && glitch < 0.95) {
-    // Kill vibrancy & saturation; shift toward muddy, slightly inaccurate digital-cam colors
-    ctx.filter = 'saturate(0.28) contrast(1.14) brightness(0.92) sepia(0.18) hue-rotate(-6deg)'
-    const jitterX = glitch > 0.1 ? (Math.random() - 0.5) * 14 * glitch : Math.random() < 0.04 ? (Math.random() - 0.5) * 4 : 0
-    const jitterY = glitch > 0.2 ? (Math.random() - 0.5) * 6 * glitch : 0
+    // Night-mode CCTV color dilution: heavily desaturated, soft contrast, cool IR/slate cast
+    ctx.filter = 'saturate(0.1) contrast(1.06) brightness(0.95)'
+    const jitterX = glitch > 0.1 ? (Math.random() - 0.5) * 12 * glitch : 0
+    const jitterY = glitch > 0.2 ? (Math.random() - 0.5) * 5 * glitch : 0
     ctx.drawImage(source, jitterX, jitterY, w, h)
     ctx.filter = 'none'
 
-    // Subtle horizontal tracking tear bands
-    const tears = glitch > 0.1 ? 6 : Math.random() < 0.18 ? 1 : 0
+    // Horizontal tracking tears only during signal glitches / tape skips
+    const tears = glitch > 0.1 ? 5 : 0
     for (let i = 0; i < tears; i++) {
       const sy = Math.random() * (h - 10)
-      const sh = 3 + Math.random() * (glitch > 0.1 ? 14 : 5)
-      const dx = (Math.random() - 0.5) * (glitch > 0.1 ? 26 : 8)
+      const sh = 3 + Math.random() * 12
+      const dx = (Math.random() - 0.5) * 22
       ctx.drawImage(ctx.canvas, 0, sy, w, sh, dx, sy, w, sh)
     }
 
-    // Slight green/magenta color-bleed wash
-    ctx.fillStyle = 'rgba(110, 130, 115, 0.08)'
+    // Subtle cool night-mode CCTV tint
+    ctx.fillStyle = 'rgba(130, 165, 155, 0.09)'
     ctx.fillRect(0, 0, w, h)
   }
 
-  // Scanlines
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)'
+  // Soft scanlines
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.12)'
   for (let y = 0; y < h; y += 3) ctx.fillRect(0, y, w, 1)
 
-  // Rolling tracking bar
-  const barY = ((performance.now() * 0.04) % (h + 24)) - 12
-  ctx.fillStyle = `rgba(255, 255, 255, ${0.04 + glitch * 0.14})`
-  ctx.fillRect(0, barY, w, 6 + glitch * 10)
+  // Faint rolling tracking bar
+  const barY = ((performance.now() * 0.03) % (h + 24)) - 12
+  ctx.fillStyle = `rgba(255, 255, 255, ${0.015 + glitch * 0.14})`
+  ctx.fillRect(0, barY, w, 5 + glitch * 10)
 
-  // Sensor / tape grain + static burst during corrupted skips
-  refreshNoise(0.12 + glitch * 0.85)
+  // Very low sensor grain in normal mode; static snow burst during corrupted skips
+  refreshNoise(0.035 + glitch * 0.85)
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(noiseCanvas, 0, 0, w, h)
   ctx.imageSmoothingEnabled = true

@@ -235,5 +235,5 @@ export function tickClues(dt: number) {
     dst.set(pixels.subarray(srcOff, srcOff + rowBytes), y * rowBytes)
   }
   tmpCtx.putImageData(imgData, 0, 0)
-  drawVhsFrame(ctx, tmpCanvas, { glitch: 0.06 })
+  drawVhsFrame(ctx, tmpCanvas, { glitch: 0 })
 }
