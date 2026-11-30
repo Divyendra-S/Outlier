@@ -79,7 +79,9 @@
       #colors button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 1px; }
       #colors button:disabled { opacity: 0.15; }
       #colors button.mine { opacity: 1; outline: 2px solid var(--ink); outline-offset: 3px; }
-      #maps { display: grid; gap: 10px; }
+      /* Two rows, filled down then across: a third map sits past the right edge of the lobby, so the start buttons stay on screen. */
+      #maps { display: grid; grid-template-columns: 100% 100%; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px; }
+      @media (max-width: 1300px) { #maps { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
       .map-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 10px; text-align: left; border-color: var(--rule); background: #00000040; }
       .map-card svg { width: 112px; height: 88px; }
       .map-card b { display: block; font: 800 24px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
