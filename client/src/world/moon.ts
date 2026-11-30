@@ -1251,8 +1251,10 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     const hatch = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 2.2), new THREE.MeshBasicMaterial({ color: glow(0xfff0d0, 1.1), fog: false }))
     hatch.position.set(L.x, FL + 1.15, SZ + R + 0.02)
     group.add(hatch)
-    const call = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.2), new THREE.MeshStandardMaterial({ map: plate('LIFT', '#ffb060', 128, 256, '▼ PAD'), roughness: 0.5 }))
-    call.position.set(L.x, FL + 1.05, SZ + R - 0.3)
+    // deep enough to stand proud of the cabin's fence (the floor's outline ends at a whole metre, short of the hull),
+    // which would otherwise catch the aim first and hide the panel
+    const call = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.7), new THREE.MeshStandardMaterial({ map: plate('LIFT', '#ffb060', 128, 256, '▼ PAD'), roughness: 0.5 }))
+    call.position.set(L.x, FL + 1.05, SZ + R - 0.5)
     call.userData.lift = true // ride down from the cabin
     colliders.add(call)
   }
