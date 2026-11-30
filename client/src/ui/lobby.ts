@@ -14,6 +14,7 @@ const BLURB: Record<MapId, string> = {
   cyberpunk: 'Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic.',
   jungle: 'Your chopper went down in a river valley at night. Fix it and fly out, if the saboteur lets you. Caves, a waterfall, rope bridges, a treehouse.',
   moon: 'A base on the lunar south pole. Glass tunnels under the Milky Way, a ship on the pad, an ice mine. Suit up to go outside.',
+  desert: "An expedition camp on the Nile at dusk. Climb inside the Great Pyramid, find the pharaoh's gold, and get lost in the catacombs under the dunes.",
 }
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
 const COLOR_NAMES = 'red blue green yellow purple orange cyan pink white brown'.split(' ') // same order as COLORS

@@ -356,6 +356,19 @@ test('map: host picks it in the lobby, everyone moves to its table, bad ids igno
   assert.equal(r.setMap('a', 'cyberpunk'), false, 'not mid-game')
 })
 
+test('map: every map can be picked and played, its tasks all on it', () => {
+  for (const id of Object.keys(MAPS) as (keyof typeof MAPS)[]) {
+    const r = new Room('ABCD', 1)
+    for (const p of ['a', 'b', 'c', 'd']) r.join(p, p, 0)
+    assert.ok(r.setMap('a', id), id)
+    const { x, z } = MAPS[id].spawn
+    assert.ok([...r.players.values()].every(p => Math.hypot(p.x - x, p.z - z) < 2.1), `${id}: spawn`)
+    r.start('a', 0)
+    assert.equal(r.state('b', 0).map, id)
+    assert.ok([...r.players.values()].every(p => [...p.todo].every(i => MAPS[id].stations[i])), `${id}: tasks`)
+  }
+})
+
 test('settings: host only, lobby only, clamped and snapped; they change the round', () => {
   const r = new Room('ABCD', 1)
   for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)

@@ -24,7 +24,7 @@ const square = (phase: number) => Math.tanh(4 * Math.sin(phase)) // soft-edged
 const sweep = (from: number, k: number, t: number) => (2 * Math.PI * from * (1 - Math.exp(-k * t))) / k // phase of a pitch falling from `from` Hz
 const notes = (hz: number[], gap: number, t: number) => hz.reduce((s, f, i) => (t < i * gap ? s : s + sin(f, t - i * gap) * Math.exp(-(t - i * gap) * 8)), 0)
 
-// Footsteps: a soft heel-then-toe scuff on hard floor; a dry crunch of leaf litter in the jungle.
+// Footsteps: a soft heel-then-toe scuff on hard floor; a dry crunch of leaf litter in the jungle; a soft, gritty hush in sand.
 const scuff = lowpass(0.3, noise)
 const heelToe = (t: number) => Math.exp(-t * 60) + (t > 0.06 ? 0.5 * Math.exp(-(t - 0.06) * 70) : 0)
 let litter = 0
@@ -33,6 +33,8 @@ const crunch = () => {
   litter += (n - litter) * 0.25
   return n - litter // keep the crackle, drop the rumble
 }
+let grit = 0
+const sandy = () => (grit += (noise() * (Math.random() < 0.4 ? 1 : 0.3) - grit) * 0.35) // grains: muffled, a little crackle
 const rumble = lowpass(0.02, noise)
 const thump = lowpass(0.05, noise)
 let hissPrev = 0
@@ -47,6 +49,7 @@ const crash = lowpass(0.03, noise)
 const SOUNDS = {
   step: make(0.16, t => 0.5 * scuff(t) * heelToe(t)),
   leaves: make(0.22, t => 0.35 * crunch() * heelToe(t * 0.6)),
+  sand: make(0.26, t => 0.9 * sandy() * heelToe(t * 0.5) * Math.min(1, t * 60)),
   task: make(0.6, t => 0.25 * notes([660, 880, 1320], 0.08, t)),
   kill: make(0.7, t => 0.6 * noise() * Math.exp(-t * 20) + 0.35 * square(sweep(320, 4, t)) * Math.exp(-t * 3)),
   alarm: make(1.6, t => 0.3 * square(2 * Math.PI * ((t * 4) % 2 < 1 ? 800 : 600) * t) * Math.min(1, (1.6 - t) * 10)),
@@ -96,6 +99,33 @@ const AMBIENT: Record<MapId, () => AudioBuffer> = {
       return 0.05 * fans(t) * (0.8 + 0.2 * sin(0.25, t)) + 0.4 * pumps(t) + 0.04 * sin(60, t) + 0.02 * sin(120, t) + 0.008 * sin(180, t) * sin(0.5, t) + chirp
     })
   },
+  desert: () => {
+    // the wind over the dunes in two slow gusts, sand hissing along in them, and far off a jackal: two yips and a howl
+    const wind = lowpass(0.005, noise)
+    let prev = 0
+    const hiss = () => {
+      const n = noise()
+      const d = n - prev
+      prev = n
+      return d
+    }
+    return make(8, t => {
+      const gust = 0.7 + 0.3 * Math.sin(2 * Math.PI * 0.25 * t) ** 2
+      const j = t - 3
+      const yips = [0, 0.32].reduce((s, at) => s + (j > at && j < at + 0.14 ? sin(900 + 600 * (j - at), j) * Math.sin((Math.PI * (j - at)) / 0.14) : 0), 0)
+      const h = j - 0.7
+      const howl = h > 0 && h < 1.6 ? Math.sin(2 * Math.PI * (620 * h + 160 * h * h - 110 * h * h * h) + 0.6 * Math.sin(2 * Math.PI * 6 * h)) * Math.sin((Math.PI * h) / 1.6) ** 2 : 0
+      return 0.7 * wind(t) * gust + 0.025 * hiss() * gust ** 3 + 0.012 * yips + 0.016 * howl
+    })
+  },
+}
+// Under a roof of stone: the wind outside dies away, water drips in the dark and comes back off the walls.
+const INSIDE: Partial<Record<MapId, () => AudioBuffer>> = {
+  desert: () => {
+    const air = lowpass(0.003, noise)
+    const drip = (t: number) => (t > 0 ? Math.sin(sweep(1900, 9, t)) * Math.exp(-t * 35) : 0) // a bead hitting a pool: the pitch drops as it rings
+    return make(8, t => 0.35 * air(t) + [0.9, 3.4, 4.1, 6.6].reduce((s, at, i) => s + (0.05 - i * 0.006) * (drip(t - at) + 0.3 * drip(t - at - 0.13) + 0.1 * drip(t - at - 0.27)), 0))
+  },
 }
 
 function start(buffer: AudioBuffer, volume: number, at?: { x: number; z: number }, loop = false, to: AudioNode = out) {
@@ -134,17 +164,32 @@ export function engine(s: Sound, volume: number, pitch = 1) {
 const bedVolume = new GainNode(ctx, { gain: 0 })
 const hush = new GainNode(ctx, { gain: 1 }) // outside, in vacuum: the station's hum fades away
 bedVolume.connect(hush).connect(out)
+const above = new GainNode(ctx, { gain: 1 })
+const below = new GainNode(ctx, { gain: 0 }) // the map's INSIDE loop, if it has one
+above.connect(bedVolume)
+below.connect(bedVolume)
 let bed: AudioBufferSourceNode | undefined
+let cellar: AudioBufferSourceNode | undefined
 export function ambient(map: MapId) {
   bed?.stop()
+  cellar?.stop()
   bed = new AudioBufferSourceNode(ctx, { buffer: AMBIENT[map](), loop: true })
-  bed.connect(bedVolume)
+  bed.connect(above)
   bed.start()
+  const inside = INSIDE[map]
+  cellar = inside && new AudioBufferSourceNode(ctx, { buffer: inside(), loop: true })
+  cellar?.connect(below)
+  cellar?.start()
 }
 export const ambientOn = (on: boolean) => bedVolume.gain.setTargetAtTime(on ? 0.6 : 0, ctx.currentTime, 0.4) // ~1 s fade
 export const thunder = () => ctx.state === 'running' && start(SOUNDS.thunder, Math.random() * 0.6 + 0.4, undefined, false, bedVolume) // part of the background
 
 export const outside = (on: boolean) => hush.gain.setTargetAtTime(on ? 0.05 : 1, ctx.currentTime, 0.5)
+// In the tombs: the wind fades to a murmur and the drips come up.
+export function underground(on: boolean) {
+  above.gain.setTargetAtTime(on ? 0.12 : 1, ctx.currentTime, 0.6)
+  below.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.6)
+}
 
 // Your breathing inside the helmet: in through the nose, out a little longer, every four seconds.
 const breath = (() => {

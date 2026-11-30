@@ -63,7 +63,7 @@ const airlock = (a: Area): Area => ({ ...a, zone: 'lock' })
 const tube = (r: number, points: number[][]) => line('Hall', 0x9ab8d8, r, points, 'cave') // a glass tunnel between modules
 const track = (r: number, points: number[][]) => outside(line('Hall', 0x8a8780, r, points)) // a trodden path over the regolith
 
-export type MapId = 'cyberpunk' | 'jungle' | 'moon'
+export type MapId = 'cyberpunk' | 'jungle' | 'moon' | 'desert'
 export const MAPS: Record<MapId, GameMap> = {
   // ~76 x 60 m, three levels: streets, sky decks at 5 m on the north, east and west, and a toxic canal sunk across the south.
   // Ramps and bridges join the levels; two covered tunnels; every room has two ways in.
@@ -349,6 +349,100 @@ export const MAPS: Record<MapId, GameMap> = {
       { name: 'Dorm ring', x: 29.2, z: 58.5, lx: 23, lz: 66 },
     ],
     lift: { x: 60, z: 18.7, stops: [[60, 20.5], [60, 15.2]], to: 'the crew cabin' }, // up the ship's hull from the pad
+  },
+  // ~96 x 80 m: an expedition camp on the Nile at dusk. The river runs along the north; the Great Pyramid stands in the
+  // west and faces east to the Sphinx. Inside it, a ramp up the north face to the Antechamber, the Grand Gallery up to the
+  // King's Chamber, and a passage down to the Treasury under it. The catacombs run on under the sand to the dig site, and
+  // a hoist in the oasis well drops into them. The pyramid's mass is a mesh over plain ground: nothing walks on its faces,
+  // and the chambers inside are caves, high enough that their roofs stay under its slopes (desert.ts).
+  desert: {
+    title: 'Sands of Giza',
+    spawn: { x: 60, z: 28 },
+    land: [0, 0],
+    areas: [
+      oval('', WATER, 66.5, 24, 2.5, 2, -0.4, 'water'), // the oasis pool
+      oval('Oasis', 0xe0b060, 62, 27, 9, 7),
+      rect('Pump House', 0xd07050, 6, 5, 11, 9),
+      rect('Dock', 0xc09060, 38, 1, 12, 10), // the jetty reaches out over the river
+      rect('Dig Office', 0x80b0d0, 80, 5, 12, 9),
+      rect('Temple', 0xe0c070, 80, 22, 15, 13, 0, 'cave'), // a hypostyle hall under a stone roof
+      rect('Sphinx', 0xd0a080, 54, 42, 9, 8), // between the paws; the lion lies south of here, its head to the oasis
+      rect('Dig Site', 0xb09070, 76, 54, 14, 10, -2.5), // an open pit
+      rect('Antechamber', 0xb090d0, 22, 33, 9, 6, 3, 'cave'),
+      rect("King's Chamber", 0xd07090, 19, 51, 11, 5, 9, 'cave'),
+      rect('Treasury', 0xf0c040, 31, 56, 10, 7, -4, 'cave'),
+      rect('Catacombs', 0x80a0c0, 50, 62, 16, 8, -3.6, 'cave'),
+      trail(1.5, [[26.5, 17, 0], [26.5, 28.5, 3]]), // the north ramp, up the face...
+      trail(1.2, [[26.5, 28.5, 3], [26.5, 34, 3]], 'cave'), // ...and in at the entrance
+      trail(2.5, [[22, 16], [31, 16]]), // the square at the foot of the pyramid (after the ramp: it would bury the ramp's foot)
+      trail(1.2, [[24.5, 38.5, 3], [24.5, 50.5, 9]], 'cave'), // the Grand Gallery, up to the King's Chamber
+      trail(1.2, [[29.5, 38.5, 3], [34, 56.5, -4]], 'cave'), // the descending passage, down to the Treasury
+      trail(1.2, [[22.5, 55.5, 9], [22.5, 58.5, 9]], 'cave'), // the robbers' hole, out of the south face...
+      trail(1, [[22.5, 58.5, 9], [22.5, 60.5, 9], [22.5, 78, 0]], 'bridge'), // ...and the scaffold stair down it
+      trail(1.4, [[22.5, 78], [60, 77.5], [80, 76], [84, 70, 0], [84, 64.5, -2.5]]), // behind the pyramid to the dig site
+      trail(1.2, [[40.5, 60, -4], [51, 65, -3.6]], 'cave'), // treasury - catacombs
+      trail(1.2, [[66.5, 36.5, -3.6], [66.5, 62, -3.6], [64, 65, -3.6]], 'cave'), // catacombs - the well shaft under the oasis
+      trail(1.2, [[65.5, 69, -3.6], [72, 66, -3.2], [77, 61, -2.5]], 'cave'), // catacombs - dig site, out through the pit wall
+      line('Hall', 0xb8a888, 1.6, [[56, 42.5], [47, 24], [31, 16.5]]), // the causeway, sphinx - pyramid
+      trail(1.4, [[16, 11], [22, 15]]), // pump house - pyramid
+      trail(1.4, [[16, 8], [38, 6]]), // pump house - dock, along the river
+      trail(1.4, [[50, 6], [80, 9]]), // dock - dig office
+      trail(1.5, [[46, 10], [56, 22]]), // dock - oasis
+      trail(1.4, [[86, 13], [87, 23]]), // dig office - temple
+      trail(1.6, [[70, 28], [81, 28]]), // oasis - temple
+      trail(1.6, [[59, 33], [59, 43]]), // oasis - sphinx
+      trail(1.4, [[87, 35, 0], [87, 47, 0], [85, 54.5, -2.5]]), // temple - dig site, down into the pit
+      rect('', WATER, -60, -60, 220, 63, -0.4, 'water'), // the Nile
+    ],
+    stations: [
+      { room: 'Oasis', name: 'Draw water', game: 'hold', x: 63, z: 23 },
+      { room: 'Oasis', name: 'Pack the camel bags', game: 'order', x: 55.5, z: 27 },
+      { room: 'Dock', name: 'Load the felucca', game: 'order', x: 40, z: 3.6 },
+      { room: 'Dock', name: 'Mend the rigging', game: 'wires', x: 47, z: 9.4 },
+      { room: 'Pump House', name: 'Prime the pumps', game: 'wires', x: 11, z: 5.6 },
+      { room: 'Dig Office', name: 'Sign the dig permit', game: 'swipe', x: 90.6, z: 9 },
+      { room: 'Temple', name: 'Read the wall carvings', game: 'glyphs', x: 94, z: 28 },
+      { room: 'Temple', name: 'Light the oil lamps', game: 'simon', x: 84, z: 22.6 },
+      { room: 'Sphinx', name: 'Translate the stele', game: 'glyphs', x: 55.2, z: 46 },
+      { room: 'Sphinx', name: 'Brush sand off the paws', game: 'hold', x: 61, z: 49.4 },
+      { room: 'Dig Site', name: 'Sift the sand', game: 'hold', x: 88, z: 58 },
+      { room: 'Dig Site', name: 'Label the finds', game: 'order', x: 80, z: 63.4 },
+      { room: 'Antechamber', name: 'Check the work lamps', game: 'wires', x: 30.2, z: 35 },
+      { room: "King's Chamber", name: 'Open the sarcophagus', game: 'hold', x: 27, z: 54 },
+      { room: "King's Chamber", name: 'Match the cartouches', game: 'glyphs', x: 20, z: 53 },
+      { room: 'Treasury', name: 'Count the gold', game: 'order', x: 38, z: 62.4 },
+      { room: 'Treasury', name: 'Photograph the mask', game: 'simon', x: 32, z: 59 },
+      { room: 'Catacombs', name: 'Rewrap a mummy', game: 'hold', x: 55, z: 69.4 },
+      { room: 'Catacombs', name: 'Map the tunnels', game: 'simon', x: 58, z: 62.6 },
+    ],
+    vents: [
+      { room: "King's Chamber", x: 28.5, z: 52, group: 0 },
+      { room: 'Temple', x: 81.5, z: 33.5, group: 0 },
+      { room: 'Dig Office', x: 90.5, z: 12.5, group: 0 },
+      { room: 'Treasury', x: 39.5, z: 57.5, group: 1 },
+      { room: 'Oasis', x: 61, z: 32.5, group: 1 },
+      { room: 'Dock', x: 48.5, z: 3.5, group: 1 },
+      { room: 'Catacombs', x: 51.5, z: 68.5, group: 2 },
+      { room: 'Sphinx', x: 55.5, z: 43.5, group: 2 },
+      { room: 'Pump House', x: 15.5, z: 12.5, group: 2 },
+    ],
+    fixes: [
+      { kind: 'lights', room: 'Antechamber', name: 'Reset floodlights', game: 'switches', x: 23, z: 35 },
+      { kind: 'comms', room: 'Dig Office', name: 'Reboot radio', game: 'wires', x: 82, z: 5.6 },
+      { kind: 'meltdown', room: 'Pump House', name: 'Hold pump valve', x: 7, z: 12.6 },
+      { kind: 'meltdown', room: 'Pump House', name: 'Hold pump valve', x: 15.6, z: 6 },
+    ],
+    screens: [
+      { kind: 'cams', room: 'Dig Office', x: 83, z: 12.6 },
+      { kind: 'admin', room: 'Temple', x: 87.5, z: 30 },
+    ],
+    cams: [
+      { name: 'Pyramid entrance', x: 22, z: 15, lx: 26.5, lz: 26 },
+      { name: 'Grand Gallery', x: 24.5, z: 40.5, lx: 24.5, lz: 50 },
+      { name: 'Catacombs', x: 51, z: 63, lx: 64, lz: 66 },
+      { name: 'Sphinx', x: 62.5, z: 43, lx: 56, lz: 47 },
+    ],
+    lift: { x: 66.5, z: 34, stops: [[66.5, 31.9], [66.5, 35.8]], to: 'the oasis' }, // the well hoist, down into the catacombs
   },
 }
 export const isMap = (id: unknown): id is MapId => typeof id === 'string' && Object.hasOwn(MAPS, id)

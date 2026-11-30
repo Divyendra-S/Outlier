@@ -11,12 +11,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { FilmPass } from 'three/addons/postprocessing/FilmPass.js'
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js'
-import { LUNAR_G, MAPS, grid, roomsOf, type MapId } from '../../shared/maps'
+import { LUNAR_G, MAPS, grid, roomsOf, type Area, type MapId } from '../../shared/maps'
 import { COLORS, DEFAULTS, DOORS_MS, END_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, ghostly, hands } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
 import { GRAVITY, Player } from './player'
-import { ambient, ambientOn, breathe, listener, outside, play, toggleMute } from './sound'
+import { ambient, ambientOn, breathe, listener, outside, play, toggleMute, underground } from './sound'
 import { intro, outro, skipStory, stopStory, storyFrame, storyOn } from './story'
 import { renderHud, splash, taskLabel } from './ui/hud'
 import { flipVoice, renderRoom } from './ui/lobby'
@@ -346,6 +346,10 @@ function suit(on: boolean) {
 }
 let wasSuited = false
 let wasOut = false
+let wasDeep = false
+// The desert's sand: its paths, the oasis and the dig. The rest is boards, tiles and stone.
+const HARD = new Set(['Dock', 'Dig Office', 'Pump House', 'Temple', 'Sphinx', 'Hall'])
+const sandy = (a?: Area) => mapId === 'desert' && !!a && !a.kind && !HARD.has(a.name)
 
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
@@ -377,13 +381,15 @@ renderer.setAnimationLoop(t => {
   const under = here?.kind
   const aloft = player.air > 0.05
   if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
-    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, out ? 0.35 : 0.15) // leaf litter; planks and rock knock; in a suit, just a thud through your body
+    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : sandy(here) ? 'sand' : 'step', undefined, out ? 0.35 : 0.15) // leaf litter; sand; planks and stone knock; in a suit, just a thud through your body
   if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
   walking += ((moved > 0.001 && moved < 1 && !aloft ? 1 : 0) - walking) * Math.min(1, dt * 8)
   if (!cutscene) camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
   const helmet = suited && !player.ghost
   if (helmet !== wasSuited) (wasSuited = helmet), document.body.classList.toggle('suited', helmet), breathe(helmet), arms.gloves(helmet)
   if (out !== wasOut) (wasOut = out), outside(out)
+  const deep = mapId === 'desert' && under === 'cave' && here?.name !== 'Temple' // in the pyramid and the tombs under the sand (the temple's doors stand open)
+  if (deep !== wasDeep) (wasDeep = deep), underground(deep)
 
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
   if (!cutscene) {

@@ -12,6 +12,7 @@ export interface Kit extends Omit<Grid, 'W' | 'D'> {
   W: number
   D: number
   M: number // the world is drawn M cells past the grid each way (cell() answers out there too: land and water)
+  corner: (i: number, j: number) => P // a grid corner, smoothed as the floors are drawn: a cell's ring is (i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)
   ground: (x: number, z: number) => number // the surface of a cell that isn't floor: land, rooftops, water
   walls: { x: number; z: number; y: number; lo: number; hi: number; away: P }[] // cells that aren't floor but touch it: their own surface, the floor heights next to them, the way away from the floor
   edges: { a: P; b: P; ya: number; yb: number; n: P; area: Area; out: number }[] // the floor's (smoothed) outline: floor heights at a and b, n points into the floor, out = the surface on the far side
@@ -27,8 +28,8 @@ export interface Theme {
   floor: (a: Area) => THREE.Material // UVs are in metres
   ground: THREE.Material // land and rooftops
   water: THREE.Material
-  side: (top: { area?: Area; y: number; water: boolean; cave: boolean }) => THREE.Material | null // the face below a higher cell (cliff, facade, ledge, waterfall; cave: a cave or tunnel wall); UVs: metres along, height
-  roof: THREE.Material // cave and tunnel ceilings
+  side: (top: { area?: Area; room?: Area; y: number; water: boolean; cave: boolean; lintel?: boolean }) => THREE.Material | null // the face below a higher cell (cliff, facade, ledge, waterfall; cave: a cave or tunnel wall; lintel: over a cave's mouth; room: the floor at its foot); UVs: metres along, height
+  roof: THREE.Material | ((a: Area) => THREE.Material) // cave and tunnel ceilings, or each cave its own
   metal: THREE.Material // consoles and the meeting table
   hatch: THREE.Material // vent covers
   light: number // room light intensity
