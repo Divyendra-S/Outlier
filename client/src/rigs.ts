@@ -57,6 +57,7 @@ const PAL: Record<MapId, Pal> = {
   cyberpunk: { body: 0x2a2f3c, face: 0x121620, trim: 0xff2bd6, glow: 0x00e5ff, bg: '#02090d', ink: '#5ff6ff', warn: '#ff4fe0', ok: '#3dff9a', bad: '#ff3355', dim: '#2a6a78' },
   jungle: { body: 0x5a4028, face: 0x2b2117, trim: 0xd0a050, glow: 0xffb050, bg: '#1d150b', ink: '#ffd88a', warn: '#ff9a40', ok: '#9be36a', bad: '#ff5a3d', dim: '#7a5a30' },
   moon: { body: 0xdfe3ea, face: 0x262b33, trim: 0xff8a1e, glow: 0x7fd4ff, bg: '#030c14', ink: '#a6e4ff', warn: '#ffae4a', ok: '#5dffa8', bad: '#ff4a5a', dim: '#2f5a74' },
+  desert: { body: 0x8a6a44, face: 0x2a2016, trim: 0xe8b860, glow: 0xffc060, bg: '#1a1209', ink: '#ffe0a0', warn: '#ff9a40', ok: '#b8e36a', bad: '#ff5a3d', dim: '#7a6034' },
 }
 const FONT = '"IBM Plex Mono", ui-monospace, monospace'
 const DISPLAY = '"Big Shoulders Display Variable", "IBM Plex Mono", sans-serif'
@@ -377,8 +378,8 @@ function carve(g: CanvasRenderingContext2D, w: number, d: string[], stone: strin
 }
 const glyphs: Make = (c, done) => {
   const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
-  const stone = c.map === 'jungle' ? '#8a7a5c' : c.map === 'moon' ? '#6a6e78' : '#3a3f4c'
-  const groove = c.map === 'jungle' ? '#2a1c0c' : '#0a0c10'
+  const stone = c.map === 'jungle' ? '#8a7a5c' : c.map === 'desert' ? '#b0905e' : c.map === 'moon' ? '#6a6e78' : '#3a3f4c'
+  const groove = c.map === 'jungle' ? '#2a1c0c' : c.map === 'desert' ? '#3a2610' : '#0a0c10'
   const tile = (size: number, x: number, y: number) => {
     const s = k.screen(size, size, x, y, 192)
     const m = k.mesh(new THREE.BoxGeometry(size + 0.012, size + 0.012, 0.03), k.std(0x3a3328, { emissiveIntensity: 0.1 }), x, y, 0.015)
@@ -751,7 +752,7 @@ const scrub: Make = (c, done) => {
   const d = dust.g
   ;(dust.mesh.material as THREE.MeshBasicMaterial).transparent = true
   dust.mesh.position.z = 0.004
-  const grime = c.map === 'jungle' ? ['#5a5a3a', '42,46,24', '120,120,80'] : c.map === 'cyberpunk' ? ['#3a3530', '20,18,16', '90,80,70'] : ['#8a8478', '60,56,50', '170,164,150']
+  const grime = c.map === 'jungle' ? ['#5a5a3a', '42,46,24', '120,120,80'] : c.map === 'cyberpunk' ? ['#3a3530', '20,18,16', '90,80,70'] : c.map === 'desert' ? ['#b89868', '120,90,50', '226,200,150'] : ['#8a8478', '60,56,50', '170,164,150']
   dust.draw((g, w, h) => {
     g.fillStyle = grime[0]
     g.fillRect(0, 0, w, h)

@@ -15,6 +15,7 @@
       }
       body[data-map='jungle'] { --accent: #ffb347; }
       body[data-map='moon'] { --accent: #b4ccff; }
+      body[data-map='desert'] { --accent: #e8b860; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); font: 14px/1.4 var(--mono); color: var(--ink); }
       canvas { display: block; }
       [hidden] { display: none !important; }
@@ -79,7 +80,9 @@
       #colors button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 1px; }
       #colors button:disabled { opacity: 0.15; }
       #colors button.mine { opacity: 1; outline: 2px solid var(--ink); outline-offset: 3px; }
-      #maps { display: grid; gap: 10px; }
+      /* Two rows, filled down then across: a third map sits past the right edge of the lobby, so the start buttons stay on screen. */
+      #maps { display: grid; grid-template-columns: 100% 100%; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px; }
+      @media (max-width: 1300px) { #maps { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
       .map-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 10px; text-align: left; border-color: var(--rule); background: #00000040; }
       .map-card svg { width: 112px; height: 88px; border: 1px solid var(--rule); border-radius: 2px; background: #05070b; }
       .map-card b { display: block; font: 800 24px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
@@ -195,6 +198,12 @@
         #splash p { animation: rise 0.5s 0.35s both; }
       }
       @keyframes reveal { from { opacity: 0; transform: scale(1.12); filter: blur(10px); } }
+      /* The story's cutscenes (story.ts): letterbox bars with a skip hint, no HUD, and the black of the crash */
+      #cinema { position: fixed; inset: 0; display: none; pointer-events: none; border-block: 9vh solid #000; }
+      #cinema small { position: absolute; right: 16px; bottom: calc(12px - 9vh); color: var(--dim); font-size: 11px; letter-spacing: 0.06em; }
+      body.cinema #cinema { display: block; }
+      body.cinema :is(#hud, #map, #actions, #prompt, #crosshair, #alert) { visibility: hidden; }
+      #fade { position: fixed; inset: 0; pointer-events: none; background: #000; opacity: 0; }
       @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
       /* Task, sabotage and fix panels */
@@ -423,6 +432,8 @@
         </footer>
       </div>
     </div>
+    <div id="cinema"><small><kbd>Space</kbd> skip</small></div>
+    <div id="fade"></div>
     <div id="replay" class="panel" hidden></div>
     <div id="splash" hidden></div>
     <script type="module" src="/src/main.ts"></script>

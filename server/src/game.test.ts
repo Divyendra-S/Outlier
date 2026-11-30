@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DOORS_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN } from '../../shared/types'
+import { DEFAULTS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -356,6 +356,19 @@ test('map: host picks it in the lobby, everyone moves to its table, bad ids igno
   assert.equal(r.setMap('a', 'cyberpunk'), false, 'not mid-game')
 })
 
+test('map: every map can be picked and played, its tasks all on it', () => {
+  for (const id of Object.keys(MAPS) as (keyof typeof MAPS)[]) {
+    const r = new Room('ABCD', 1)
+    for (const p of ['a', 'b', 'c', 'd']) r.join(p, p, 0)
+    assert.ok(r.setMap('a', id), id)
+    const { x, z } = MAPS[id].spawn
+    assert.ok([...r.players.values()].every(p => Math.hypot(p.x - x, p.z - z) < 2.1), `${id}: spawn`)
+    r.start('a', 0)
+    assert.equal(r.state('b', 0).map, id)
+    assert.ok([...r.players.values()].every(p => [...p.todo].every(i => MAPS[id].stations[i])), `${id}: tasks`)
+  }
+})
+
 test('settings: host only, lobby only, clamped and snapped; they change the round', () => {
   const r = new Room('ABCD', 1)
   for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
@@ -378,6 +391,37 @@ test('settings: host only, lobby only, clamped and snapped; they change the roun
   r.tick(DISCUSS_MS)
   const m = r.state(crew[1], 0).meeting!
   assert.deepEqual([m.ejected, m.saboteur], [sab, undefined], 'reveal off: the role stays secret')
+})
+
+test('story: the jungle opens with the crash; no moves, meetings, kills or sabotage till it is over', () => {
+  const r = new Room('ABCD', 1)
+  for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
+  r.setMap('a', 'jungle')
+  r.start('a', 0)
+  const sab = [...r.saboteurs][0]
+  const [crew] = [...r.players.keys()].filter(id => id !== sab)
+  assert.equal(r.state(crew, 1000).introIn, INTRO_MS - 1000)
+  const p = r.players.get(crew)!
+  const { x, z } = p
+  assert.ok(r.move(crew, x + 0.2, z, 0, 1000), 'ignored, not snapped back')
+  assert.deepEqual([p.x, p.z], [x, z])
+  assert.equal(r.callMeeting(crew, null, 1000), 'Not yet')
+  Object.assign(r.players.get(sab)!, { x: p.x + 1, z: p.z })
+  assert.equal(r.kill(sab, crew, INTRO_MS + 5000), 'Kill not ready', 'the first kill counts from the end of the intro')
+  assert.equal(r.sabotage(sab, 'lights', undefined, INTRO_MS + 5000), false)
+  assert.equal(r.state(sab, 0).killIn, INTRO_MS + 10_000)
+  assert.equal(r.state(crew, INTRO_MS).introIn, 0)
+  assert.ok(r.move(crew, x + 0.2, z, 0, INTRO_MS + 50))
+  assert.notEqual(p.x, x, 'moving after the intro')
+  assert.equal(r.callMeeting(crew, null, INTRO_MS + 100), undefined)
+  r.reset()
+  assert.equal(r.state(crew, 0).introIn, 0)
+})
+
+test('story: maps without one start at once', () => {
+  const { r, sab, crew } = game(4)
+  assert.equal(r.state(crew[0], 0).introIn, 0)
+  assert.equal(r.state(sab, 0).killIn, 10_000)
 })
 
 test('clues: records movement, redacts corrupted skip window on server, clears after meeting', () => {

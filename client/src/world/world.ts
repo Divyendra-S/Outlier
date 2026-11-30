@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { MAPS, STEP, covers, grid, height, isFloor, mainRects, type Area, type MapId } from '../../../shared/maps'
 import { cyberpunk } from './cyberpunk'
+import { desert } from './desert'
 import { jungle } from './jungle'
 import { CAVE_H, WALL_H, canvasTexture, glow, hash, seeded, surfaces, type Kit } from './kit'
 import { moon } from './moon'
 
-const THEMES = { cyberpunk, jungle, moon }
+const THEMES = { cyberpunk, jungle, moon, desert }
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 type P = [number, number]
 export type World = ReturnType<typeof buildWorld>
@@ -18,7 +19,7 @@ export function buildWorld(id: MapId) {
   const g = grid(m)
   const { W, D, at, h } = g
   // Past the play area the world goes on, M cells each way: land and water only, for the view from up high.
-  const M = id === 'cyberpunk' ? 75 : id === 'moon' ? 70 : 45 // the city's sky deck and the ship's cabin see further than the treehouse
+  const M = id === 'cyberpunk' ? 75 : id === 'moon' ? 70 : id === 'desert' ? 60 : 45 // the city's sky deck and the ship's cabin see further than the treehouse; the valley is open
   const outer: (Area | undefined)[] = []
   for (let j = -M; j < D + M; j++)
     for (let i = -M; i < W + M; i++) {
@@ -54,7 +55,7 @@ export function buildWorld(id: MapId) {
   // Every edge between two cells: the floor's outline (walls), ledges between floors, and faces wherever surfaces differ.
   const edges: Kit['edges'] = []
   const drops: { a: P; b: P; lo: P; hi: P; n: P }[] = []
-  const faces: { a: P; b: P; lo: P; hi: P; n: P; top: { area?: Area; y: number; water: boolean; cave: boolean } }[] = []
+  const faces: { a: P; b: P; lo: P; hi: P; n: P; top: { area?: Area; room?: Area; y: number; water: boolean; cave: boolean; lintel?: boolean } }[] = []
   const caveTop = (a: Area | undefined, x: number, z: number) => (a?.kind === 'cave' ? height(a, x, z) + CAVE_H : -Infinity)
   const pair = (i: number, j: number, i2: number, j2: number, a: P, b: P, n: P) => {
     const A = at(i, j), B = at(i2, j2)
@@ -74,7 +75,7 @@ export function buildWorld(id: MapId) {
     if (A && B && (A.kind === 'cave') !== (B.kind === 'cave')) {
       const c = A.kind === 'cave' ? A : B
       const lo: P = [height(c, ...a) + CAVE_H, height(c, ...b) + CAVE_H]
-      faces.push({ a, b, lo, hi: [lo[0] + 2.5, lo[1] + 2.5], n: c === A ? n : [-n[0], -n[1]], top: { y: lo[0] + 2.5, water: false, cave: true } })
+      faces.push({ a, b, lo, hi: [lo[0] + 2.5, lo[1] + 2.5], n: c === A ? n : [-n[0], -n[1]], top: { y: lo[0] + 2.5, water: false, cave: true, lintel: true } })
     }
     const up = sA[0] + sA[1] > sB[0] + sB[1] // A is the higher side
     const cave = A?.kind === 'cave' || B?.kind === 'cave'
@@ -83,7 +84,7 @@ export function buildWorld(id: MapId) {
       a, b, n: up ? n : [-n[0], -n[1]],
       lo: [Math.min(sA[0], sB[0]), Math.min(sA[1], sB[1])],
       hi: [Math.max(sA[0], sB[0]), Math.max(sA[1], sB[1])],
-      top: up ? { area: A, y: sA[0], water: cell(i, j)?.kind === 'water', cave } : { area: B, y: sB[0], water: cell(i2, j2)?.kind === 'water', cave },
+      top: up ? { area: A, room: B, y: sA[0], water: cell(i, j)?.kind === 'water', cave } : { area: B, room: A, y: sB[0], water: cell(i2, j2)?.kind === 'water', cave },
     })
   }
   for (let j = -M; j < D + M; j++)
@@ -117,13 +118,14 @@ export function buildWorld(id: MapId) {
       const wall = SIDES.find(([dx, dz]) => !at(x + dx, z + dz))! as P
       if (!doorway && keep.every(p => Math.hypot(p.x - x - 0.5, p.z - z - 0.5) > 2.2) && rng() < 0.3) spots.push({ x: x + 0.5 + wall[0] * 0.1, z: z + 0.5 + wall[1] * 0.1, area: a, wall })
     }
-  const theme = THEMES[id]({ m, ...g, cell, M, ground, walls, edges, group, colliders, spots, rng })
+  const theme = THEMES[id]({ m, ...g, cell, M, corner, ground, walls, edges, group, colliders, spots, rng })
 
   // Tops: every cell's floor, water or ground, UVs in metres.
   // Open ground (no area at all) can take the theme's relief: craters and hills, nothing next to an area.
   const tops = surfaces()
   const roofs = surfaces()
   const relief = theme.relief ?? (() => 0)
+  const roof = (a: Area) => (typeof theme.roof === 'function' ? theme.roof(a) : theme.roof)
   for (let j = -M; j < D + M; j++)
     for (let i = -M; i < W + M; i++) {
       const a = at(i, j)
@@ -131,7 +133,7 @@ export function buildWorld(id: MapId) {
       const pts = ring.map(([x, z]) => [x, surface(i, j, x, z) + (cell(i, j) ? 0 : relief(x, z)), z])
       const uvs = ring.map(([x, z]) => [x, z])
       tops.quad(a ? theme.floor(a) : cell(i, j)?.kind === 'water' ? theme.water : theme.ground, pts, uvs)
-      if (a?.kind === 'cave') roofs.quad(theme.roof, pts.map(([x, y, z]) => [x, y + CAVE_H, z]).reverse(), uvs.reverse()) // facing down
+      if (a?.kind === 'cave') roofs.quad(roof(a), pts.map(([x, y, z]) => [x, y + CAVE_H, z]).reverse(), uvs.reverse()) // facing down
     }
   // Sides: cliffs, banks, building fronts, ledges, the waterfall. Wound to face the lower side.
   const sides = surfaces()
@@ -162,6 +164,8 @@ export function buildWorld(id: MapId) {
     group.add(light)
     return light
   })
+  // and the theme's own lamps that go out with them: any light it gave a color and intensity to go back to
+  group.traverse(o => o instanceof THREE.PointLight && o.userData.intensity !== undefined && !lights.includes(o) && lights.push(o))
   const moon = new THREE.DirectionalLight(theme.moon.color, theme.moon.intensity)
   moon.target.position.set(W / 2, 0, D / 2)
   moon.position.set(...theme.moon.dir).multiplyScalar(80).add(moon.target.position)
@@ -254,7 +258,7 @@ export function buildWorld(id: MapId) {
     if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !o.userData.noShadow)
   })
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), cine: theme.cine }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
 }
 
 // Free the GPU side of a world we're leaving.

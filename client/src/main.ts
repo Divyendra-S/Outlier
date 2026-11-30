@@ -9,14 +9,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type MapId } from '../../shared/maps'
+import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
 import { AIRLOCKS, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
 import { FinishShader, GRADES, adaptive } from './post'
-import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute } from './sound'
+import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
 import { Dock } from './dock'
+import { intro, outro, skipStory, stopStory, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
@@ -200,6 +201,7 @@ const alertBox = $('alert')
 $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => (overlay.hidden = true))
 player.controls.addEventListener('unlock', () => {
+  if (storyOn()) return skipStory() // Esc skips a cutscene
   leaveDock() // Esc steps away from a console too
   overlay.hidden = busy() || state?.phase === 'meeting' || replayOpen() // panels, meetings and the replay free the mouse too
 })
@@ -213,6 +215,7 @@ let killReadyAt = 0
 let sabReadyAt = 0
 let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach
 let doorsAt = 0
+let introEnd = 0 // a story map's opening cutscene: nobody walks till then (skipped or not, or rejoined during it)
 let fixOpen: number | undefined // the fix panel on screen
 let watching: 'cams' | 'admin' | undefined // at the security monitor or the admin table
 let admin: ReturnType<typeof adminMap> | undefined
@@ -252,7 +255,7 @@ function aim() {
   const target = hit && hit.distance <= killRange ? state?.players.find(p => p.id === hit.object.userData.id) : undefined
   const killIn = Math.ceil((killReadyAt - performance.now()) / 1000)
   const playing = state?.phase === 'playing'
-  const living = playing && !me?.dead
+  const living = playing && !me?.dead && performance.now() >= introEnd
   station = playing && todo.has(data.station) && state?.hunt?.station !== data.station ? data.station : undefined
   found = playing && cache && hit?.object === cache.pick ? cache.station : undefined
   victim = living && me?.saboteur && killIn <= 0 && target && !target.saboteur ? target : undefined
@@ -270,7 +273,8 @@ function aim() {
   const hiding = state?.vent
   vent = living && me?.saboteur && hiding === undefined && !dock.active ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
   showPrompt(
-    dock.active ? dock.hint()
+    playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
+    : dock.active ? dock.hint()
     : hiding !== undefined ? `${map.vents[hiding].room} vent · [A/D] Next vent · [V] Climb out`
     : victim ? `[Q] Kill ${victim.name}`
     : report ? '[R] Report body'
@@ -450,6 +454,7 @@ const resume = () => {
   player.controls.lock() // allowed without a click, since we released the mouse ourselves
 }
 addEventListener('keydown', e => {
+  if (storyOn() && (e.code === 'Space' || e.code === 'Escape')) return e.preventDefault(), skipStory()
   if (e.code === 'Escape' && isCluesOpen()) return closeClues()
   if (e.code === 'Escape' && busy()) return resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
@@ -491,6 +496,10 @@ function suit(on: boolean) {
 }
 let wasSuited = false
 let wasOut = false
+let wasDeep = false
+// The desert's sand: its paths, the oasis and the dig. The rest is boards, tiles and stone.
+const HARD = new Set(['Dock', 'Dig Office', 'Pump House', 'Temple', 'Sphinx', 'Hall'])
+const sandy = (a?: Area) => mapId === 'desert' && !!a && !a.kind && !HARD.has(a.name)
 
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
@@ -516,9 +525,11 @@ renderer.setAnimationLoop(t => {
   player.hop = out
   player.seal = player.ghost || (suited && !lockout()) ? undefined : sealTree // the lockout seals them, suit or not
   player.breach = breach && !suited && !player.ghost ? doorTrees.get(breach) : undefined // its doors open for a suit
-  if (!hiding && !dock.active) player.update(dt) // frozen in a vent, or at a console
+  arms.group.visible = false // shown below, or by a cutscene (the saboteur's glimpse)
+  const cutscene = storyFrame(performance.now()) // the story's camera, not yours
+  if (!hiding && !dock.active && !cutscene && performance.now() >= introEnd) player.update(dt) // frozen in a vent, at a console, or for the intro
   dock.update(dt)
-  const moved = dock.active ? 0 : Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z)
+  const moved = dock.active || cutscene ? 0 : Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z) // a cutscene's camera doesn't walk
   lastEye.copy(camera.position)
   const step = Math.floor(stride / Math.PI)
   if (moved < 1) stride += moved * STRIDE * (out ? 0.55 : 1) // not a teleport; on the Moon, long slow strides
@@ -529,13 +540,16 @@ renderer.setAnimationLoop(t => {
   wasAloft = aloft
   exertion = Math.min(1, Math.max(0, exertion + (out && moved > 0.001 ? dt * 0.03 : -dt * 0.05) + (player.landed > 1 ? 0.08 : 0)))
   if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
-    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : 'step', undefined, out ? 0.14 : 0.08) // leaf litter; planks and rock knock; in a suit, just a thud through your body. Quiet: you take a lot of steps
+    play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : sandy(here) ? 'sand' : 'step', undefined, out ? 0.14 : 0.08) // leaf litter; sand; planks and rock knock; in a suit, just a thud through your body. Quiet: you take a lot of steps
   if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
   walking += ((moved > 0.001 && !aloft ? 1 : 0) - walking) * Math.min(1, dt * 8)
-  if (!dock.active) camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
+  if (!dock.active && !cutscene) camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
   const helmet = suited && !player.ghost
   if (helmet !== wasSuited) (wasSuited = helmet), document.body.classList.toggle('suited', helmet), arms.gloves(helmet)
   if (out !== wasOut) (wasOut = out), outside(out)
+  const deep = mapId === 'desert' && under === 'cave' && here?.name !== 'Temple' // in the pyramid and the tombs under the sand (the temple's doors stand open)
+  if (deep !== wasDeep) (wasDeep = deep), underground(deep)
+
   // The visor: mist with each breath out (more the harder you're breathing); frost creeping in down in the ice mine,
   // where the sun never reaches, melting back once you're out of it.
   frost = helmet ? Math.min(1, Math.max(0, frost + (here?.name === 'Ice Mine' ? dt / 10 : -dt / 6))) : 0
@@ -543,14 +557,16 @@ renderer.setAnimationLoop(t => {
   finish.uniforms.frost.value = frost
   finish.uniforms.aspect.value = innerWidth / innerHeight
 
-  arms.group.visible = !hiding && overlay.hidden === true && !dock.scoping
   document.body.classList.toggle('docked', dock.active)
   document.body.classList.toggle('scoping', dock.scoping)
   if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
-  arms.group.position.copy(camera.position)
-  arms.group.quaternion.copy(camera.quaternion)
-  reach += ((dock.pressing ? 1 : 0) - reach) * Math.min(1, dt * 14) // at a console: the right hand reaches in to press
-  for (const [i, a] of arms.arms.entries()) a.position.set(i ? 0.22 - reach * 0.08 : -0.22, -0.5 + Math.sin(stride + i * Math.PI) * 0.012 + (i ? reach * 0.1 : 0), -0.05 - (i ? punch * 0.3 + reach * 0.18 : 0))
+  if (!cutscene) {
+    arms.group.visible = !hiding && overlay.hidden === true && !dock.scoping
+    arms.group.position.copy(camera.position)
+    arms.group.quaternion.copy(camera.quaternion)
+    reach += ((dock.pressing ? 1 : 0) - reach) * Math.min(1, dt * 14) // at a console: the right hand reaches in to press
+    for (const [i, a] of arms.arms.entries()) a.position.set(i ? 0.22 - reach * 0.08 : -0.22, -0.5 + Math.sin(stride + i * Math.PI) * 0.012 + (i ? reach * 0.1 : 0), -0.05 - (i ? punch * 0.3 + reach * 0.18 : 0))
+  }
   punch = Math.max(0, punch - dt * 4)
 
   // Sabotage you can see: lights out kills the room lights (a dying flicker), a meltdown pulses them red.
@@ -604,6 +620,7 @@ renderer.setAnimationLoop(t => {
   const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
   fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
   fog.near = 2 + fog.far * 0.4 * high
+  if (cutscene) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle: see down to it
   camera.far = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
   camera.updateProjectionMatrix()
 
@@ -648,6 +665,7 @@ socket.on('room', r => {
   sabReadyAt = performance.now() + r.sabIn
   sabEndAt = performance.now() + (r.sabotage?.endIn ?? 0)
   doorsAt = performance.now() + (r.doors?.endIn ?? 0)
+  introEnd = performance.now() + r.introIn
   renderRoom(r)
   renderHud(r, me)
   renderMeeting(r)
@@ -676,7 +694,7 @@ socket.on('room', r => {
   const h = r.phase === 'playing' ? r.hunt : undefined
   if (!h || cache?.station !== h.station) hide()
   if (h && !cache) {
-    cache = Object.assign(cacheObject(mapId === 'jungle' ? 0xffc060 : mapId === 'cyberpunk' ? 0xff40e0 : 0x9fe0ff), { station: h.station })
+    cache = Object.assign(cacheObject(mapId === 'jungle' ? 0xffc060 : mapId === 'cyberpunk' ? 0xff40e0 : mapId === 'desert' ? 0xffd070 : 0x9fe0ff), { station: h.station })
     cache.group.position.set(h.x, (grid(map).h(h.x, h.z) ?? 0) + 1.1, h.z)
     scene.add(cache.group)
   }
@@ -684,7 +702,12 @@ socket.on('room', r => {
   // Off the console when it's no longer yours to work: a meeting, your task done by someone else's half, a fix made.
   if (dock.active && r.phase !== 'playing') leaveDock()
   replayRoom(r)
-  ambientOn(r.phase === 'playing')
+  ambientOn(r.phase === 'playing' && !storyOn())
+  // The story's helicopter: whole in the lobby, wrecked when the round starts, repaired as the task bar fills. The
+  // ending sets it itself.
+  const bar = r.taskBar
+  if (r.phase !== 'over') world.wreck?.repair(r.phase === 'lobby' ? 2 : bar >= 1 ? 3 : Math.floor(bar * 3))
+  else if (!storyOn()) world.wreck?.repair(r.winner === 'crew' ? 3 : 0)
   document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
   const alarm = r.phase === 'playing' && (s === 'meltdown' || s === 'flare' || s === 'breach')
   document.body.classList.toggle('alarm', alarm)
@@ -707,7 +730,7 @@ socket.on('fx', (i, by) => {
   const who = by === state?.you ? camera.position : seen().find(p => p.id === by)
   const at = s.visual === 'scan' && who ? who : s
   const y = grid(map).h(at.x, at.z) ?? 0
-  const color = s.visual === 'scan' ? 0x40ffb0 : mapId === 'jungle' ? 0xffa040 : mapId === 'cyberpunk' ? 0xff40e0 : 0x9fd8ff
+  const color = s.visual === 'scan' ? 0x40ffb0 : mapId === 'jungle' || mapId === 'desert' ? 0xffa040 : mapId === 'cyberpunk' ? 0xff40e0 : 0x9fd8ff
   effects.push((s.visual === 'scan' ? scanFx : beaconFx)(scene, { x: at.x, y, z: at.z }, color))
   play(s.visual === 'scan' ? 'scan' : 'beam', at, s.visual === 'scan' ? 0.8 : 1)
 })
@@ -717,6 +740,7 @@ socket.on('replay', r => {
 })
 
 function announce(r: RoomState, prev?: RoomState['phase']) {
+  if (r.phase !== 'playing') stopStory() // a cutscene ends with the phase it's for
   if (r.phase === 'meeting') {
     play('alarm')
     unwatch()
@@ -727,25 +751,51 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
   }
   if (prev === 'meeting' || busy()) closeClues(), resume() // back in the game: grab the mouse again
   if (r.phase === 'playing' && prev === 'meeting') return
-  if (r.phase === 'playing' && me?.saboteur) {
-    const allies = r.players.filter(p => p.saboteur && p !== me).map(p => p.name)
-    splash('SABOTEUR', allies.length ? `Your partner: ${allies.join(', ')}` : 'Eliminate the crew. Fake tasks help you blend in.', 'sab', 4000)
-  } else if (r.phase === 'playing') {
-    const n = saboteurCount(r.players.length, r.settings.saboteurs)
-    splash('CREW', `Finish your tasks. ${n} saboteur${n === 1 ? ' is' : 's are'} among you.`, '', 4000)
-  } else if (r.phase === 'over') {
+  if (r.phase === 'playing' && prev === 'lobby' && map.story && r.introIn > 0) {
+    // The crash: in the helicopter over the jungle, then you come to at the camp's table and learn your role.
+    intro({
+      scene, camera, arms, players: r.players, you: r.you, saboteur: !!me?.saboteur, style: mapId, left: r.introIn,
+      seat: () => {
+        camera.position.set(player.collider.end.x, player.eye, player.collider.end.z)
+        camera.lookAt(map.spawn.x, (grid(map).h(map.spawn.x, map.spawn.z) ?? 0) + 1, map.spawn.z)
+      },
+      wake: () => state && roleSplash(state),
+      done: () => ((overlay.hidden = player.controls.isLocked), ambientOn(state?.phase === 'playing')),
+    })
+    overlay.hidden = true
+    ambientOn(false)
+  } else if (r.phase === 'playing') roleSplash(r)
+  else if (r.phase === 'over') {
     const sabs = r.players.filter(p => p.saboteur).map(p => p.name)
-    splash(r.winner === 'crew' ? 'CREW WINS' : 'SABOTEURS WIN', `Saboteurs: ${sabs.join(', ') || 'left the game'}`, r.winner === 'crew' ? '' : 'sab', 3500)
+    const crew = r.winner === 'crew'
+    const story = map.story && world.wreck && prev // the ending: the crew fly out in the helicopter they fixed, or the saboteurs stand by the wreck
     // then the replay, till the host takes everyone back to the lobby
-    setTimeout(() => {
+    const replay = () => {
       if (state?.phase !== 'over' || !hasReplay()) return
       openReplay()
       overlay.hidden = true
       player.controls.unlock()
-    }, 3500)
+    }
+    splash(crew ? (map.story ? 'CREW ESCAPED' : 'CREW WINS') : map.story ? 'STRANDED' : 'SABOTEURS WIN', `${map.story && !crew ? 'The jungle keeps you. ' : ''}Saboteurs: ${sabs.join(', ') || 'left the game'}`, crew ? '' : 'sab', story ? 8000 : 3500)
+    if (story) {
+      outro({ scene, camera, wreck: world.wreck!, players: r.players, crewWon: crew, style: mapId, done: () => ((overlay.hidden = player.controls.isLocked), replay()) })
+      overlay.hidden = true
+    } else setTimeout(replay, 3500)
   } else if (r.phase === 'lobby' && prev === 'over') {
     closeReplay()
     if (!player.controls.isLocked) overlay.hidden = false
+  }
+}
+
+function roleSplash(r: RoomState) {
+  const story = MAPS[r.map].story // the crash: the saboteur brought the helicopter down
+  if (me?.saboteur) {
+    const allies = r.players.filter(p => p.saboteur && p !== me).map(p => p.name)
+    const why = story ? 'You brought it down. Make sure nobody leaves.' : 'Eliminate the crew. Fake tasks help you blend in.'
+    splash('SABOTEUR', allies.length ? `${story ? 'You brought it down. ' : ''}Your partner: ${allies.join(', ')}` : why, 'sab', 4000)
+  } else {
+    const n = saboteurCount(r.players.length, r.settings.saboteurs)
+    splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${n} saboteur${n === 1 ? ' is' : 's are'} among you.`, '', 4000)
   }
 }
 
@@ -766,7 +816,7 @@ socket.on('killed', (by, cause) => {
 })
 socket.on('teleport', (x, z) => {
   player.teleport(x, z)
-  if (state?.phase === 'meeting') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table
+  if (state?.phase === 'meeting' || state?.phase === 'lobby') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table
 })
 socket.on('lost', () => state && location.reload()) // back after the server restarted: to the menu (the ?room= link survives)
 setInterval(() => {
@@ -775,5 +825,5 @@ setInterval(() => {
 }, 250)
 setInterval(() => {
   const at = dock.active ? player.collider.end : camera.position // at a console the camera leans in; you stand where you were
-  if (state) socket.emit('move', at.x, at.z, look.setFromQuaternion(camera.quaternion).y, player.air, suited && !player.ghost)
+  if (state && !storyOn()) socket.emit('move', at.x, at.z, look.setFromQuaternion(camera.quaternion).y, player.air, suited && !player.ghost)
 }, 1000 / TICK_HZ)

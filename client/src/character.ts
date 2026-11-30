@@ -23,6 +23,7 @@ const LOOK: Record<MapId, { eyes: number; accent: number; rim: number; rimK: num
   cyberpunk: { eyes: 0x7ff6ff, accent: 0xff3cac, rim: 0xff5ad0, rimK: 0.12, trim: 0x252a35, arms: [0xb4bcff, 0x46203e, 1.7] },
   jungle: { eyes: 0xffcf7a, accent: 0xffb050, rim: 0xffd2a0, rimK: 0.05, trim: 0x2e2b26, arms: [0xffe6c0, 0x2a3a20, 1.8] },
   moon: { eyes: 0xc8ecff, accent: 0x8fd0ff, rim: 0x9ab8ff, rimK: 0.08, trim: 0x2b303b, arms: [0xe8eeff, 0x40485a, 2.4] },
+  desert: { eyes: 0xffd890, accent: 0xe8b860, rim: 0xffc890, rimK: 0.07, trim: 0x3a3026, arms: [0x9aa0d8, 0x6a4a30, 2] },
 }
 
 type Paint = { c?: number; s?: number; r?: number; m?: number; e?: number } // c: a fixed color (else the player's, times s); r, m: roughness, metalness; e: glow

@@ -8,6 +8,7 @@ export const MIN_PLAYERS = 3 // override on the server with MIN_PLAYERS=1 for so
 export const COLORS = [0xe53935, 0x1e88e5, 0x43a047, 0xfdd835, 0x8e24aa, 0xfb8c00, 0x00acc1, 0xf06292, 0xeeeeee, 0x6d4c41]
 
 export const REACH = 2 // m along your aim, to use a panel
+export const INTRO_MS = 9000 // a story map's opening cutscene (the crash): nobody moves, kills or calls a meeting till it's over
 export const OVER_MS = 90_000 // game over: the replay plays until the host takes everyone back to the lobby, or this long
 export const RESULT_MS = 8000 // votes revealed, then the ejection screen; then play resumes
 export const SAB_COOLDOWN = 30_000 // ms between sabotages, shared by all saboteurs (the first is ready 10 s in)
@@ -109,6 +110,7 @@ export interface RoomState {
   sabotage?: { kind: Sabotage; endIn?: number; held?: number; room?: string } // timed ones: ms left; meltdown: panels held (of 2); breach: which module
   doors?: { room: string; endIn: number } // locked by the saboteurs
   sabIn: number // saboteurs: ms until the next sabotage
+  introIn: number // ms until the opening cutscene ends (a story map; 0 = none, or over)
   vent?: number // the vent you're hiding in
   winner?: 'crew' | 'saboteurs'
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings

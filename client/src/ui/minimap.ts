@@ -1,4 +1,4 @@
-import { grid, mainRects, type Area, type GameMap } from '../../../shared/maps'
+import { MAPS, grid, mainRects, type Area, type GameMap } from '../../../shared/maps'
 
 // Dynamic 2.5D architectural & elemental floor-plan renderer shared by:
 // 1. Lobby map cards (`plan`)
@@ -26,9 +26,10 @@ const hash = (n: number) => {
   return x - Math.floor(x)
 }
 
-type Theme = 'cyberpunk' | 'jungle' | 'moon'
+type Theme = 'cyberpunk' | 'jungle' | 'moon' | 'desert'
 const detectTheme = (m: GameMap): Theme =>
-  m.areas.some(a => a.zone === 'vacuum') ? 'moon'
+  m === MAPS.desert ? 'desert' // its oasis pool would pass for the jungle's
+  : m.areas.some(a => a.zone === 'vacuum') ? 'moon'
   : m.areas.some(a => a.kind === 'water' && a.oval) ? 'jungle'
   : 'cyberpunk'
 
@@ -37,7 +38,7 @@ function makeDefs(id: number, theme: Theme) {
 
   // Tactical 4m / 16m coordinate grid
   const gridPat = svg('pattern', { id: `mm-grid-${id}`, width: 16, height: 16, patternUnits: 'userSpaceOnUse' })
-  const gridColor = theme === 'jungle' ? '#a8e6b8' : theme === 'moon' ? '#b4ccff' : '#70d6ff'
+  const gridColor = theme === 'jungle' ? '#a8e6b8' : theme === 'moon' ? '#b4ccff' : theme === 'desert' ? '#f0d090' : '#70d6ff'
   for (let i = 4; i < 16; i += 4) {
     gridPat.append(
       svg('line', { x1: i, y1: 0, x2: i, y2: 16, stroke: gridColor, 'stroke-opacity': 0.045, 'stroke-width': 0.14 }),
@@ -75,7 +76,7 @@ const shapeEl = (a: Area, attrs: Record<string, string | number>, dx = 0, dy = 0
 
 function drawBiome(g: SVGGElement, m: GameMap, theme: Theme, W: number, D: number) {
   const { at } = grid(m)
-  const bg = theme === 'jungle' ? '#060c08' : theme === 'moon' ? '#07080e' : '#05080f'
+  const bg = theme === 'jungle' ? '#060c08' : theme === 'moon' ? '#07080e' : theme === 'desert' ? '#0e0a06' : '#05080f'
   g.append(svg('rect', { x: 0, y: 0, width: W, height: D, fill: bg }))
 
   if (theme === 'cyberpunk') return
@@ -104,6 +105,27 @@ function drawBiome(g: SVGGElement, m: GameMap, theme: Theme, W: number, D: numbe
         svg('circle', { cx: tx, cy: tz, r, fill: shadeCol, stroke: '#2e633f', 'stroke-opacity': 0.55, 'stroke-width': 0.2 }),
         svg('circle', { cx: tx - r * 0.2, cy: tz - r * 0.2, r: r * 0.45, fill: '#265234', 'fill-opacity': 0.45 }),
       )
+    }
+    return
+  }
+
+  if (theme === 'desert') {
+    // Contour rings round the pyramid's mound and the dunes, and wind-blown crests out on the open sand
+    for (const a of m.areas) {
+      if (a.kind !== 'land') continue
+      for (const s of [0.85, 0.6, 0.35])
+        g.append(
+          a.oval
+            ? svg('ellipse', { cx: a.x + a.w / 2, cy: a.z + a.d / 2, rx: (a.w / 2) * s, ry: (a.d / 2) * s, fill: '#1a1208', 'fill-opacity': 0.3, stroke: '#6a5430', 'stroke-opacity': 0.35, 'stroke-width': 0.22 })
+            : svg('rect', { x: a.x + a.w * (1 - s) / 2, y: a.z + a.d * (1 - s) / 2, width: a.w * s, height: a.d * s, fill: 'none', stroke: '#6a5430', 'stroke-opacity': 0.3, 'stroke-width': 0.22 }),
+        )
+    }
+    for (let i = 0; i < 50; i++) {
+      const cx = 2 + hash(i * 13 + 1) * (W - 4)
+      const cz = 2 + hash(i * 13 + 2) * (D - 4)
+      if (at(Math.floor(cx), Math.floor(cz))) continue
+      const r = 1.2 + hash(i * 13 + 3) * 2
+      g.append(svg('path', { d: `M${(cx - r).toFixed(2)},${cz.toFixed(2)} Q${cx.toFixed(2)},${(cz - r * 0.6).toFixed(2)} ${(cx + r).toFixed(2)},${cz.toFixed(2)}`, fill: 'none', stroke: '#8a6c3a', 'stroke-opacity': 0.4, 'stroke-width': 0.25 }))
     }
     return
   }

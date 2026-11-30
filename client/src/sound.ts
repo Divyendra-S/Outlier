@@ -28,7 +28,7 @@ const notes = (hz: number[], gap: number, t: number) => hz.reduce((s, f, i) => (
 
 // Footsteps: background, not a metronome. Low and soft (a sole on a floor, eased in: no click at the start), heel then a
 // lighter toe, and several takes of each, picked at random, so no two in a row sound the same. A muted crunch of leaf
-// litter in the jungle; in a suit, a dull bump through your own body.
+// litter in the jungle; a soft, gritty hush in the desert sand; in a suit, a dull bump through your own body.
 const takes = (n: number, secs: number, f: () => (t: number) => number) => Array.from({ length: n }, () => make(secs, f()))
 const fall = (t: number, at: number, k: number, decay: number) => (t < at ? 0 : k * Math.min(1, (t - at) / 0.008) * Math.exp(-(t - at) * decay))
 const litter = () => {
@@ -39,6 +39,8 @@ const litter = () => {
     return (y += (n - low - y) * 0.45) // the crackle without the rumble, its sharpest edge taken off
   }
 }
+let grit = 0
+const sandy = () => (grit += (noise() * (Math.random() < 0.4 ? 1 : 0.3) - grit) * 0.35) // grains: muffled, a little crackle
 const rumble = lowpass(0.02, noise)
 let hissPrev = 0
 const hissy = () => {
@@ -47,6 +49,8 @@ const hissy = () => {
   hissPrev = n
   return out
 }
+const chop = lowpass(0.15, noise)
+const crash = lowpass(0.03, noise)
 const SOUNDS = {
   step: takes(4, 0.16, () => {
     const sole = lowpass(0.05, noise), toe = between(0.055, 0.08), k = between(0.25, 0.45)
@@ -55,6 +59,10 @@ const SOUNDS = {
   leaves: takes(4, 0.24, () => {
     const c = litter(), toe = between(0.08, 0.11)
     return t => 0.3 * c() * (fall(t, 0, 1, 26) + fall(t, toe, 0.6, 30))
+  }),
+  sand: takes(4, 0.26, () => {
+    const toe = between(0.1, 0.13)
+    return t => 0.6 * sandy() * (fall(t, 0, 1, 30) + fall(t, toe, 0.5, 35))
   }),
   task: make(0.6, t => 0.25 * notes([660, 880, 1320], 0.08, t)),
   kill: make(0.7, t => 0.6 * noise() * Math.exp(-t * 20) + 0.35 * square(sweep(320, 4, t)) * Math.exp(-t * 3)),
@@ -69,6 +77,17 @@ const SOUNDS = {
     return t => (1.1 * body(t) + 0.25 * sin(hz, t)) * Math.min(1, t / 0.01) * Math.exp(-t * 24)
   }),
   hiss: make(1.4, t => 0.3 * hissy() * Math.min(1, t * 12) * Math.exp(-t * 2.2) + 0.12 * sin(880, t) * Math.exp(-t * 30)), // seals, valves: a suit on, an airlock
+  // The story's helicopter (story.ts): the rotor's thwop five times a second over the turbine's whine (loops, 1 s), the
+  // fuel cutoff's click, the engine dying with a bang, the warning beeps (loops), hitting the trees, and your ears ringing.
+  rotor: make(1, t => 0.9 * chop(t) * Math.exp(-((t * 5) % 1) * 7) + 0.2 * sin(45, t) * Math.exp(-((t * 5) % 1) * 4) + 0.015 * sin(1800, t) + 0.01 * sin(2700, t)),
+  cutoff: make(0.2, t => 0.5 * noise() * Math.exp(-t * 150) + 0.15 * sin(1400, t) * Math.exp(-t * 40)),
+  bang: make(2, t => 0.7 * noise() * Math.exp(-t * 14) + 0.5 * Math.sin(sweep(140, 2, t)) * Math.exp(-t * 2) + 3 * crash(t) * Math.exp(-t * 1.5)),
+  warn: make(1, t => ((t * 2) % 1 < 0.3 ? 0.12 * square(2 * Math.PI * 1100 * t) : 0)),
+  impact: (() => {
+    const debris = litter()
+    return make(2.5, t => (4 * crash(t) + 0.6 * sin(48, t)) * Math.exp(-t * 2.5) + 1.2 * debris() * Math.exp(-t * 4))
+  })(),
+  ring: make(5, t => 0.05 * sin(3400, t) * Math.min(1, t * 2) * Math.exp(-t * 0.5)),
   // The suit radio's squelch: a click as a channel opens or closes, a breath of hiss after it.
   click: make(0.18, t => (t < 0.004 ? noise() : 0) + 0.35 * hissy() * Math.exp(-t * 28)),
   // Task rigs: a key's blip, a wrong move's buzz, a crank's ratchet, the pager's chirp, a riddle cache's sonar ping.
@@ -118,6 +137,33 @@ const AMBIENT: Record<Exclude<MapId, 'moon'>, () => AudioBuffer> = { // the moon
       const bird = b > 0 && b < 0.3 ? 0.05 * Math.sin(2 * Math.PI * (2000 * b + 1600 * b * b)) * Math.sin((Math.PI * b) / 0.3) : 0
       return crickets + frog + bird + 0.6 * wind(t)
     })
+  },
+  desert: () => {
+    // the wind over the dunes in two slow gusts, sand hissing along in them, and far off a jackal: two yips and a howl
+    const wind = lowpass(0.005, noise)
+    let prev = 0
+    const hiss = () => {
+      const n = noise()
+      const d = n - prev
+      prev = n
+      return d
+    }
+    return make(8, t => {
+      const gust = 0.7 + 0.3 * Math.sin(2 * Math.PI * 0.25 * t) ** 2
+      const j = t - 3
+      const yips = [0, 0.32].reduce((s, at) => s + (j > at && j < at + 0.14 ? sin(900 + 600 * (j - at), j) * Math.sin((Math.PI * (j - at)) / 0.14) : 0), 0)
+      const h = j - 0.7
+      const howl = h > 0 && h < 1.6 ? Math.sin(2 * Math.PI * (620 * h + 160 * h * h - 110 * h * h * h) + 0.6 * Math.sin(2 * Math.PI * 6 * h)) * Math.sin((Math.PI * h) / 1.6) ** 2 : 0
+      return 0.7 * wind(t) * gust + 0.025 * hiss() * gust ** 3 + 0.012 * yips + 0.016 * howl
+    })
+  },
+}
+// Under a roof of stone: the wind outside dies away, water drips in the dark and comes back off the walls.
+const INSIDE: Partial<Record<MapId, () => AudioBuffer>> = {
+  desert: () => {
+    const air = lowpass(0.003, noise)
+    const drip = (t: number) => (t > 0 ? Math.sin(sweep(1900, 9, t)) * Math.exp(-t * 35) : 0) // a bead hitting a pool: the pitch drops as it rings
+    return make(8, t => 0.35 * air(t) + [0.9, 3.4, 4.1, 6.6].reduce((s, at, i) => s + (0.05 - i * 0.006) * (drip(t - at) + 0.3 * drip(t - at - 0.13) + 0.1 * drip(t - at - 0.27)), 0))
   },
 }
 
@@ -291,10 +337,30 @@ function pad(to: AudioNode) {
   }
 }
 
+// A loop whose pitch and volume the caller rides: the helicopter's rotor spinning up or dying.
+export function engine(s: Sound, volume: number, pitch = 1) {
+  if (ctx.state !== 'running') return
+  const gain = new GainNode(ctx, { gain: volume })
+  const b: AudioBuffer | AudioBuffer[] = SOUNDS[s]
+  const src = new AudioBufferSourceNode(ctx, { buffer: Array.isArray(b) ? b[0] : b, loop: true, playbackRate: pitch })
+  src.connect(gain).connect(out)
+  src.start()
+  return {
+    pitch: (k: number, secs = 0.3) => src.playbackRate.setTargetAtTime(k, ctx.currentTime, secs),
+    volume: (v: number, secs = 0.3) => gain.gain.setTargetAtTime(v, ctx.currentTime, secs),
+    stop: () => src.stop(),
+  }
+}
+
 // The map's background. Silent until a round starts (not in the menu, lobby or meetings).
 const bedVolume = new GainNode(ctx, { gain: 0 })
 bedVolume.connect(out)
+const above = new GainNode(ctx, { gain: 1 })
+const below = new GainNode(ctx, { gain: 0 }) // the map's INSIDE loop, if it has one
+above.connect(bedVolume)
+below.connect(bedVolume)
 let bed: AudioBufferSourceNode | undefined
+let cellar: AudioBufferSourceNode | undefined
 let scape: { stop: () => void; out: (on: boolean) => void } | undefined
 let playing = false, isOut = false
 
@@ -353,16 +419,26 @@ function moonScape() {
 
 export function ambient(map: MapId) {
   bed?.stop()
+  cellar?.stop()
   scape?.stop()
-  bed = scape = undefined
-  if (map === 'moon') (scape = moonScape()).out(isOut)
-  else (bed = new AudioBufferSourceNode(ctx, { buffer: AMBIENT[map](), loop: true })).connect(bedVolume), bed.start()
+  bed = cellar = scape = undefined
+  if (map === 'moon') return (scape = moonScape()).out(isOut)
+  bed = new AudioBufferSourceNode(ctx, { buffer: AMBIENT[map](), loop: true })
+  bed.connect(above)
+  bed.start()
+  const inside = INSIDE[map]
+  if (inside) (cellar = new AudioBufferSourceNode(ctx, { buffer: inside(), loop: true })).connect(below), cellar.start()
 }
 export const ambientOn = (on: boolean) => ((playing = on), bedVolume.gain.setTargetAtTime(on ? 0.6 : 0, ctx.currentTime, 0.4)) // ~1 s fade
 export const thunder = () => ctx.state === 'running' && start(SOUNDS.thunder, Math.random() * 0.6 + 0.4, undefined, false, bedVolume) // part of the background
 
 // Out on the regolith, in vacuum (the moon): it goes quiet, the station only a faint rumble through your boots.
 export const outside = (on: boolean) => ((isOut = on), scape?.out(on))
+// In the tombs (the desert): the wind fades to a murmur and the drips come up.
+export function underground(on: boolean) {
+  above.gain.setTargetAtTime(on ? 0.12 : 1, ctx.currentTime, 0.6)
+  below.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.6)
+}
 
 // Your breathing in the helmet, for the visor's mist (main.ts): in through the nose, out a little longer; three breaths,
 // no two the same length. Not heard: a breath looped in your ears the whole time you're out was too much.

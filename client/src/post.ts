@@ -9,6 +9,7 @@ export const GRADES: Record<MapId, Grade> = {
   cyberpunk: { saturation: 1.14, contrast: 1.06, lift: [0.0, 0.012, 0.03], gain: [1.03, 0.98, 1.04] }, // teal shadows, magenta highlights
   jungle: { saturation: 1.1, contrast: 1.06, lift: [0.0, 0.014, 0.012], gain: [1.04, 1.02, 0.94] }, // green shade, warm light
   moon: { saturation: 1.03, contrast: 1.08, lift: [0.0, 0.006, 0.022], gain: [1.0, 1.0, 1.02] }, // cold, crisp
+  desert: { saturation: 1.08, contrast: 1.06, lift: [0.01, 0.004, 0.02], gain: [1.05, 1.0, 0.92] }, // violet dusk in the shadows, warm sand in the light
 }
 
 // The helmet visor's frost: ice crystals (feathery branches growing in from the rim) in red, a soft cloudy noise in
