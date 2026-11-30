@@ -249,9 +249,9 @@ export function buildWorld(id: MapId) {
   button.userData.button = true
   colliders.add(table, button)
 
-  // Lit surfaces cast and catch the moon's shadows; glowing ones (neon, screens, doors) don't.
+  // Lit surfaces cast and catch the moon's shadows; glowing ones (neon, screens, doors) don't, nor what's too small to (noShadow).
   group.traverse(o => {
-    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = o.receiveShadow = true
+    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !o.userData.noShadow)
   })
 
   return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}) }

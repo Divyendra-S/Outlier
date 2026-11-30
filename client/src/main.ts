@@ -23,6 +23,7 @@ import { closeTask, el, openTask, taskOpen } from './ui/minigames'
 import { adminMap, mapMarks, mapYou, showMap, toggleMap } from './ui/minimap'
 import { updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
+import { useRenderer } from './world/kit'
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
@@ -33,6 +34,7 @@ renderer.toneMappingExposure = 1.6
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
 document.body.append(renderer.domElement)
+useRenderer(renderer)
 
 const scene = new THREE.Scene()
 const fog = (scene.fog = new THREE.Fog(0, 2, DEFAULTS.crewVision))
