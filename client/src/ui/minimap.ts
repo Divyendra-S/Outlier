@@ -592,6 +592,8 @@ export function mapMarks(tasks: { x: number; z: number }[], fixes: { x: number; 
   )
 }
 export const toggleMap = () => document.getElementById('map')!.classList.toggle('big')
+export const mapOpen = () => document.getElementById('map')!.classList.contains('big')
+export const closeMap = () => document.getElementById('map')!.classList.remove('big')
 
 // The admin table: how many people are in each room right now. Not who, and not exactly where; nothing for the halls.
 export function adminMap(m: GameMap) {

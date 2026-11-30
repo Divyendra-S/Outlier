@@ -26,7 +26,7 @@ import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
-import { adminMap, mapMarks, mapYou, showMap, toggleMap } from './ui/minimap'
+import { adminMap, closeMap, mapMarks, mapOpen, mapYou, showMap, toggleMap } from './ui/minimap'
 import { updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
 import { hash, useRenderer } from './world/kit'
@@ -237,13 +237,31 @@ const showPrompt = (text: string) => {
 }
 const alertBox = $('alert')
 $('play').onclick = () => player.controls.lock()
-player.controls.addEventListener('lock', () => (overlay.hidden = true))
+player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0)))
 player.controls.addEventListener('unlock', () => {
   if (storyOn()) return skipStory() // Esc skips a cutscene
-  leaveDock() // Esc steps away from a console too
+  // Esc at a console or over the big map closes that, not the game: no pause menu, a click takes the mouse back
+  const closing = dock.active || mapOpen()
+  leaveDock()
+  closeMap()
+  if (closing && ingame()) return relock()
   overlay.hidden = busy() || state?.phase === 'meeting' || replayOpen() // panels, meetings and the replay free the mouse too
 })
-document.addEventListener('pointerlockerror', () => (overlay.hidden = false))
+document.addEventListener('pointerlockerror', () => (overlay.hidden = !!relocking || storyOn()))
+// Back into the game after a panel, the cameras or the map closes. Chrome turns down a lock for ~1.25 s after any Esc,
+// and without a click at all if it was the player who let go (Esc while locked): so try now, again once that's
+// passed, and till then "Click to continue" and a click anywhere on the game takes it.
+let relocking = 0 // when we started waiting for the mouse back, 0 if we're not
+const ingame = () => state?.phase === 'playing' && !busy() && !replayOpen()
+function relock() {
+  relocking = ingame() ? performance.now() : 0
+  player.controls.lock()
+  setTimeout(() => relocking && ingame() && !player.controls.isLocked && player.controls.lock(), 1400)
+}
+// A click on the game while we're waiting for the mouse (or during the crash cutscene, so you're in as it ends)
+renderer.domElement.addEventListener('mousedown', () => {
+  if (!player.controls.isLocked && overlay.hidden && (relocking || storyOn()) && ingame()) player.controls.lock()
+})
 
 // What the server has told this player (only what they're allowed to know)
 let state: RoomState | undefined
@@ -311,7 +329,8 @@ function aim() {
   const hiding = state?.vent
   vent = living && me?.saboteur && hiding === undefined && !dock.active ? map.vents.findIndex(v => Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 0.8) : -1
   showPrompt(
-    playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
+    relocking && !player.controls.isLocked ? 'Click to continue'
+    : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
     : hiding !== undefined ? `${map.vents[hiding].room} vent · [A/D] Next vent · [V] Climb out`
     : victim ? `[Q] Kill ${victim.name}`
@@ -487,10 +506,11 @@ const resume = () => {
   fixOpen = undefined
   unwatch()
   closeTask()
-  player.controls.lock() // allowed without a click, since we released the mouse ourselves
+  relock() // no click needed, since we released the mouse ourselves (but not right after an Esc: Chrome waits a second)
 }
 addEventListener('keydown', e => {
-  if (storyOn() && (e.code === 'Space' || e.code === 'Escape')) return e.preventDefault(), skipStory()
+  if (storyOn() && (e.code === 'Space' || e.code === 'Escape')) return e.preventDefault(), skipStory() // Space counts as a click: the lock takes
+  if (e.code === 'Escape' && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
   if (e.code === 'Escape' && isCluesOpen()) return closeClues()
   if (e.code === 'Escape' && busy()) return resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
@@ -807,7 +827,7 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
         camera.lookAt(map.spawn.x, (grid(map).h(map.spawn.x, map.spawn.z) ?? 0) + 1, map.spawn.z)
       },
       wake: () => state && roleSplash(state),
-      done: () => ((overlay.hidden = player.controls.isLocked), ambientOn(state?.phase === 'playing')),
+      done: () => (player.controls.isLocked || relock(), ambientOn(state?.phase === 'playing')), // straight into the game, no menu
     })
     overlay.hidden = true
     ambientOn(false)
