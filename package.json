@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch --clear-screen=false server/src/index.ts",
+    "start": "NODE_ENV=production tsx server/src/index.ts",
+    "build:client": "vite build client",
     "check": "tsc --noEmit",
     "test": "tsx --test server/src/*.test.ts"
   },

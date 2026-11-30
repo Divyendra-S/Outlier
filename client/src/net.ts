@@ -7,7 +7,8 @@ import { play } from './sound'
 
 // A secret per tab (survives a refresh, not a new tab): the server gives you your seat back for 30 s after a drop.
 const token = (sessionStorage.token ||= [...crypto.getRandomValues(new Uint32Array(4))].map(n => n.toString(36)).join(''))
-export const socket: Socket<ServerToClient, ClientToServer> = io({ auth: { token } })
+const serverUrl = import.meta.env.VITE_SERVER_URL?.trim() || undefined
+export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { auth: { token } })
 
 // Other players: a character in their color, with a name tag. All normal scene objects, so walls and fog hide them.
 // An avatar is shown only while the server sends its position, so the living never see ghosts.

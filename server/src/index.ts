@@ -1,20 +1,35 @@
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
-import { createServer as createVite } from 'vite'
 import { END_MS, MIN_PLAYERS, TICK_HZ, type ClientToServer, type ServerToClient } from '../../shared/types'
 import { Room } from './game'
 
-const PORT = Number(process.env.PORT) || 5173
+const DEV = process.env.NODE_ENV !== 'production'
+const PORT = Number(process.env.PORT) || (DEV ? 5173 : 3000)
 const MIN = Number(process.env.MIN_PLAYERS) || MIN_PLAYERS
 const http = createServer()
 
-// Dev: Vite runs inside this process, so one command and one port serve both.
-// ponytail: dev only; serve the built client/dist statically if this is ever deployed.
-// allowedHosts: friends play through `cloudflared tunnel --url http://localhost:5173` (a random *.trycloudflare.com address).
-const vite = await createVite({ root: 'client', server: { middlewareMode: true, hmr: { server: http }, allowedHosts: ['.trycloudflare.com'] } })
-http.on('request', vite.middlewares) // must be registered before socket.io wraps the request listeners
+if (DEV) {
+  // Dev: Vite runs inside this process, so one command and one port serve both.
+  // allowedHosts: friends play through `cloudflared tunnel --url http://localhost:5173` (a random *.trycloudflare.com address).
+  const { createServer: createVite } = await import('vite')
+  const vite = await createVite({ root: 'client', server: { middlewareMode: true, hmr: { server: http }, allowedHosts: ['.trycloudflare.com'] } })
+  http.on('request', vite.middlewares) // must be registered before socket.io wraps the request listeners
+} else {
+  http.on('request', (req, res) => {
+    if (req.url === '/health') {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.end('ok')
+      return
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' })
+    res.end('Not found')
+  })
+}
 
-const io = new Server<ClientToServer, ServerToClient>(http)
+const origins = process.env.CLIENT_ORIGIN?.split(',').map(s => s.trim()).filter(Boolean)
+const io = new Server<ClientToServer, ServerToClient>(http, {
+  cors: origins?.length ? { origin: origins.length === 1 && origins[0] === '*' ? '*' : origins } : undefined,
+})
 const rooms = new Map<string, Room>()
 const GRACE = 30_000 // ms a dropped player keeps their seat: a page refresh or a wifi blip rejoins as the same player
 // Secret per-tab token -> seat. Not the player id: ids are sent to everyone, so they can't be what proves who you are.
