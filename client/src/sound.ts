@@ -42,6 +42,8 @@ const hissy = () => {
   hissPrev = n
   return out
 }
+const chop = lowpass(0.15, noise)
+const crash = lowpass(0.03, noise)
 const SOUNDS = {
   step: make(0.16, t => 0.5 * scuff(t) * heelToe(t)),
   leaves: make(0.22, t => 0.35 * crunch() * heelToe(t * 0.6)),
@@ -55,6 +57,14 @@ const SOUNDS = {
   // In a suit on the Moon there's no air to carry a sound: you hear your boots only through your own body, a dull thud.
   thud: make(0.3, t => (0.9 * thump(t) + 0.5 * sin(70, t)) * Math.exp(-t * 18)),
   hiss: make(1.4, t => 0.3 * hissy() * Math.min(1, t * 12) * Math.exp(-t * 2.2) + 0.12 * sin(880, t) * Math.exp(-t * 30)), // seals, valves: a suit on, an airlock
+  // The story's helicopter (story.ts): the rotor's thwop five times a second over the turbine's whine (loops, 1 s), the
+  // fuel cutoff's click, the engine dying with a bang, the warning beeps (loops), hitting the trees, and your ears ringing.
+  rotor: make(1, t => 0.9 * chop(t) * Math.exp(-((t * 5) % 1) * 7) + 0.2 * sin(45, t) * Math.exp(-((t * 5) % 1) * 4) + 0.015 * sin(1800, t) + 0.01 * sin(2700, t)),
+  click: make(0.2, t => 0.5 * noise() * Math.exp(-t * 150) + 0.15 * sin(1400, t) * Math.exp(-t * 40)),
+  bang: make(2, t => 0.7 * noise() * Math.exp(-t * 14) + 0.5 * Math.sin(sweep(140, 2, t)) * Math.exp(-t * 2) + 3 * crash(t) * Math.exp(-t * 1.5)),
+  warn: make(1, t => ((t * 2) % 1 < 0.3 ? 0.12 * square(2 * Math.PI * 1100 * t) : 0)),
+  impact: make(2.5, t => (4 * crash(t) + 0.6 * sin(48, t)) * Math.exp(-t * 2.5) + 0.5 * crunch() * Math.exp(-t * 4)),
+  ring: make(5, t => 0.05 * sin(3400, t) * Math.min(1, t * 2) * Math.exp(-t * 0.5)),
 }
 export type Sound = keyof typeof SOUNDS
 
@@ -104,6 +114,20 @@ function start(buffer: AudioBuffer, volume: number, at?: { x: number; z: number 
 // A one-shot, optionally from a spot in the world. Skipped until audio is unlocked, so nothing piles up and plays at once.
 export function play(s: Sound, at?: { x: number; z: number }, volume = 1, loop = false) {
   return ctx.state === 'running' ? start(SOUNDS[s], volume, at, loop) : undefined
+}
+
+// A loop whose pitch and volume the caller rides: the helicopter's rotor spinning up or dying.
+export function engine(s: Sound, volume: number, pitch = 1) {
+  if (ctx.state !== 'running') return
+  const gain = new GainNode(ctx, { gain: volume })
+  const src = new AudioBufferSourceNode(ctx, { buffer: SOUNDS[s], loop: true, playbackRate: pitch })
+  src.connect(gain).connect(out)
+  src.start()
+  return {
+    pitch: (k: number, secs = 0.3) => src.playbackRate.setTargetAtTime(k, ctx.currentTime, secs),
+    volume: (v: number, secs = 0.3) => gain.gain.setTargetAtTime(v, ctx.currentTime, secs),
+    stop: () => src.stop(),
+  }
 }
 
 // The map's background loop. Silent until a round starts (not in the menu, lobby or meetings).

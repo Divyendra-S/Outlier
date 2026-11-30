@@ -9,6 +9,7 @@ export const COLORS = [0xe53935, 0x1e88e5, 0x43a047, 0xfdd835, 0x8e24aa, 0xfb8c0
 
 export const REACH = 2 // m along your aim, to use a panel
 export const END_MS = 8000 // game-over screen, then everyone is back in the lobby
+export const INTRO_MS = 9000 // a story map's opening cutscene (the crash): nobody moves, kills or calls a meeting till it's over
 export const RESULT_MS = 8000 // votes revealed, then the ejection screen; then play resumes
 export const SAB_COOLDOWN = 30_000 // ms between sabotages, shared by all saboteurs (the first is ready 10 s in)
 export const MELTDOWN_MS = 45_000 // fix the reactor in time or the saboteurs win
@@ -76,6 +77,7 @@ export interface RoomState {
   sabotage?: { kind: Sabotage; endIn?: number; held?: number } // meltdown: ms left, panels held (of 2)
   doors?: { room: string; endIn: number } // locked by the saboteurs
   sabIn: number // saboteurs: ms until the next sabotage
+  introIn: number // ms until the opening cutscene ends (a story map; 0 = none, or over)
   vent?: number // the vent you're hiding in
   winner?: 'crew' | 'saboteurs'
 }

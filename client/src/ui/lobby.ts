@@ -12,7 +12,7 @@ const error = $('error')
 const startBtn = $<HTMLButtonElement>('start')
 const BLURB: Record<MapId, string> = {
   cyberpunk: 'Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic.',
-  jungle: 'A river valley at night. Caves, a waterfall, rope bridges, a treehouse over the canopy.',
+  jungle: 'Your chopper went down in a river valley at night. Fix it and fly out, if the saboteur lets you. Caves, a waterfall, rope bridges, a treehouse.',
   moon: 'A base on the lunar south pole. Glass tunnels under the Milky Way, a ship on the pad, an ice mine. Suit up to go outside.',
 }
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')

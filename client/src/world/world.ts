@@ -253,7 +253,7 @@ export function buildWorld(id: MapId) {
     if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = o.receiveShadow = true
   })
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}) }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck }
 }
 
 // Free the GPU side of a world we're leaving.

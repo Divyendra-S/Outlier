@@ -384,8 +384,9 @@ export function jungle({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     beacon.position.set(cx, y + H + 0.1, cz)
     group.add(beacon)
   }
-  // Helicopter on a painted pad.
-  {
+  // Helicopter on a painted pad: the crew's way out (see Wreck). Its own group, so it can change; its hull, the parked
+  // helicopter's shape, stays solid as it was whatever state it's in.
+  const wreck = (() => {
     const a = room('Helipad')
     const x = a.x + a.w * 0.42, z = a.z + a.d / 2
     decal(6.5, 6.5, x, z, g => {
@@ -397,15 +398,98 @@ export function jungle({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
       g.fillStyle = '#e8e4d8'
       g.fillRect(78, 64, 24, 128), g.fillRect(154, 64, 24, 128), g.fillRect(78, 116, 100, 24)
     })
-    const put = props.at(x, z, [1, 0])
-    put(M.paint, new THREE.SphereGeometry(1, 16, 12).scale(0.85, 0.9, 2), 0, 1.15)
-    put(M.white, new THREE.SphereGeometry(0.7, 12, 8).scale(0.9, 0.7, 0.8), 0, 1.35, -1.3) // canopy
-    put(M.paint, new THREE.CylinderGeometry(0.12, 0.25, 3, 8).rotateX(Math.PI / 2), 0, 1.35, 3.2) // tail boom
-    put(M.paint, box(0.06, 1, 0.6), 0, 1.2, 4.6)
-    for (const sx of [-0.7, 0.7]) put(M.metal, box(0.08, 0.08, 3), sx, 0.05, 0), put(M.metal, box(0.06, 0.35, 0.06), sx, 0.1, 0)
-    put(M.metal, cyl(0.08, 0.35), 0, 2.05)
-    for (const turn of [0.4, 0.4 + Math.PI / 2]) put(M.metal, box(7, 0.04, 0.22).rotateY(turn), 0, 2.38) // rotor, over everyone's heads
-  }
+    const fuselage = () => new THREE.SphereGeometry(1, 16, 12).scale(0.85, 0.9, 2)
+    const boom = () => new THREE.CylinderGeometry(0.12, 0.25, 3, 8).rotateX(Math.PI / 2)
+    const hull = solids(h)
+    const solid = hull.at(x, z, [1, 0])
+    const unseen = new THREE.MeshBasicMaterial()
+    solid(unseen, fuselage(), 0, 1.15), solid(unseen, boom(), 0, 1.35, 3.2), solid(unseen, box(0.06, 1, 0.6), 0, 1.2, 4.6)
+    for (const sx of [-0.7, 0.7]) solid(unseen, box(0.08, 0.08, 3), sx, 0.05, 0)
+    for (const mesh of hull.meshes()) (mesh.visible = false), colliders.add(mesh)
+
+    const heli = new THREE.Group()
+    heli.rotation.order = 'YXZ' // turned, then pitched (nose down, flying off)
+    const body = new THREE.Group() // pivots round the fuselage's middle, to tip over
+    body.position.y = 1.15
+    heli.add(body)
+    group.add(heli)
+    const part = (mat: THREE.Material, geo: THREE.BufferGeometry, px = 0, py = 0, pz = 0, parent: THREE.Object3D = body) => {
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.position.set(px, py, pz)
+      parent.add(mesh)
+      return mesh
+    }
+    const glass = new THREE.MeshStandardMaterial({ color: 0x8aa8b8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.6 })
+    part(M.paint, fuselage())
+    part(glass, new THREE.SphereGeometry(0.7, 12, 8).scale(0.9, 0.7, 0.8), 0, 0.2, -1.3) // canopy
+    part(M.paint, boom(), 0, 0.2, 3.2)
+    part(M.paint, box(0.06, 1, 0.6), 0, 0.05, 4.6)
+    for (const sx of [-0.7, 0.7]) part(M.metal, box(0.08, 0.08, 3), sx, -1.1, 0), part(M.metal, box(0.06, 0.35, 0.06), sx, -1.05, 0)
+    part(M.metal, cyl(0.08, 0.35), 0, 0.9)
+    const cabin = part(M.glow(0xffe0a0), new THREE.SphereGeometry(0.12, 8, 6), 0, 0.15, -1.2) // its light, through the canopy
+    const running = [part(M.glow(0xff2020), new THREE.SphereGeometry(0.07, 6, 4), -0.86, 0, 0), part(M.glow(0x20ff40), new THREE.SphereGeometry(0.07, 6, 4), 0.86, 0, 0), part(M.glow(0xffffff), new THREE.SphereGeometry(0.07, 6, 4), 0, 0.6, 4.6)]
+    const rotor = new THREE.Group() // over everyone's heads
+    rotor.position.set(0, 1.23, 0)
+    body.add(rotor)
+    const blade = (length: number) => box(length, 0.04, 0.22).translate(length / 2, 0, 0)
+    const blades = [0, 1, 2, 3].map(i => part(M.metal, blade(3.5).rotateY(0.4 + (i * Math.PI) / 2), 0, 0, 0, rotor))
+    // the blades it lost, snapped off and lying on the pad
+    const debris = ([[2.6, -1.4, 0.3], [-2.3, 1.8, 1.2], [1.4, 3.1, -0.6]] as const).map(([dx, dz, turn]) => part(M.metal, blade(2.2).rotateZ(0.04).rotateY(turn), dx, 0.04, dz, heli))
+    // Smoke from the engine behind the mast (grey: black smoke is lost in the night), and sparks.
+    const smoke = Array.from({ length: 24 }, () => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, color: 0x6a6660, transparent: true, depthWrite: false }))
+      group.add(s)
+      return s
+    })
+    const sparks = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(30), 3)), new THREE.PointsMaterial({ size: 0.08, color: glow(0xffa030, 3), blending: THREE.AdditiveBlending, depthWrite: false }))
+    sparks.frustumCulled = false
+    group.add(sparks)
+    const engine = V(0, 0.95, 0.7)
+    const vent = new THREE.Vector3()
+    let stage = 2
+    let last = 0
+    const self = {
+      heli,
+      spin: 0,
+      repair(n: number) {
+        stage = n
+        body.rotation.set(n ? 0 : 0.08, 0, n ? 0 : 1.3) // on its side
+        body.position.y = n ? 1.15 : 0.95
+        blades.forEach((b, i) => (b.visible = n >= 2 || (n === 1 && i === 0)))
+        debris.forEach((d, i) => (d.visible = n === 0 || (n === 1 && i > 0)))
+        cabin.visible = n >= 2
+      },
+      park() {
+        heli.position.set(x, h(x, z)!, z)
+        heli.rotation.set(0, Math.PI / 2, 0) // nose to the west, as props.at's wall [1, 0]
+        self.spin = 0
+      },
+      update(t: number) {
+        const dt = Math.min(t - last, 0.1)
+        last = t
+        rotor.rotation.y += self.spin * dt
+        for (const [i, l] of running.entries()) l.visible = stage === 3 && (t * (i === 2 ? 1.5 : 1)) % 1 < (i === 2 ? 0.12 : 0.5)
+        const thick = stage === 0 ? 1 : stage === 1 ? 0.4 : 0
+        body.localToWorld(vent.copy(engine))
+        smoke.forEach((s, i) => {
+          const age = (t * 0.3 + i / smoke.length) % 1
+          s.visible = thick > 0
+          s.position.set(vent.x + age * 1.5 + Math.sin(i * 2.4) * 0.3, vent.y + age * 7, vent.z + Math.cos(i * 1.7) * 0.4 * age)
+          s.scale.setScalar(0.5 + age * 3.5)
+          s.material.opacity = thick * 0.6 * Math.min(1, age * 6) * (1 - age)
+        })
+        sparks.visible = stage === 0 && Math.random() < 0.25
+        if (sparks.visible) {
+          const p = sparks.geometry.attributes.position
+          for (let k = 0; k < p.count; k++) p.setXYZ(k, vent.x + rand(-0.4, 0.4), vent.y + rand(-0.2, 0.5), vent.z + rand(-0.4, 0.4))
+          p.needsUpdate = true
+        }
+      },
+    }
+    self.park()
+    self.repair(2)
+    return self
+  })()
   // Campfire: a ring of stones, crossed logs, a flickering flame and its light.
   const fire = new THREE.PointLight(0xff8030, 8, 9, 1)
   {
@@ -535,7 +619,9 @@ export function jungle({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     metal: new THREE.MeshStandardMaterial({ color: 0x46524a, roughness: 0.7, metalness: 0.3 }),
     hatch: new THREE.MeshStandardMaterial({ map: slats('#4a3420', '#120c06'), roughness: 0.9 }), // wooden trapdoors
     light: 9,
+    wreck,
     update(t) {
+      wreck.update(t)
       waves.offset.y = -t * 0.15
       streaks.offset.y = t * 0.9
       beacon.visible = t % 1.6 < 0.4

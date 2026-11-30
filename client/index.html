@@ -158,6 +158,12 @@
         #splash p { animation: rise 0.5s 0.35s both; }
       }
       @keyframes reveal { from { opacity: 0; transform: scale(1.12); filter: blur(10px); } }
+      /* The story's cutscenes (story.ts): letterbox bars with a skip hint, no HUD, and the black of the crash */
+      #cinema { position: fixed; inset: 0; display: none; pointer-events: none; border-block: 9vh solid #000; }
+      #cinema small { position: absolute; right: 16px; bottom: calc(12px - 9vh); color: var(--dim); font-size: 11px; letter-spacing: 0.06em; }
+      body.cinema #cinema { display: block; }
+      body.cinema :is(#hud, #map, #actions, #prompt, #crosshair, #alert) { visibility: hidden; }
+      #fade { position: fixed; inset: 0; pointer-events: none; background: #000; opacity: 0; }
       @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
       /* Task, sabotage and fix panels */
@@ -308,6 +314,8 @@
         </footer>
       </div>
     </div>
+    <div id="cinema"><small><kbd>Space</kbd> skip</small></div>
+    <div id="fade"></div>
     <div id="splash" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

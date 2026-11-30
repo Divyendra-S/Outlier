@@ -34,6 +34,15 @@ export interface Theme {
   light: number // room light intensity
   relief?: (x: number, z: number) => number // m added to the ground at a grid corner where no area is: hills and craters (0 next to any area)
   update?: (t: number, eye: THREE.Vector3, look: THREE.Vector3, suited: boolean) => void // animation, every frame: where you are and look, whether you're in a space suit
+  wreck?: Wreck // a story map's helicopter
+}
+// A story map's helicopter (the jungle). story.ts crashes it at the start of every round; it stands wrecked on its pad
+// and comes back together as the crew's tasks fill, and if the crew win they fly out in it.
+export interface Wreck {
+  heli: THREE.Group // on its pad unless an outro is flying it
+  spin: number // rad/s the rotor turns
+  repair: (stage: number) => void // 0 crashed and smoking, 1 upright with a blade back, 2 whole, 3 running lights on
+  park: () => void // back on its pad, rotor still
 }
 
 // Hand-built surfaces, one mesh per material: quads from four [x, y, z] corners, counter-clockwise seen from the front.

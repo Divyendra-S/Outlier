@@ -30,6 +30,7 @@ export interface GameMap {
   screens: { kind: 'cams' | 'admin'; room: string; x: number; z: number }[] // the security camera monitor and the admin map table
   cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 cameras: where they hang, what they look at
   lift?: { x: number; z: number; stops: [number, number][]; to?: string } // a glass lift: its shaft at x,z; it carries you to the stop on the other level (`to`: what's up there)
+  story?: boolean // the crash story: every round opens with the helicopter going down (INTRO_MS), and the tasks repair it
 }
 export const STEP = 0.5 // m: the highest step you can walk up
 export const LUNAR_G = 1.62 // m/s², outside on the Moon
@@ -152,6 +153,7 @@ export const MAPS: Record<MapId, GameMap> = {
   jungle: {
     title: 'Jungle Outpost',
     spawn: { x: 38, z: 38 },
+    story: true,
     land: [0, 0],
     areas: [
       oval('', WATER, 45, 19, 3.4, 2.4, -0.4, 'water'), // the waterfall pool

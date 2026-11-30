@@ -2,6 +2,7 @@ import {
   COLORS,
   DEFAULTS,
   DOORS_MS,
+  INTRO_MS,
   MAX_PLAYERS,
   MELTDOWN_MS,
   REACH,
@@ -66,6 +67,7 @@ export class Room {
   holding = new Map<string, number>() // meltdown: player -> reactor panel they hold
   doors?: { room: string; endAt: number }
   sabAt = 0 // ms timestamp when the next sabotage is ready
+  introAt = 0 // ms timestamp when the opening cutscene ends (a story map)
   winner: RoomState['winner']
   settings: Settings = { ...DEFAULTS }
 
@@ -127,7 +129,7 @@ export class Room {
   // too far is followed as far as the speed budget allows: the server's position never outruns the speed cap.
   move(id: string, x: number, z: number, yaw: number, now: number, air: unknown = 0, suit: unknown = false): boolean {
     const p = this.players.get(id)
-    if (!p || this.phase === 'meeting' || p.vent !== undefined) return true // seated or in a vent: ignore moves (the client is frozen too)
+    if (!p || this.phase === 'meeting' || p.vent !== undefined || now < this.introAt) return true // seated, in a vent or the cutscene: ignore moves (the client is frozen too)
     if (![x, z, yaw].every(Number.isFinite)) return false
     p.air = typeof air === 'number' && Number.isFinite(air) ? Math.min(Math.max(air, 0), MAX_AIR) : 0
     p.suit = suit === true
@@ -148,11 +150,12 @@ export class Room {
     const ids = shuffle([...this.players.keys()])
     this.saboteurs = new Set(ids.slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
+    this.introAt = now + (this.m.story ? INTRO_MS : 0) // the first kill and sabotage count from the end of it
     for (const p of this.players.values()) {
       p.todo = new Set(shuffle([...this.m.stations.keys()]).slice(0, this.settings.tasks))
-      p.killAt = now + FIRST_KILL
+      p.killAt = this.introAt + FIRST_KILL
     }
-    this.sabAt = now + FIRST_KILL
+    this.sabAt = this.introAt + FIRST_KILL
   }
 
   // ponytail: no line-of-sight check (the server has no map geometry), so a hacked client
@@ -174,6 +177,7 @@ export class Room {
   callMeeting(id: string, body: string | null, now: number): string | undefined {
     const p = this.players.get(id)
     if (this.phase !== 'playing' || !p?.alive) return 'Not a living player'
+    if (now < this.introAt) return 'Not yet'
     const found = this.bodies.find(b => b.id === body)
     if (body !== null && !found) return 'No such body'
     if (body === null && !p.button) return 'Emergency meeting already used'
@@ -314,6 +318,7 @@ export class Room {
 
   reset() {
     this.phase = 'lobby'
+    this.introAt = 0
     this.winner = undefined
     this.saboteurs.clear()
     this.bodies = []
@@ -373,6 +378,7 @@ export class Room {
       sabotage: s && { kind: s.kind, ...(s.kind === 'meltdown' && { endIn: Math.max(0, s.endAt - now), held: this.held() }) },
       doors: this.doors && { room: this.doors.room, endIn: Math.max(0, this.doors.endAt - now) },
       sabIn: this.saboteurs.has(viewer) ? Math.max(0, this.sabAt - now) : 0,
+      introIn: Math.max(0, this.introAt - now),
       vent: me?.vent,
       winner: this.winner,
     }
