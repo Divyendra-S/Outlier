@@ -1,9 +1,9 @@
 import { grid, mainRects, type Area, type GameMap } from '../../../shared/maps'
 
-// The floor plan, drawn from the map's own shapes: rooms in their colors (outlined if up a level, dashed if out in
-// vacuum), trails grey, water
-// blue, the table as a dot. Drawn lowest priority first, as the grid resolves them: a pool in a room shows over it.
-// Used small in the lobby's map cards, and in game as the minimap (Tab: full size, with room names).
+// Dynamic 2.5D architectural & elemental floor-plan renderer shared by:
+// 1. Lobby map cards (`plan`)
+// 2. In-game top-right minimap & Tab full-size map (`showMap`)
+// 3. Admin table (`adminMap`)
 const NS = 'http://www.w3.org/2000/svg'
 export const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}) => {
   const e = document.createElementNS(NS, tag)
@@ -11,37 +11,545 @@ export const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<
   return e
 }
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
-
-const shape = (a: Area) => {
-  const fill = a.kind === 'water' ? '#3a7a9a' : a.name === 'Hall' ? '#ffffff' : hex(a.color)
-  const opacity = a.kind === 'water' ? 0.6 : a.name === 'Hall' ? 0.2 : 0.55
-  if (a.path) return svg('polyline', { points: a.path.map(p => p.slice(0, 2).join(',')).join(' '), fill: 'none', stroke: fill, 'stroke-opacity': opacity, 'stroke-width': a.r! * 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
-  const up: Record<string, string | number> =
-    a.zone === 'vacuum' && a.name ? { stroke: '#fff', 'stroke-opacity': 0.55, 'stroke-width': 0.4, 'stroke-dasharray': '1.2 0.8' } // outside: you need a space suit
-    : a.name && a.y >= 2 ? { stroke: '#fff', 'stroke-opacity': 0.5, 'stroke-width': 0.4 } : {}
-  if (a.oval) return svg('ellipse', { cx: a.x + a.w / 2, cy: a.z + a.d / 2, rx: a.w / 2, ry: a.d / 2, fill, 'fill-opacity': opacity, ...up })
-  return svg('rect', { x: a.x, y: a.z, width: a.w, height: a.d, fill, 'fill-opacity': opacity, 'shape-rendering': 'crispEdges', ...up }) // no seam inside an L-shaped room
+const shade = (c: number, f: number) => {
+  const r = Math.round(((c >> 16) & 255) * f)
+  const g = Math.round(((c >> 8) & 255) * f)
+  const b = Math.round((c & 255) * f)
+  return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)
 }
+
+let uid = 0
+
+// Deterministic pseudo-random helper for consistent procedural terrain details
+const hash = (n: number) => {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
+
+type Theme = 'cyberpunk' | 'jungle' | 'moon'
+const detectTheme = (m: GameMap): Theme =>
+  m.areas.some(a => a.zone === 'vacuum') ? 'moon'
+  : m.areas.some(a => a.kind === 'water' && a.oval) ? 'jungle'
+  : 'cyberpunk'
+
+function makeDefs(id: number, theme: Theme) {
+  const defs = svg('defs')
+
+  // Tactical 4m / 16m coordinate grid
+  const gridPat = svg('pattern', { id: `mm-grid-${id}`, width: 16, height: 16, patternUnits: 'userSpaceOnUse' })
+  const gridColor = theme === 'jungle' ? '#a8e6b8' : theme === 'moon' ? '#b4ccff' : '#70d6ff'
+  for (let i = 4; i < 16; i += 4) {
+    gridPat.append(
+      svg('line', { x1: i, y1: 0, x2: i, y2: 16, stroke: gridColor, 'stroke-opacity': 0.045, 'stroke-width': 0.14 }),
+      svg('line', { x1: 0, y1: i, x2: 16, y2: i, stroke: gridColor, 'stroke-opacity': 0.045, 'stroke-width': 0.14 }),
+    )
+  }
+  gridPat.append(svg('path', { d: 'M 16 0 L 0 0 0 16', fill: 'none', stroke: gridColor, 'stroke-opacity': 0.09, 'stroke-width': 0.2 }))
+
+  // Diagonal hatch for water / abyss
+  const hatchPat = svg('pattern', { id: `mm-hatch-${id}`, width: 2.2, height: 2.2, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' })
+  hatchPat.append(svg('line', { x1: 0, y1: 0, x2: 0, y2: 2.2, stroke: '#ffffff', 'stroke-opacity': 0.15, 'stroke-width': 0.35 }))
+
+  // Soft FOV cone gradient for the player marker
+  const fovGrad = svg('linearGradient', { id: `mm-fov-${id}`, x1: '0%', y1: '100%', x2: '0%', y2: '0%' })
+  fovGrad.append(
+    svg('stop', { offset: '0%', 'stop-color': '#ffffff', 'stop-opacity': 0.3 }),
+    svg('stop', { offset: '100%', 'stop-color': '#ffffff', 'stop-opacity': 0 }),
+  )
+
+  // Subtle edge vignette
+  const vig = svg('radialGradient', { id: `mm-vig-${id}`, cx: '50%', cy: '50%', r: '72%' })
+  vig.append(
+    svg('stop', { offset: '62%', 'stop-color': '#000000', 'stop-opacity': 0 }),
+    svg('stop', { offset: '100%', 'stop-color': '#000000', 'stop-opacity': 0.5 }),
+  )
+
+  defs.append(gridPat, hatchPat, fovGrad, vig)
+  return defs
+}
+
+const shapeEl = (a: Area, attrs: Record<string, string | number>, dx = 0, dy = 0) =>
+  a.oval
+    ? svg('ellipse', { cx: a.x + a.w / 2 + dx, cy: a.z + a.d / 2 + dy, rx: a.w / 2, ry: a.d / 2, ...attrs })
+    : svg('rect', { x: a.x + dx, y: a.z + dy, width: a.w, height: a.d, ...attrs })
+
+function drawBiome(g: SVGGElement, m: GameMap, theme: Theme, W: number, D: number) {
+  const { at } = grid(m)
+  const bg = theme === 'jungle' ? '#060c08' : theme === 'moon' ? '#07080e' : '#05080f'
+  g.append(svg('rect', { x: 0, y: 0, width: W, height: D, fill: bg }))
+
+  if (theme === 'cyberpunk') return
+
+  if (theme === 'jungle') {
+    // Topographic contour rings around the mountain & mesa
+    for (const a of m.areas) {
+      if (a.kind !== 'land') continue
+      for (const s of [0.85, 0.65, 0.45]) {
+        g.append(
+          a.oval
+            ? svg('ellipse', { cx: a.x + a.w / 2, cy: a.z + a.d / 2, rx: (a.w / 2) * s, ry: (a.d / 2) * s, fill: '#0c1810', 'fill-opacity': 0.35, stroke: '#2c5438', 'stroke-opacity': 0.35, 'stroke-width': 0.22 })
+            : svg('rect', { x: a.x + a.w * (1 - s) / 2, y: a.z + a.d * (1 - s) / 2, width: a.w * s, height: a.d * s, fill: 'none', stroke: '#2c5438', 'stroke-opacity': 0.28, 'stroke-width': 0.22 }),
+        )
+      }
+    }
+    // Lush organic tree canopy clusters in open jungle
+    for (let i = 0; i < 65; i++) {
+      const tx = 2 + hash(i * 5 + 1) * (W - 4)
+      const tz = 2 + hash(i * 5 + 2) * (D - 4)
+      if (at(Math.floor(tx), Math.floor(tz))) continue
+      const r = 1.4 + hash(i * 5 + 3) * 2.1
+      const shadeCol = hash(i * 5 + 4) > 0.5 ? '#12291a' : '#183622'
+      g.append(
+        svg('circle', { cx: tx + 0.45, cy: tz + 0.55, r, fill: '#030604', 'fill-opacity': 0.55 }),
+        svg('circle', { cx: tx, cy: tz, r, fill: shadeCol, stroke: '#2e633f', 'stroke-opacity': 0.55, 'stroke-width': 0.2 }),
+        svg('circle', { cx: tx - r * 0.2, cy: tz - r * 0.2, r: r * 0.45, fill: '#265234', 'fill-opacity': 0.45 }),
+      )
+    }
+    return
+  }
+
+  // Moon: starfield specks + lunar craters in open regolith
+  for (let i = 0; i < 40; i++) {
+    const sx = hash(i * 7 + 1) * W
+    const sz = hash(i * 7 + 2) * D
+    if (at(Math.floor(sx), Math.floor(sz))) continue
+    g.append(svg('circle', { cx: sx, cy: sz, r: 0.12 + hash(i * 7 + 3) * 0.14, fill: '#b4ccff', 'fill-opacity': 0.28 }))
+  }
+  for (let i = 0; i < 24; i++) {
+    const cx = 4 + hash(i * 11 + 1) * (W - 8)
+    const cz = 4 + hash(i * 11 + 2) * (D - 8)
+    if (at(Math.floor(cx), Math.floor(cz))) continue
+    const r = 1.5 + hash(i * 11 + 3) * 3.2
+    g.append(
+      svg('circle', { cx, cy: cz, r, fill: '#040509', stroke: '#323c52', 'stroke-opacity': 0.55, 'stroke-width': 0.25 }),
+      svg('circle', { cx: cx + 0.25, cy: cz + 0.25, r: r * 0.72, fill: 'none', stroke: '#151a26', 'stroke-width': 0.2 }),
+    )
+  }
+}
+
+function appendTicks(parent: SVGGElement, ax: number, az: number, bx: number, bz: number, step: number, halfWidth: number, attrs: Record<string, string | number>) {
+  const dx = bx - ax, dz = bz - az
+  const len = Math.hypot(dx, dz)
+  if (len < 0.2) return
+  const nx = -dz / len, nz = dx / len
+  const count = Math.floor(len / step)
+  for (let i = 1; i < count; i++) {
+    const t = i / count
+    const cx = ax + dx * t, cz = az + dz * t
+    parent.append(svg('line', {
+      x1: (cx - nx * halfWidth).toFixed(2),
+      y1: (cz - nz * halfWidth).toFixed(2),
+      x2: (cx + nx * halfWidth).toFixed(2),
+      y2: (cz + nz * halfWidth).toFixed(2),
+      ...attrs,
+    }))
+  }
+}
+
+function drawLand(g: SVGGElement, a: Area, hatchId: string) {
+  if (a.y < 0) {
+    g.append(
+      shapeEl(a, { fill: '#020305', 'fill-opacity': 0.9 }),
+      shapeEl(a, { fill: `url(#${hatchId})`, opacity: 0.4 }),
+      shapeEl(a, { fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.16, 'stroke-width': 0.25, 'stroke-dasharray': '1.2 1.2' }),
+    )
+  } else {
+    g.append(
+      shapeEl(a, { fill: '#000000', 'fill-opacity': 0.45 }, 0.8, 1.0),
+      shapeEl(a, { fill: '#101520', 'fill-opacity': 0.45, stroke: '#ffffff', 'stroke-opacity': 0.18, 'stroke-width': 0.28 }),
+    )
+  }
+}
+
+function drawWater(g: SVGGElement, a: Area, hatchId: string) {
+  const fill = hex(a.color)
+  if (a.path) {
+    const pts = a.path.map(p => p.slice(0, 2).join(',')).join(' ')
+    const w = a.r! * 2
+    g.append(
+      svg('polyline', { points: pts, fill: 'none', stroke: fill, 'stroke-opacity': 0.25, 'stroke-width': w + 1.4, 'stroke-linecap': 'round' }),
+      svg('polyline', { points: pts, fill: 'none', stroke: fill, 'stroke-opacity': 0.65, 'stroke-width': w, 'stroke-linecap': 'round' }),
+      svg('polyline', { points: pts, fill: 'none', stroke: '#b8f0ff', 'stroke-opacity': 0.28, 'stroke-width': w * 0.26, 'stroke-dasharray': '2.4 1.8', 'stroke-linecap': 'round' }),
+    )
+    return
+  }
+  g.append(
+    shapeEl(a, { fill, 'fill-opacity': 0.55 }),
+    shapeEl(a, { fill: `url(#${hatchId})`, opacity: 0.65 }),
+    shapeEl(a, { fill: 'none', stroke: '#9ad8ff', 'stroke-opacity': 0.55, 'stroke-width': 0.32 }),
+  )
+}
+
+function drawTrail(g: SVGGElement, a: Area, theme: Theme) {
+  const path = a.path!
+  const pts = path.map(p => p.slice(0, 2).join(',')).join(' ')
+  const r = a.r!
+  const w = r * 2
+  const isBridge = a.kind === 'bridge'
+  const isCave = a.kind === 'cave'
+  const isTube = theme === 'moon' && a.zone !== 'vacuum'
+  const surface = isCave ? '#141821' : isBridge ? '#2e2922' : isTube ? '#1a2434' : '#1e2532'
+  const border = isBridge ? '#d6b688' : isTube ? '#8eb8ff' : isCave ? '#7c8ca8' : '#7084a4'
+
+  if (isBridge || path.some(p => (p[2] ?? 0) >= 2)) {
+    const shPts = path.map(p => `${p[0] + 0.6},${p[1] + 0.8}`).join(' ')
+    g.append(svg('polyline', { points: shPts, fill: 'none', stroke: '#000000', 'stroke-opacity': 0.55, 'stroke-width': w + 0.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
+  }
+
+  g.append(svg('polyline', { points: pts, fill: 'none', stroke: '#04060a', 'stroke-width': w + 0.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
+
+  g.append(svg('polyline', {
+    points: pts,
+    fill: 'none',
+    stroke: border,
+    'stroke-opacity': isCave ? 0.45 : isTube ? 0.75 : 0.65,
+    'stroke-width': w + 0.24,
+    'stroke-linecap': isCave ? 'butt' : 'round',
+    'stroke-linejoin': 'round',
+    ...(isCave ? { 'stroke-dasharray': '1.2 0.9' } : {}),
+  }))
+
+  g.append(svg('polyline', { points: pts, fill: 'none', stroke: surface, 'stroke-width': Math.max(0.4, w - 0.34), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
+
+  for (let i = 1; i < path.length; i++) {
+    const [ax, az, ay = 0] = path[i - 1]
+    const [bx, bz, by = 0] = path[i]
+    const sloped = Math.abs(by - ay) > 0.5
+    if (isBridge) {
+      appendTicks(g, ax, az, bx, bz, 1.15, r * 0.85, { stroke: '#ead8b6', 'stroke-opacity': sloped ? 0.5 : 0.3, 'stroke-width': 0.22 })
+    } else if (isTube) {
+      appendTicks(g, ax, az, bx, bz, 2.2, r * 0.85, { stroke: '#b4ccff', 'stroke-opacity': 0.28, 'stroke-width': 0.18 })
+    } else if (sloped) {
+      appendTicks(g, ax, az, bx, bz, 1.0, r * 0.72, { stroke: '#ffffff', 'stroke-opacity': 0.42, 'stroke-width': 0.22 })
+    }
+  }
+
+  if (isCave) {
+    g.append(svg('polyline', { points: pts, fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.2, 'stroke-width': 0.22, 'stroke-dasharray': '0.9 1.1' }))
+  }
+}
+
+function drawRoomInterior(g: SVGGElement, a: Area) {
+  if (!a.name) return
+  const n = a.name.toLowerCase()
+  const cx = a.x + a.w / 2
+  const cz = a.z + a.d / 2
+  const minR = Math.min(a.w, a.d) / 2
+  const c = hex(a.color)
+
+  if (n.includes('helipad')) {
+    const r = minR * 0.72
+    g.append(
+      svg('circle', { cx, cy: cz, r, fill: 'none', stroke: '#ffd166', 'stroke-opacity': 0.55, 'stroke-width': 0.3, 'stroke-dasharray': '1.4 0.8' }),
+      svg('path', { d: `M${cx - 1.3},${cz - 1.8} V${cz + 1.8} M${cx + 1.3},${cz - 1.8} V${cz + 1.8} M${cx - 1.3},${cz} H${cx + 1.3}`, fill: 'none', stroke: '#ffd166', 'stroke-opacity': 0.7, 'stroke-width': 0.42 }),
+    )
+    return
+  }
+
+  if (n.includes('launch pad')) {
+    g.append(
+      svg('circle', { cx, cy: cz - 1, r: minR * 0.58, fill: '#12151e', stroke: '#ffd080', 'stroke-opacity': 0.45, 'stroke-width': 0.28, 'stroke-dasharray': '2 1' }),
+      svg('circle', { cx, cy: cz - 1, r: minR * 0.3, fill: 'none', stroke: '#ff6b4a', 'stroke-opacity': 0.45, 'stroke-width': 0.25 }),
+    )
+    return
+  }
+
+  if (n.includes('rocket')) {
+    g.append(
+      svg('circle', { cx, cy: cz, r: minR * 0.6, fill: '#182234', stroke: '#ffffff', 'stroke-opacity': 0.6, 'stroke-width': 0.28 }),
+      svg('path', { d: `M${cx},${cz - minR * 0.75} L${cx + 1.2},${cz + 1} L${cx - 1.2},${cz + 1} Z`, fill: '#e8eef8', 'fill-opacity': 0.45 }),
+    )
+    return
+  }
+
+  if (n.includes('reactor') || n.includes('generator')) {
+    g.append(
+      svg('circle', { cx, cy: cz, r: minR * 0.5, fill: c, 'fill-opacity': 0.16, stroke: c, 'stroke-opacity': 0.7, 'stroke-width': 0.3 }),
+      svg('circle', { cx, cy: cz, r: minR * 0.24, fill: c, 'fill-opacity': 0.55 }),
+      svg('line', { x1: cx - minR * 0.7, y1: cz, x2: cx + minR * 0.7, y2: cz, stroke: c, 'stroke-opacity': 0.35, 'stroke-width': 0.2 }),
+      svg('line', { x1: cx, y1: cz - minR * 0.7, x2: cx, y2: cz + minR * 0.7, stroke: c, 'stroke-opacity': 0.35, 'stroke-width': 0.2 }),
+    )
+    return
+  }
+
+  if (n.includes('server') || n.includes('lab')) {
+    const cols = Math.max(2, Math.floor(a.w / 4))
+    for (let i = 0; i < cols; i++) {
+      const rx = a.x + 2.2 + (i * (a.w - 4.4)) / Math.max(1, cols - 1) - 0.8
+      g.append(svg('rect', { x: rx, y: a.z + 2, width: 1.6, height: a.d - 4, rx: 0.2, fill: c, 'fill-opacity': 0.18, stroke: c, 'stroke-opacity': 0.45, 'stroke-width': 0.18 }))
+    }
+    return
+  }
+
+  if (n.includes('solar')) {
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 3; col++) {
+        g.append(svg('rect', {
+          x: a.x + 2.5 + col * 6.8,
+          y: a.z + 2.5 + row * 5.5,
+          width: 4.8,
+          height: 3.2,
+          fill: '#1a2f52',
+          stroke: '#ffd070',
+          'stroke-opacity': 0.55,
+          'stroke-width': 0.2,
+        }))
+      }
+    }
+    return
+  }
+
+  if (n.includes('temple')) {
+    for (const s of [0.76, 0.52, 0.28]) {
+      g.append(svg('rect', {
+        x: cx - (a.w * s) / 2,
+        y: cz - (a.d * s) / 2,
+        width: a.w * s,
+        height: a.d * s,
+        fill: 'none',
+        stroke: '#e0c070',
+        'stroke-opacity': 0.45,
+        'stroke-width': 0.24,
+      }))
+    }
+    return
+  }
+
+  if (n.includes('clinic') || n.includes('medbay')) {
+    g.append(svg('path', {
+      d: `M${cx - 1.6},${cz - 0.55} H${cx - 0.55} V${cz - 1.6} H${cx + 0.55} V${cz - 0.55} H${cx + 1.6} V${cz + 0.55} H${cx + 0.55} V${cz + 1.6} H${cx - 0.55} V${cz + 0.55} H${cx - 1.6} Z`,
+      fill: '#ff7a8a',
+      'fill-opacity': 0.32,
+    }))
+    return
+  }
+
+  if (n.includes('market') || n.includes('greenhouse') || n.includes('arcade')) {
+    const count = 3
+    for (let i = 0; i < count; i++) {
+      const bx = a.x + 2.5 + (i * (a.w - 5)) / Math.max(1, count - 1) - 1.4
+      g.append(svg('rect', {
+        x: bx,
+        y: cz - 1.2,
+        width: 2.8,
+        height: 2.4,
+        rx: 0.3,
+        fill: n.includes('greenhouse') ? '#3ddc84' : c,
+        'fill-opacity': 0.24,
+        stroke: n.includes('greenhouse') ? '#3ddc84' : c,
+        'stroke-opacity': 0.45,
+        'stroke-width': 0.18,
+      }))
+    }
+    return
+  }
+
+  if (n.includes('docks') || n.includes('boathouse')) {
+    g.append(
+      svg('rect', { x: a.x + 2, y: a.z + 2, width: 3.6, height: 1.8, fill: c, 'fill-opacity': 0.25, stroke: c, 'stroke-opacity': 0.5, 'stroke-width': 0.18 }),
+      svg('rect', { x: a.x + a.w - 5.6, y: a.z + 2, width: 3.6, height: 1.8, fill: c, 'fill-opacity': 0.25, stroke: c, 'stroke-opacity': 0.5, 'stroke-width': 0.18 }),
+    )
+    return
+  }
+
+  if (n.includes('observatory') || n.includes('radio') || n.includes('comms') || n.includes('security')) {
+    for (const s of [0.65, 0.35]) {
+      g.append(svg('circle', { cx, cy: cz, r: minR * s, fill: 'none', stroke: c, 'stroke-opacity': 0.42, 'stroke-width': 0.2, 'stroke-dasharray': '1.1 0.8' }))
+    }
+    return
+  }
+
+  if (n.includes('crystal') || n.includes('ice mine')) {
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + 0.4
+      const px = cx + Math.cos(ang) * minR * 0.45
+      const py = cz + Math.sin(ang) * minR * 0.45
+      g.append(svg('polygon', { points: `${px},${py - 1.1} ${px + 0.9},${py + 0.7} ${px - 0.9},${py + 0.7}`, fill: '#8ce8ff', 'fill-opacity': 0.35 }))
+    }
+    return
+  }
+
+  if (n.includes('hub') || n.includes('plaza') || n.includes('camp')) {
+    for (let i = 0; i < 6; i++) {
+      const ang = (i * Math.PI) / 3
+      g.append(svg('line', {
+        x1: cx + Math.cos(ang) * 2.6,
+        y1: cz + Math.sin(ang) * 2.6,
+        x2: cx + Math.cos(ang) * minR * 0.8,
+        y2: cz + Math.sin(ang) * minR * 0.8,
+        stroke: c,
+        'stroke-opacity': 0.24,
+        'stroke-width': 0.2,
+      }))
+    }
+  }
+}
+
+function drawRoom(g: SVGGElement, a: Area) {
+  const color = hex(a.color)
+  const vacuum = a.zone === 'vacuum' && !!a.name
+  const sunken = a.y < 0
+  const elevated = !!a.name && a.y >= 2
+  const ext = sunken ? 0 : a.y >= 15 ? 3.2 : a.y >= 2 ? 2.0 : vacuum ? 0.6 : 1.0
+  const shape = a.oval ? 'auto' : 'crispEdges'
+
+  if (ext > 0.6) {
+    g.append(shapeEl(a, { fill: '#000000', 'fill-opacity': 0.6 }, ext * 0.55, ext * 0.95))
+  }
+
+  if (ext > 0) {
+    g.append(shapeEl(a, {
+      fill: vacuum ? '#121620' : shade(a.color, 0.32),
+      stroke: vacuum ? '#ffffff' : shade(a.color, 0.5),
+      'stroke-opacity': vacuum ? 0.25 : 0.75,
+      'stroke-width': 0.25,
+    }, 0, ext))
+  }
+
+  g.append(
+    shapeEl(a, { fill: sunken ? '#060a12' : '#0c1018', 'shape-rendering': shape }),
+    shapeEl(a, { fill: color, 'fill-opacity': elevated ? 0.26 : 0.18, 'shape-rendering': shape }),
+  )
+
+  if (sunken) {
+    g.append(shapeEl(a, { fill: 'none', stroke: '#000000', 'stroke-opacity': 0.7, 'stroke-width': 0.9 }))
+  }
+
+  drawRoomInterior(g, a)
+
+  g.append(shapeEl(a, {
+    fill: 'none',
+    stroke: vacuum ? '#dce6ff' : color,
+    'stroke-opacity': vacuum ? 0.6 : elevated ? 0.95 : 0.8,
+    'stroke-width': elevated ? 0.48 : 0.38,
+    ...(vacuum ? { 'stroke-dasharray': '1.3 0.8' } : {}),
+  }))
+
+  if (a.zone === 'lock' && a.name) {
+    g.append(shapeEl(a, { fill: 'none', stroke: '#ff9f43', 'stroke-opacity': 0.75, 'stroke-width': 0.22, 'stroke-dasharray': '0.9 0.7' }))
+  } else if (elevated && !vacuum) {
+    g.append(shapeEl(a, { fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.35, 'stroke-width': 0.16 }))
+  }
+}
+
+function drawProps(g: SVGGElement, m: GameMap) {
+  for (const st of m.stations) {
+    g.append(svg('rect', {
+      x: st.x - 0.42, y: st.z - 0.42, width: 0.84, height: 0.84, rx: 0.15,
+      fill: '#ffffff', 'fill-opacity': 0.15, stroke: '#ffffff', 'stroke-opacity': 0.38, 'stroke-width': 0.14,
+    }))
+  }
+
+  for (const v of m.vents) {
+    const vg = svg('g', { transform: `translate(${v.x} ${v.z})`, opacity: 0.6 })
+    vg.append(
+      svg('rect', { x: -0.6, y: -0.6, width: 1.2, height: 1.2, rx: 0.15, fill: '#080b10', stroke: '#9aa8bd', 'stroke-width': 0.16 }),
+      svg('line', { x1: -0.35, y1: -0.2, x2: 0.35, y2: -0.2, stroke: '#9aa8bd', 'stroke-width': 0.14 }),
+      svg('line', { x1: -0.35, y1: 0.2, x2: 0.35, y2: 0.2, stroke: '#9aa8bd', 'stroke-width': 0.14 }),
+    )
+    g.append(vg)
+  }
+
+  for (const sc of m.screens) {
+    const col = sc.kind === 'cams' ? '#00e5ff' : '#3ddc84'
+    g.append(svg('rect', {
+      x: sc.x - 0.65, y: sc.z - 0.45, width: 1.3, height: 0.9, rx: 0.15,
+      fill: col, 'fill-opacity': 0.28, stroke: col, 'stroke-opacity': 0.85, 'stroke-width': 0.18,
+    }))
+  }
+
+  if (m.lift) {
+    const { x, z, stops } = m.lift
+    for (const [sx, sz] of stops) {
+      g.append(svg('line', { x1: x, y1: z, x2: sx, y2: sz, stroke: '#9ad8ff', 'stroke-opacity': 0.5, 'stroke-width': 0.2, 'stroke-dasharray': '0.5 0.4' }))
+    }
+    const lg = svg('g', { transform: `translate(${x} ${z})` })
+    lg.append(
+      svg('rect', { x: -0.9, y: -0.9, width: 1.8, height: 1.8, fill: '#0c1824', stroke: '#9ad8ff', 'stroke-width': 0.24 }),
+      svg('line', { x1: -0.7, y1: -0.7, x2: 0.7, y2: 0.7, stroke: '#9ad8ff', 'stroke-opacity': 0.7, 'stroke-width': 0.16 }),
+      svg('line', { x1: 0.7, y1: -0.7, x2: -0.7, y2: 0.7, stroke: '#9ad8ff', 'stroke-opacity': 0.7, 'stroke-width': 0.16 }),
+    )
+    g.append(lg)
+  }
+
+  const sp = svg('g', { transform: `translate(${m.spawn.x} ${m.spawn.z})` })
+  sp.append(
+    svg('circle', { r: 2.3, fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.28, 'stroke-width': 0.2, 'stroke-dasharray': '0.6 0.5' }),
+    svg('circle', { r: 1.45, fill: '#18202c', stroke: '#f1efe9', 'stroke-opacity': 0.9, 'stroke-width': 0.28 }),
+    svg('circle', { r: 0.48, fill: '#ff4a26' }),
+  )
+  g.append(sp)
+}
+
 export function plan(m: GameMap) {
+  const id = ++uid
+  const theme = detectTheme(m)
   const { W, D } = grid(m)
   const s = svg('svg', { viewBox: `0 0 ${W} ${D}`, 'aria-hidden': 'true' })
-  for (const a of [...m.areas].reverse()) if (a.kind !== 'land') s.append(shape(a))
-  s.append(svg('circle', { cx: m.spawn.x, cy: m.spawn.z, r: 1.6, fill: '#fff' }))
+  s.dataset.mapUid = String(id)
+
+  s.append(makeDefs(id, theme))
+
+  const biomeLayer = svg('g')
+  drawBiome(biomeLayer, m, theme, W, D)
+  biomeLayer.append(svg('rect', { x: 0, y: 0, width: W, height: D, fill: `url(#mm-grid-${id})` }))
+
+  const terrainLayer = svg('g')
+  const trailLayer = svg('g')
+  const roomLayer = svg('g')
+  const propLayer = svg('g')
+
+  for (const a of [...m.areas].reverse()) {
+    if (a.kind === 'land') drawLand(terrainLayer, a, `mm-hatch-${id}`)
+    else if (a.kind === 'water') drawWater(terrainLayer, a, `mm-hatch-${id}`)
+    else if (a.path) drawTrail(trailLayer, a, theme)
+    else drawRoom(roomLayer, a)
+  }
+
+  drawProps(propLayer, m)
+
+  s.append(
+    biomeLayer,
+    terrainLayer,
+    trailLayer,
+    roomLayer,
+    propLayer,
+    svg('rect', { x: 0, y: 0, width: W, height: D, fill: `url(#mm-vig-${id})`, 'pointer-events': 'none' }),
+  )
   return s
 }
 
 const box = document.getElementById('map-plan')!
-let you: SVGPathElement
+const mapName = document.getElementById('map-name')
+let you: SVGGElement
 let marks: SVGGElement
 export function showMap(m: GameMap) {
   const s = plan(m)
+  const id = s.dataset.mapUid
+  if (mapName) mapName.textContent = m.title
+
+  const camsLayer = svg('g', { opacity: 0.65 })
+  for (const c of m.cams) {
+    const a = Math.atan2(c.lz - c.z, c.lx - c.x)
+    camsLayer.append(
+      svg('line', { x1: c.x, y1: c.z, x2: c.x + Math.cos(a) * 2.2, y2: c.z + Math.sin(a) * 2.2, stroke: '#00e5ff', 'stroke-width': 0.28 }),
+      svg('circle', { cx: c.x, cy: c.z, r: 0.52, fill: '#00e5ff' }),
+    )
+  }
+  s.append(camsLayer)
+
   for (const a of mainRects(m)) {
     const t = svg('text', { x: a.x + a.w / 2, y: a.z + a.d / 2 })
     t.textContent = a.name
     s.append(t)
   }
+
   marks = svg('g')
-  you = svg('path', { d: 'M0,-2 L1.4,1.5 L0,0.7 L-1.4,1.5 Z', class: 'you' }) // points the way you face
+  you = svg('g')
+  you.append(
+    svg('path', { d: 'M0,0 L-3.2,-6.5 A7,7 0 0,1 3.2,-6.5 Z', fill: `url(#mm-fov-${id})`, class: 'fov' }),
+    svg('path', { d: 'M0,-1.8 L1.35,1.35 L0,0.6 L-1.35,1.35 Z', class: 'you' }),
+  )
   s.append(marks, you)
   box.replaceChildren(s)
 }
