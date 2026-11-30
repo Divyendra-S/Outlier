@@ -14,8 +14,8 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 // An avatar is shown only while the server sends its position, so the living never see ghosts.
 // They're drawn a little in the past, between the two updates from the server either side of that moment: an even glide
 // at any frame rate, and through network jitter (updates bunching up, or one arriving late) too.
-const DELAY = 100 // ms behind the server: two ticks
-let clock: number | undefined // our clock minus the server's, as of the quickest update lately
+const DELAY = 130 // ms behind the server: absorbs 2-3 ticks of jitter without feeling laggy
+let clock: number | undefined // our clock minus the server's, smoothed against jitter
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
 type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
@@ -105,7 +105,10 @@ export const bodyTargets = () => [...bodies.values()].map(b => b.pivot)
 
 socket.on('moves', (moves, at) => {
   const now = performance.now()
-  clock = clock === undefined ? now - at : Math.min(now - at, clock + 0.5) // a quicker update takes over; a slower route creeps it up
+  const sample = now - at
+  if (clock === undefined || Math.abs(sample - clock) > 1000) clock = sample
+  else if (sample < clock) clock += (sample - clock) * 0.15 // ease down smoothly instead of snapping `then` forward
+  else clock = Math.min(sample, clock + 0.5)
   const seen = new Set<string>()
   for (const [id, x, z, yaw, air = 0, suit = 0, carry = ''] of moves) {
     const a = avatars.get(id)
@@ -150,8 +153,11 @@ export function updateAvatars(dt: number, t: number) {
     const [A, B = A] = s
     if (!A) continue
     const f = THREE.MathUtils.clamp((then - A.t) / (B.t - A.t || 1), 0, 1) // holds the newest when updates run late
-    const dx = A.x + (B.x - A.x) * f - g.position.x
-    const dz = A.z + (B.z - A.z) * f - g.position.z
+    const tx = A.x + (B.x - A.x) * f
+    const tz = A.z + (B.z - A.z) * f
+    const glide = 1 - Math.exp(-20 * dt)
+    const dx = (tx - g.position.x) * glide
+    const dz = (tz - g.position.z) * glide
     g.position.x += dx
     g.position.z += dz
     const floor = grid(MAPS[a.style]).h(g.position.x, g.position.z) ?? g.position.y

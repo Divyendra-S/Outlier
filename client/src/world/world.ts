@@ -171,7 +171,7 @@ export function buildWorld(id: MapId) {
   moon.position.set(...theme.moon.dir).multiplyScalar(80).add(moon.target.position)
   moon.castShadow = true
   const s = moon.shadow
-  s.mapSize.set(2048, 2048)
+  s.mapSize.set(1024, 1024)
   const r = Math.hypot(W, D) / 2 + 2 // the whole map, whichever way the light comes from
   Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 200 })
   s.camera.updateProjectionMatrix()

@@ -42,6 +42,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon
 renderer.toneMappingExposure = 1.6
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
+renderer.shadowMap.autoUpdate = false // throttled in the loop to ~20 Hz to save GPU/thermals
 document.body.append(renderer.domElement)
 useRenderer(renderer)
 
@@ -55,7 +56,7 @@ const dock = new Dock(scene, camera, player.controls) // at a console, working i
 
 // The frame: the world and your arms into multisampled HDR buffers (smooth edges), bloom off the bright parts, tone
 // mapping, then the finish: the map's grade, vignette, grain.
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }))
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 2 }))
 const scenePass = new RenderPass(scene, camera)
 composer.addPass(scenePass)
 const handsScene = new THREE.Scene()
@@ -121,6 +122,7 @@ let doorTrees = new Map<string, Octree>()
 let sealTree: Octree | undefined // the airlocks' outer doors (the moon): shut to you without a space suit
 let suited = false // in a space suit
 let camViews: THREE.PerspectiveCamera[] = [] // the security cameras
+let markers: THREE.Mesh[] = [] // cached console + fix meshes for bobbing markers
 let prints: ReturnType<typeof bootPrints> | undefined // boot prints in the regolith (maps with an outside)
 let cine: Launch | undefined // the moon's ejection shot, made the first time it's needed
 function load(id: MapId) {
@@ -135,6 +137,8 @@ function load(id: MapId) {
   mapId = id
   map = MAPS[id]
   world = buildWorld(id)
+  markers = [...world.consoles, ...world.fixes]
+  renderer.shadowMap.needsUpdate = true
   scene.add(world.group)
   scene.background = world.backdrop
   if (MAPS[id].areas.some(a => a.zone === 'vacuum')) scene.add((prints = bootPrints(grid(MAPS[id]).h)).mesh)
@@ -438,9 +442,7 @@ function renderCams() {
     renderer.setViewport(x, y, w, h)
     renderer.setScissor(x, y, w, h)
     renderer.render(scene, v)
-    renderer.shadowMap.autoUpdate = false // one shadow pass serves all four
   })
-  renderer.shadowMap.autoUpdate = true
   renderer.setScissorTest(false)
   renderer.setViewport(0, 0, innerWidth, innerHeight)
   fog.far = far
@@ -503,6 +505,7 @@ const sandy = (a?: Area) => mapId === 'desert' && !!a && !a.kind && !HARD.has(a.
 
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
+let shadowAt = 0
 let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
@@ -606,7 +609,7 @@ renderer.setAnimationLoop(t => {
   finish.uniforms.darkness.value = 1.25 + beat * 0.4
 
   mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
-  for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
+  for (const c of markers) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers
   for (let i = effects.length - 1; i >= 0; i--) if (!effects[i].update(dt)) effects.splice(i, 1)
   if (cache) {
     cache.update(dt)
@@ -621,8 +624,10 @@ renderer.setAnimationLoop(t => {
   fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
   fog.near = 2 + fog.far * 0.4 * high
   if (cutscene) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle: see down to it
-  camera.far = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
-  camera.updateProjectionMatrix()
+  const nextFar = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
+  if (Math.abs(nextFar - camera.far) > 0.5) (camera.far = nextFar), camera.updateProjectionMatrix()
+
+  if (t - shadowAt >= 50) (renderer.shadowMap.needsUpdate = true), (shadowAt = t)
 
   updateAvatars(dt, t / 1000)
   veil(dock.active && !dock.scoping ? dock.at : undefined)
