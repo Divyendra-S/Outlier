@@ -105,6 +105,13 @@ io.on('connection', socket => {
     sync(room!)
   })
 
+  socket.on('cam', on => {
+    const p = room?.players.get(me)
+    if (!p) return
+    p.cam = on === true && room!.phase === 'meeting'
+    sync(room!)
+  })
+
   // Voice handshake between two players of one room; the audio itself goes peer to peer.
   socket.on('signal', (to, data) => {
     to = String(to)
@@ -179,7 +186,7 @@ io.on('connection', socket => {
       sync(r)
     }
     const p = r.players.get(me)
-    if (p) (p.voice = false), sync(r) // others hang up; voice comes back when you turn it on again
+    if (p) (p.voice = false), (p.cam = false), sync(r) // others hang up; voice comes back when you turn it on again
     const s = seats.get(token)
     if (s?.id === me) s.drop = setTimeout(leave, GRACE)
     else leave()

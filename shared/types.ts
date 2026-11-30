@@ -50,6 +50,23 @@ export interface PlayerInfo {
   saboteur?: boolean
   dead?: boolean
   voice?: boolean // has voice chat on
+  cam?: boolean // has webcam on (VHS video meet)
+}
+export type ClueMove = [color: number, x: number, z: number, yaw: number, air: number, suit: 0 | 1]
+export interface ClueFrame {
+  t: number // ms offset from clip start
+  moves: ClueMove[]
+}
+export interface ClueSkip {
+  at: number // ms offset where VHS tape glitches/skips
+  to: number // ms offset it jumps to
+}
+export interface ClueClip {
+  id: string
+  cam: number // index into map.cams
+  duration: number // total tape length in ms
+  frames: ClueFrame[] // redacted: frames inside [skip.at, skip.to) removed on server
+  skips: ClueSkip[]
 }
 export interface Body {
   id: string
@@ -78,6 +95,7 @@ export interface RoomState {
   sabIn: number // saboteurs: ms until the next sabotage
   vent?: number // the vent you're hiding in
   winner?: 'crew' | 'saboteurs'
+  clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
 }
 export interface Meeting {
   caller: string
@@ -116,5 +134,6 @@ export interface ClientToServer {
   sabotage: (kind: Sabotage | 'doors', room?: string) => void
   fix: (panel: number | null) => void // index into FIXES: finished its panel; meltdown: holding it (null = let go)
   voice: (on: boolean) => void
+  cam: (on: boolean) => void
   signal: (to: string, data: unknown) => void // WebRTC offer/answer/ICE for one player in your room
 }
