@@ -119,18 +119,53 @@ export const FinishShader = {
     }`,
 }
 
-// Keeps the frame rate and thermals steady: caps pixel ratio at 1× so Retina/high-DPI screens don't burn GPU fillrate,
-// and avoids mid-game renderer.setSize() calls that clear the canvas and cause 1-frame black flickers.
+// Keeps the frame rate up: renders fewer pixels while frames run slow, more again once there's room.
+// The steps run from the screen's own resolution (at most 1.5x: with MSAA on, more is hard to tell apart) down to
+// half of it. Under ~48 fps for a second or so we drop a step, then check it helped: if frames aren't quicker, the
+// pixels weren't the problem (the CPU is busy, say), so the step goes back. After 8 s at a steady 60 we try a step
+// up; one that proved too much is left alone for 30 s.
 export function adaptive(renderer: THREE.WebGLRenderer, composer: EffectComposer) {
-  const ratio = Math.min(devicePixelRatio, 1)
-  renderer.setPixelRatio(ratio)
-  composer.setPixelRatio(ratio)
-  renderer.setSize(innerWidth, innerHeight)
-  composer.setSize(innerWidth, innerHeight)
+  const top = Math.min(devicePixelRatio, 1.25)
+  const steps = [1, 0.85, 0.72, 0.6, 0.5].map(k => Math.max(0.5, top * k))
+  let level = 0
+  let avg = 16.7 // ms a frame, smoothed
+  let since = 0 // ms since the last change
+  let judging: number | undefined // after a drop: the frame time before it
+  let hold = 0 // ms before we drop again (a drop that didn't help)
+  const banned = new Map<number, number>() // level -> ms it's off-limits for
+  const apply = () => {
+    const r = steps[level]
+    renderer.setPixelRatio(r)
+    composer.setPixelRatio(r)
+    renderer.setSize(innerWidth, innerHeight)
+    composer.setSize(innerWidth, innerHeight)
+    since = 0
+  }
+  apply()
   return {
     get ratio() {
-      return ratio
+      return steps[level]
     },
-    tick(_ms: number) {},
+    // every frame, with how long it took (ms)
+    tick(ms: number) {
+      if (ms > 1000) return void (since = 0) // the tab was hidden
+      avg += (Math.min(ms, 50) - avg) * 0.05 // a one-off hitch (a shader compiling) only nudges it
+      since += ms
+      hold = Math.max(0, hold - ms)
+      for (const [l, t] of banned) t - ms <= 0 ? banned.delete(l) : banned.set(l, t - ms)
+      if (since < 2500) return
+      if (judging !== undefined) {
+        if (avg > judging * 0.94) banned.delete(--level), apply(), (hold = 30000) // no quicker: put it back and wait 30 s
+        judging = undefined
+      } else if (avg > 21 && !hold && level < steps.length - 1) {
+        banned.set(level, 60000)
+        judging = avg
+        level++
+        apply()
+      } else if (since > 12000 && avg < 17.2 && level > 0 && !banned.has(level - 1)) {
+        level--
+        apply()
+      }
+    },
   }
 }
