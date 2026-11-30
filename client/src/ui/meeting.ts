@@ -115,7 +115,7 @@ setInterval(() => {
       continue
     }
     const v = videoFor(id, stream)
-    if (v.readyState >= 2) drawVhsFrame(ctx, v, { glitch: 0.04, stamp: id === room.you ? 'LIVE · YOU' : 'LIVE' })
+    if (v.readyState >= 2) drawVhsFrame(ctx, v, { glitch: 0, stamp: id === room.you ? 'LIVE · YOU' : 'LIVE' })
     else drawVhsFrame(ctx, null, { glitch: 0.5, stamp: 'SYNC...' })
   }
 }, 66)
