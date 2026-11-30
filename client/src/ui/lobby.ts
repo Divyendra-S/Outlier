@@ -13,7 +13,7 @@ const error = $('error')
 const startBtn = $<HTMLButtonElement>('start')
 const BLURB: Record<MapId, string> = {
   cyberpunk: 'Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic.',
-  jungle: 'Your chopper went down in a river valley at night. Fix it and fly out, if the saboteur lets you. Caves, a waterfall, rope bridges, a treehouse.',
+  jungle: 'Your chopper went down in a misty river valley. Fix it and fly out, if the saboteur lets you. Meadows, a waterfall, rope bridges, a treehouse.',
   moon: 'A base on the lunar south pole. Glass tunnels under the Milky Way, a ship on the pad, an ice mine. Suit up to go outside.',
   desert: "An expedition camp on the Nile at dusk. Climb inside the Great Pyramid, find the pharaoh's gold, and get lost in the catacombs under the dunes.",
 }

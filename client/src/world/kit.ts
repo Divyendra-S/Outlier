@@ -23,6 +23,7 @@ export interface Kit extends Omit<Grid, 'W' | 'D'> {
 }
 export interface Theme {
   sky: number // fog, and the backdrop's horizon
+  mist?: number // the haze with the lights out (black if not given)
   backdrop: THREE.Texture // the sky past the fog (equirect, or a cube map: skybox): skyline, mountains
   moon: { color: number; intensity: number; dir: [number, number, number] } // the one shadow-casting light
   floor: (a: Area) => THREE.Material // UVs are in metres
@@ -204,4 +205,29 @@ export function instances(geo: THREE.BufferGeometry, mat: THREE.Material, list: 
     if (c) mesh.setColorAt(i, c)
   })
   return mesh
+}
+// The same, cut into square tiles `size` m on a side, one draw call each: a tile off screen is skipped (one mesh over a
+// whole map is always drawn, every copy of it, wherever you look). With `far`, each tile also gets a cheap stand-in of
+// the same copies (userData.far), casting no shadow, for the theme to show instead when the tile is lost in the haze
+// (in `farMat`, if the copies' own material wouldn't do for it).
+export function tiled(geo: THREE.BufferGeometry, mat: THREE.Material, list: Parameters<typeof instances>[2], size = 16, far?: THREE.BufferGeometry, farMat = mat) {
+  const tiles = new Map<string, typeof list>()
+  for (const it of list) {
+    const k = `${Math.floor(it.p.x / size)},${Math.floor(it.p.z / size)}`
+    ;(tiles.get(k) ?? tiles.set(k, []).get(k)!).push(it)
+  }
+  const group = new THREE.Group()
+  for (const part of tiles.values()) {
+    const mesh = instances(geo, mat, part)
+    mesh.computeBoundingSphere()
+    group.add(mesh)
+    if (!far) continue
+    const stand = instances(far, farMat, part)
+    stand.computeBoundingSphere()
+    stand.userData.noShadow = true
+    stand.layers.set(2) // seen by nothing until the theme says so
+    mesh.userData.far = stand
+    group.add(stand)
+  }
+  return group
 }

@@ -120,23 +120,11 @@ const SOUNDS = {
 export type Sound = keyof typeof SOUNDS
 
 // 8 s loops; every rhythm and pitch fits a whole number of times in 8 s, so the seam is silent.
-const AMBIENT: Record<Exclude<MapId, 'moon'>, () => AudioBuffer> = { // the moon's is a whole soundscape: below
+const AMBIENT: Record<Exclude<MapId, 'moon' | 'jungle'>, () => AudioBuffer> = { // the moon's and the jungle's are whole soundscapes: below
   cyberpunk: () => {
     const rain = lowpass(0.12, noise) // soft patter, not a hiss
     const rumble = lowpass(0.01, noise)
     return make(8, t => 0.1 * rain(t) + 0.3 * rumble(t) + 0.05 * sin(55, t) + 0.025 * sin(110, t) + 0.012 * sin(165, t))
-  },
-  jungle: () => {
-    const wind = lowpass(0.005, noise)
-    const gate = (hz: number, duty: number, t: number) => ((t * hz) % 1 < duty ? 1 : 0)
-    return make(8, t => {
-      const crickets = 0.03 * sin(4400, t) * gate(30, 0.5, t) * gate(1.25, 0.4, t) + 0.02 * sin(5200, t) * gate(24, 0.5, t) * gate(0.875, 0.3, t + 0.4)
-      const f = t % 4
-      const frog = f > 1 && f < 1.35 ? 0.12 * sin(180, t) * gate(16, 0.5, t) : 0
-      const b = t - 5.5
-      const bird = b > 0 && b < 0.3 ? 0.05 * Math.sin(2 * Math.PI * (2000 * b + 1600 * b * b)) * Math.sin((Math.PI * b) / 0.3) : 0
-      return crickets + frog + bird + 0.6 * wind(t)
-    })
   },
   desert: () => {
     // the wind over the dunes in two slow gusts, sand hissing along in them, and far off a jackal: two yips and a howl
@@ -417,12 +405,156 @@ function moonScape() {
   }
 }
 
+// ---- Jungle Outpost by day: a soundscape that doesn't loop ----------------------------------------------------------
+// A bed (the breeze in the leaves, rising and falling in gusts; insects shrilling in the trees, swelling and fading) in
+// stereo on a 12 s loop; over it, every second or two, a bird from somewhere round you, one of six kinds, never the same
+// call twice. The river and the waterfall are loops of their own that come up as you near them (jungle.ts says how
+// near). Made once, the first time you land in the jungle.
+function jungleSounds() {
+  const bed = make2(12, ch => {
+    const leaves = lowpass(0.08, noise), body = lowpass(0.006, noise)
+    let buzz = 0
+    return t => {
+      const gust = 0.55 + 0.45 * Math.sin((2 * Math.PI * 2 * t) / 12 + ch * 0.7) ** 2 * (0.6 + 0.4 * Math.sin((2 * Math.PI * 3 * t) / 12))
+      buzz += (noise() - buzz) * 0.9 // the shrill part of a cicada: bright noise, pulsing fast
+      const cicada = buzz * (0.5 + 0.5 * Math.sin(2 * Math.PI * 90 * t)) * Math.sin((2 * Math.PI * (ch ? 1 : 2) * t) / 12) ** 4
+      return 0.5 * leaves(t) * gust + 0.6 * body(t) * gust + 0.025 * cicada
+    }
+  })
+  // Birds. Each is a function of time drawn fresh every call, so no two are the same.
+  const tone = (secs: number, hz: (t: number) => number, amp: (t: number) => number) => {
+    let ph = 0
+    return normalize(make(secs, t => ((ph += (2 * Math.PI * hz(t)) / RATE), Math.sin(ph) * amp(t))), 0.5)
+  }
+  const env = (t: number, a: number, b: number) => (t < a || t > b ? 0 : Math.sin((Math.PI * (t - a)) / (b - a)) ** 2)
+  const birds = [
+    // a warbler: a quick run of falling and rising chirps
+    () => {
+      const n = (3 + Math.random() * 5) | 0, gap = between(0.07, 0.12), f = between(2800, 4200), slope = between(-9000, 9000)
+      return tone(n * gap + 0.1, t => f + slope * ((t % gap) - gap / 2) + 300 * Math.sin(t * 9), t => env(t % gap, 0, gap * 0.8) * (t < n * gap ? 1 : 0))
+    },
+    // two whistled notes, high then lower: "fee-bee"
+    () => {
+      const hi = between(2900, 3500), lo = hi * between(0.78, 0.86)
+      return tone(0.75, t => (t < 0.3 ? hi : lo) + 40 * Math.sin(t * 60), t => env(t, 0, 0.28) + env(t, 0.36, 0.72))
+    },
+    // a dove somewhere in the trees: soft and low, three hoots
+    () => {
+      const f = between(420, 520)
+      return tone(1.6, t => f * (1 + 0.06 * Math.sin(t * 7)), t => 0.8 * env(t, 0, 0.35) + env(t, 0.5, 1.05) + 0.7 * env(t, 1.15, 1.55))
+    },
+    // a trill: one note, rattled fast
+    () => {
+      const f = between(3600, 4800), rate = between(18, 30), secs = between(0.6, 1.3)
+      return tone(secs, t => f - 300 * (t / secs), t => (0.5 + 0.5 * Math.sin(2 * Math.PI * rate * t)) * env(t, 0, secs))
+    },
+    // a long rising whistle, the kind that carries across a valley
+    () => {
+      const f = between(1600, 2200), secs = between(0.6, 0.9)
+      return tone(secs, t => f * (1 + 0.6 * (t / secs) ** 2), t => env(t, 0, secs))
+    },
+    // a parrot's squawk, off in the canopy: harsh and nasal
+    () => normalize(make(0.35, (() => {
+      const f = between(900, 1300), r = resonator(between(1800, 2600), 0.98)
+      let ph = 0
+      return (t: number) => ((ph += (2 * Math.PI * f * (1 - 0.4 * t)) / RATE), r(Math.sign(Math.sin(ph)) * 0.5 + 0.2 * noise()) * env(t, 0, 0.35))
+    })()), 0.5),
+  ]
+  // The river: the water's hush and its chatter over the stones, little bubbles popping up through it.
+  const river = make2(9, () => {
+    const hush = lowpass(0.25, noise), low = lowpass(0.02, noise)
+    const pops: [number, number, number][] = Array.from({ length: 140 }, () => [Math.random() * 9, between(500, 1600), between(0.6, 1)])
+    pops.sort((a, b) => a[0] - b[0])
+    let first = 0 // t only grows: the pops already over are skipped for good
+    return t => {
+      let bubble = 0
+      while (first < pops.length && t - pops[first][0] > 0.06) first++
+      for (let i = first; i < pops.length && pops[i][0] <= t; i++) {
+        const [at, f, k] = pops[i], u = t - at
+        bubble += k * Math.sin(2 * Math.PI * f * u * (1 + 18 * u)) * Math.exp(-u * 70)
+      }
+      return 0.25 * hush(t) + 0.8 * low(t) + 0.07 * bubble
+    }
+  })
+  // The waterfall: a broad roar, its weight low, churning slowly.
+  const fall = make2(7, ch => {
+    const roar = lowpass(0.15, noise), weight = lowpass(0.02, noise)
+    return t => (0.35 * roar(t) + 1.2 * weight(t)) * (0.85 + 0.15 * Math.sin((2 * Math.PI * (3 + ch) * t) / 7))
+  })
+  return { bed: normalize(bed, 0.5), birds, river: normalize(river, 0.6), fall: normalize(fall, 0.7) }
+}
+let jungleBuffers: ReturnType<typeof jungleSounds> | undefined
+const water = { river: undefined as GainNode | undefined, fall: undefined as GainNode | undefined, at: [-1, -1] }
+
+function jungleScape() {
+  const s = (jungleBuffers ??= jungleSounds())
+  const loop = (buffer: AudioBuffer, gain: number) => {
+    const level = new GainNode(ctx, { gain })
+    const src = new AudioBufferSourceNode(ctx, { buffer, loop: true })
+    src.connect(level).connect(above)
+    src.start()
+    return { level, src }
+  }
+  const bed = loop(s.bed, 0.55), river = loop(s.river, 0), fall = loop(s.fall, 0)
+  water.river = river.level
+  water.fall = fall.level
+  water.at = [-1, -1]
+  const echo = new ConvolverNode(ctx, { buffer: forest() }), wet = new GainNode(ctx, { gain: 0.35 })
+  echo.connect(wet).connect(above)
+  // A bird every second or two, from anywhere round you, some near, most further off (quieter, duller, more echo).
+  let timer = 0
+  const next = () => (timer = window.setTimeout(() => (sing(), next()), between(0.8, 3.2) * 1000))
+  const sing = () => {
+    if (!playing || ctx.state !== 'running') return
+    const far = Math.random(), src = new AudioBufferSourceNode(ctx, { buffer: pick(s.birds)(), playbackRate: between(0.94, 1.06) })
+    const dull = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 9000 - far * 6000 })
+    const panned = src.connect(dull).connect(new GainNode(ctx, { gain: 0.09 * (1 - far * 0.75) })).connect(new StereoPannerNode(ctx, { pan: between(-1, 1) }))
+    panned.connect(above)
+    panned.connect(echo)
+    src.start()
+  }
+  next()
+  return {
+    stop() {
+      clearTimeout(timer)
+      for (const l of [bed, river, fall]) l.src.stop(), l.level.disconnect()
+      echo.disconnect()
+      wet.disconnect()
+      water.river = water.fall = undefined
+    },
+    out() {},
+  }
+}
+// The trees' echo: a second and a half of soft, darkening noise.
+let forestEcho: AudioBuffer | undefined
+function forest() {
+  if (forestEcho) return forestEcho
+  const b = ctx.createBuffer(2, Math.ceil(1.5 * RATE), RATE)
+  for (let ch = 0; ch < 2; ch++) {
+    const d = b.getChannelData(ch)
+    let y = 0
+    for (let i = 0; i < d.length; i++) {
+      const t = i / RATE
+      y += (noise() - y) * (0.6 - 0.5 * Math.min(1, t / 1.5))
+      d[i] = y * Math.exp(-t * 3.5) * Math.min(1, t / 0.02)
+    }
+  }
+  return (forestEcho = normalize(b, 0.2))
+}
+// How near you are to the river and to the falls, 0 (out of earshot) to 1 (at the water): jungle.ts, every frame.
+export function nature(river: number, fall: number) {
+  if (!water.river || !water.fall) return
+  if (Math.abs(river - water.at[0]) > 0.02) water.river.gain.setTargetAtTime(0.5 * river ** 1.5, ctx.currentTime, 0.3), (water.at[0] = river)
+  if (Math.abs(fall - water.at[1]) > 0.02) water.fall.gain.setTargetAtTime(0.8 * fall ** 1.6, ctx.currentTime, 0.3), (water.at[1] = fall)
+}
+
 export function ambient(map: MapId) {
   bed?.stop()
   cellar?.stop()
   scape?.stop()
   bed = cellar = scape = undefined
   if (map === 'moon') return (scape = moonScape()).out(isOut)
+  if (map === 'jungle') return void (scape = jungleScape())
   bed = new AudioBufferSourceNode(ctx, { buffer: AMBIENT[map](), loop: true })
   bed.connect(above)
   bed.start()

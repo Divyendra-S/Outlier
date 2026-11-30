@@ -78,6 +78,10 @@ zero-length vector.
 
 - Many copies of one thing: `instances()` (one draw call). Many hand-built quads in the same material: `surfaces()`
   (one mesh per material). Both are in `world/kit.ts`.
+- Copies spread over the whole map (trees, bushes): `tiled()` cuts them into tiles, so tiles off screen are skipped.
+  The jungle moves tiles past your haze to layer 1, which only the sun's shadow camera and the security cameras see
+  (their shadows survive a redraw), and shows cheap stand-ins in their place so the sky doesn't show through. Use
+  layers for this, not `visible = false`: a hidden mesh drops out of the next shadow redraw.
 - Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
 - Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group
   (textures, materials, render targets) has to be disposed on a map change too.

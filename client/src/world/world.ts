@@ -175,6 +175,7 @@ export function buildWorld(id: MapId) {
   const r = Math.hypot(W, D) / 2 + 2 // the whole map, whichever way the light comes from
   Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 200 })
   s.camera.updateProjectionMatrix()
+  s.camera.layers.enableAll() // and everything on other layers (set aside past the haze, as the jungle's far trees): a redraw keeps their shadows
   s.bias = -0.0005
   s.normalBias = 0.03
   s.radius = 2.5 // soft edges: the same five taps, spread wider
@@ -273,7 +274,7 @@ export function buildWorld(id: MapId) {
   }
   cast(group, false)
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
 }
 
 // Free the GPU side of a world we're leaving.

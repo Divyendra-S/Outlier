@@ -5,7 +5,7 @@ import { STRIDE, character, pose, type Character, type hands } from './character
 import { engine, play } from './sound'
 import { canvasTexture, type Wreck } from './world/kit'
 
-// The crash story, on a map with `story` (the jungle). Every round opens in a helicopter over the jungle at night; it
+// The crash story, on a map with `story` (the jungle). Every round opens in a helicopter over the jungle in the morning haze; it
 // goes down by itself, and everyone wakes up at the camp's table. Only the saboteur sees, a second before the engine
 // dies, their own hand pulling the fuel cutoff: it plays on its own, nobody presses anything, and the crew's screens
 // stay on the cabin. At the end the crew fly out in the helicopter they fixed, or the saboteurs stand by the wreck.
@@ -265,7 +265,7 @@ export function intro(o: {
 }
 
 // The ending, as the round ends, before the replay. Crew: the living crew climb into the helicopter they fixed and
-// it lifts off over the ridge. Saboteurs: the camera rises off the smoking wreck into the dark, the saboteurs beside it.
+// it lifts off over the ridge. Saboteurs: the camera rises off the smoking wreck into the haze, the saboteurs beside it.
 export function outro(o: {
   scene: THREE.Scene
   camera: THREE.PerspectiveCamera
@@ -304,7 +304,7 @@ export function outro(o: {
       const dt = Math.min(s - last, 0.1)
       last = s
       if (!o.crewWon) {
-        // Up off the wreck into the dark, looking down at it.
+        // Up off the wreck into the haze, looking down at it.
         const k = ease(s / 7.5)
         cam.position.set(home.x + 5 + 6 * k, home.y + 1.7 + 26 * k, home.z + 4 + 8 * k)
         cam.lookAt(home.x, home.y + 0.8, home.z)

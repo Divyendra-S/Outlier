@@ -180,6 +180,7 @@ function load(id: MapId) {
   const { h } = grid(map)
   camViews = map.cams.map(c => {
     const v = new THREE.PerspectiveCamera(80, 1, 0.05, 60)
+    v.layers.enable(1) // what's set aside past your own haze (the jungle's far trees) is still there on camera
     v.position.set(c.x, h(c.x, c.z)! + 2.7, c.z)
     v.lookAt(c.lx, h(c.lx, c.lz)! + 0.6, c.lz)
     return v
@@ -743,7 +744,7 @@ socket.on('room', r => {
   if (me) arms.suit.color.setHex(COLORS[me.color])
   document.body.classList.toggle('ghost', player.ghost)
   const s = r.sabotage?.kind
-  haze.setHex(s === 'lights' ? 0x000000 : world.sky) // lights out: the haze goes black too
+  haze.setHex(s === 'lights' ? world.mist : world.sky) // lights out: the haze goes black too (in the jungle by day, a thick fog rolls in)
   visionGoal = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
