@@ -91,6 +91,7 @@ export const FinishShader = {
       vec2 off = d * r2 * aberration; // red and blue part a little toward the corners, as through a real lens
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, base.g, texture2D(tDiffuse, vUv - off).b);
+      if (!(c.r >= 0.0 && c.r <= 65000.0 && c.g >= 0.0 && c.g <= 65000.0 && c.b >= 0.0 && c.b <= 65000.0)) c = vec3(0.0);
       // The visor (only in a suit, with something on it): mist rises from the bottom edge, ragged; frost creeps in from
       // the rim. Where either lies, the view behind blurs (four taps) and goes milky.
       float veil = 0.0, ice = 0.0;

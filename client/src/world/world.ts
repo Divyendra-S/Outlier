@@ -254,8 +254,18 @@ export function buildWorld(id: MapId) {
   colliders.add(table, button)
 
   // Lit surfaces cast and catch the moon's shadows; glowing ones (neon, screens, doors) don't, nor what's too small to (noShadow).
+  // Also sanitize degenerate (0,0,0) / NaN normals from pinched heightfield/cave quads so normalize(vNormal) never emits NaN into HalfFloat bloom.
   group.traverse(o => {
-    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !o.userData.noShadow)
+    if (!(o instanceof THREE.Mesh)) return
+    const n = o.geometry?.attributes?.normal
+    if (n) {
+      for (let i = 0; i < n.count; i++) {
+        const x = n.getX(i), y = n.getY(i), z = n.getZ(i)
+        if (!Number.isFinite(x + y + z) || x * x + y * y + z * z < 1e-6) n.setXYZ(i, 0, 1, 0)
+      }
+      n.needsUpdate = true
+    }
+    if (!(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !o.userData.noShadow)
   })
 
   return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
