@@ -379,3 +379,37 @@ test('settings: host only, lobby only, clamped and snapped; they change the roun
   const m = r.state(crew[1], 0).meeting!
   assert.deepEqual([m.ejected, m.saboteur], [sab, undefined], 'reveal off: the role stays secret')
 })
+
+test('clues: records movement, redacts corrupted skip window on server, clears after meeting', () => {
+  const r = new Room('ABCD', 4)
+  for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
+  assert.equal(r.start('a', 0), undefined)
+  const sab = [...r.saboteurs][0]
+  const crew = [...r.players.keys()].filter(id => id !== sab)
+  const cam = r.m.cams[0]
+  Object.assign(r.players.get(sab)!, { x: cam.lx, z: cam.lz })
+  Object.assign(r.players.get(crew[0])!, { x: cam.lx + 1, z: cam.lz })
+  for (let t = 1_000; t <= 12_000; t += 250) r.tick(t)
+  assert.equal(r.kill(sab, crew[0], 11_000), undefined)
+  assert.equal(r.callMeeting(crew[1], null, 12_500), undefined)
+
+  const st = r.state(crew[1], 12_500)
+  assert.ok(st.clues && st.clues.length >= 1, 'clues generated at meeting start')
+  const clip = st.clues[0]
+  assert.equal(clip.skips.length, 1, 'corrupted skip window created')
+  const [skip] = clip.skips
+  assert.ok(
+    clip.frames.every(f => f.t < skip.at || f.t >= skip.to),
+    'frames inside corrupted skip window are redacted on the server',
+  )
+
+  // End meeting: clues and cam flags reset
+  r.players.get(crew[1])!.cam = true
+  r.tick(12_500 + DISCUSS_MS)
+  for (const id of r.players.keys()) r.vote(id, null)
+  r.tick(12_500 + DISCUSS_MS)
+  r.tick(12_500 + DISCUSS_MS + RESULT_MS)
+  assert.equal(r.phase, 'playing')
+  assert.equal(r.state(crew[1], 0).clues, undefined)
+  assert.equal(r.players.get(crew[1])!.cam, false)
+})

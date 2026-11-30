@@ -81,7 +81,7 @@
       #colors button.mine { opacity: 1; outline: 2px solid var(--ink); outline-offset: 3px; }
       #maps { display: grid; gap: 10px; }
       .map-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 10px; text-align: left; border-color: var(--rule); background: #00000040; }
-      .map-card svg { width: 112px; height: 88px; }
+      .map-card svg { width: 112px; height: 88px; border: 1px solid var(--rule); border-radius: 2px; background: #05070b; }
       .map-card b { display: block; font: 800 24px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
       .map-card span { display: block; margin-top: 6px; color: var(--dim); font-size: 11px; line-height: 1.45; }
       .map-card[aria-pressed='true'] { border-color: var(--ink); background: #ffffff0f; box-shadow: inset 3px 0 var(--signal); }
@@ -115,17 +115,20 @@
       #tasks { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; font-size: 12px; }
       #tasks li { display: grid; grid-template-columns: 74px 1fr; gap: 8px; }
       #tasks b { color: var(--dim); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      #map { position: fixed; right: 16px; top: 16px; width: 220px; padding: 8px 8px 6px; pointer-events: none; transition: width 0.2s; }
+      #map { position: fixed; right: 16px; top: 16px; width: 256px; padding: 8px 10px 8px; pointer-events: none; }
+      .map-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 1px 6px; }
+      #map-name { color: var(--accent); font-weight: 600; }
+      #map-plan { border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; background: #05070b; }
       #map svg { display: block; width: 100%; height: auto; }
-      #map text { display: none; font: 800 2.4px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #fff; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000a; stroke-width: 0.5px; }
-      #map .you { fill: #fff; stroke: #000; stroke-width: 0.4px; }
-      #map .task { fill: var(--warn); stroke: #ffc43d55; stroke-width: 1.4px; }
-      #map .fix { fill: var(--bad); stroke: #ff335566; stroke-width: 1.6px; }
+      #map text { font: 700 2.0px var(--display); letter-spacing: 0.06em; text-transform: uppercase; fill: #f1efe9eb; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #05070be6; stroke-width: 0.65px; }
+      #map .you { fill: #fff; stroke: #05070b; stroke-width: 0.45px; }
+      #map .task { fill: var(--warn); stroke: #ffc43d66; stroke-width: 1.4px; }
+      #map .fix { fill: var(--bad); stroke: #ff335577; stroke-width: 1.6px; }
       @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix { animation: ping 1.2s ease-in-out infinite alternate; } }
       @keyframes ping { from { stroke-width: 0.2px; } }
-      #map p { margin: 6px 2px 0; }
+      #map p { margin: 7px 1px 0; font-size: 10px; }
       #map.big { right: 50%; top: 50%; transform: translate(50%, -50%); width: min(84vw, 118vh); padding: 14px; }
-      #map.big text { display: block; }
+      #map.big text { font-size: 1.85px; fill: #fff; }
       #actions { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; pointer-events: none; }
       .act { position: relative; width: 78px; height: 78px; display: grid; place-content: center; justify-items: center; gap: 8px; border-radius: 3px; background: #08080bcc; border: 1px solid var(--rule); color: #ffffff4d; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; transition: color 0.15s, border-color 0.15s, box-shadow 0.15s; }
       .act kbd { color: inherit; border-color: currentColor; }
@@ -203,12 +206,19 @@
       .admin g circle { fill: var(--ok); stroke: #000; stroke-width: 0.3px; }
 
       /* Meeting */
-      #meeting { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(860px, 94vw); display: grid; gap: 12px; padding: 22px 24px; }
+      #meeting { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(920px, 95vw); display: grid; gap: 12px; padding: 22px 24px; }
+      #m-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+      #m-tools { display: flex; gap: 8px; align-items: center; }
+      #m-tools button { padding: 6px 11px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+      #m-tools button.on { border-color: var(--bad); color: var(--ink); box-shadow: inset 0 -2px var(--bad); }
       #meeting h2 { margin: 0; font: 800 34px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; }
       #m-timer { font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--warn); }
       #m-body { display: grid; grid-template-columns: 1fr 300px; gap: 20px; }
+      @media (max-width: 760px) { #m-body { grid-template-columns: 1fr; } }
       #m-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
-      #m-cards button { text-align: left; border-left: 6px solid var(--c); font: 700 19px var(--display); letter-spacing: 0.02em; }
+      #m-cards button { display: grid; gap: 6px; text-align: left; border-left: 6px solid var(--c); font: 700 19px var(--display); letter-spacing: 0.02em; padding: 8px 10px; }
+      #m-cards button .card-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      #m-cards button canvas.vhs-feed { width: 100%; aspect-ratio: 4 / 3; border: 1px solid #ffffff24; border-radius: 2px; background: #090a0d; image-rendering: pixelated; }
       #m-cards button:disabled, #m-skip:disabled { opacity: 1; color: var(--dim); } /* keep vote dots and color bars bright */
       #m-cards button.dead { opacity: 0.35; text-decoration: line-through; }
       #m-cards .out { border-color: var(--bad); }
@@ -218,6 +228,20 @@
       #m-log .ghost { opacity: 0.6; font-style: italic; }
       #m-form { display: flex; gap: 6px; margin-top: 6px; }
       #m-input { flex: 1; min-width: 0; }
+
+      /* Overhead VHS Clue Monitor */
+      #clue-box { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 20; width: min(640px, 94vw); display: grid; gap: 10px; padding: 16px 18px; border: 1px solid #ffffff30; background: #06070af2; box-shadow: 0 24px 80px #000c; }
+      .clue-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .clue-head b { font: 800 22px/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; }
+      .clue-screen { position: relative; border: 2px solid #2a2c34; border-radius: 3px; background: #050608; overflow: hidden; }
+      #clue-canvas { display: block; width: 100%; aspect-ratio: 4 / 3; image-rendering: pixelated; }
+      .clue-osd { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 10px 12px; font: 600 11px var(--mono); letter-spacing: 0.1em; color: #e2e0d8; text-shadow: 0 1px 2px #000; }
+      .clue-osd-top, .clue-osd-bot { display: flex; justify-content: space-between; gap: 8px; }
+      #clue-status.skip { color: var(--bad); }
+      .clue-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+      .clue-tabs { display: flex; gap: 6px; }
+      .clue-tabs button.on { border-color: var(--accent); color: var(--accent); }
+      #clue-scrub { flex: 1; min-width: 140px; accent-color: var(--accent); }
     </style>
   </head>
   <body>
@@ -231,8 +255,9 @@
       <ul id="tasks"></ul>
     </div>
     <div id="map" class="panel" hidden>
+      <div class="map-head"><span id="map-name" class="label"></span><span class="label">FLOOR PLAN</span></div>
       <div id="map-plan"></div>
-      <p class="label"><kbd>Tab</kbd> map · <span style="color: var(--warn)">●</span> your tasks</p>
+      <p class="label"><kbd>Tab</kbd> map · <span style="color: var(--warn)">●</span> tasks · <span style="color: var(--accent)">●</span> cams</p>
     </div>
     <div id="actions" hidden>
       <div class="act" id="a-voice"><kbd>T</kbd>Voice</div>
@@ -250,8 +275,16 @@
       <small>Esc to close</small>
     </div>
     <div id="meeting" class="panel" hidden>
-      <h2 id="m-title"></h2>
-      <div id="m-timer"></div>
+      <div id="m-head">
+        <div>
+          <h2 id="m-title"></h2>
+          <div id="m-timer"></div>
+        </div>
+        <div id="m-tools">
+          <button id="m-cam" type="button">VHS Cam: Off</button>
+          <button id="m-clues" type="button" hidden>CCTV Clues</button>
+        </div>
+      </div>
       <div id="m-body">
         <div>
           <div id="m-cards"></div>
@@ -261,6 +294,24 @@
           <div id="m-log" aria-live="polite"></div>
           <form id="m-form"><input id="m-input" maxlength="200" autocomplete="off" aria-label="Chat message" /><button>Send</button></form>
         </div>
+      </div>
+    </div>
+    <div id="clue-box" class="panel" hidden>
+      <div class="clue-head">
+        <b id="clue-title">CCTV TAPE ARCHIVE</b>
+        <button id="clue-close" type="button">Close</button>
+      </div>
+      <div class="clue-screen">
+        <canvas id="clue-canvas" width="320" height="240"></canvas>
+        <div class="clue-osd">
+          <div class="clue-osd-top"><span id="clue-status">PLAY ▶</span><span id="clue-cam">CAM 01</span></div>
+          <div class="clue-osd-bot"><span id="clue-tc">00:00:00:00</span><span>SP · VHS</span></div>
+        </div>
+      </div>
+      <div class="clue-controls">
+        <button id="clue-play" type="button">Pause</button>
+        <input id="clue-scrub" type="range" min="0" max="1000" value="0" aria-label="Tape position" />
+        <div id="clue-tabs" class="clue-tabs"></div>
       </div>
     </div>
     <div id="overlay">
