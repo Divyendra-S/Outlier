@@ -9,13 +9,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
-import { FilmPass } from 'three/addons/postprocessing/FilmPass.js'
-import { VignetteShader } from 'three/addons/shaders/VignetteShader.js'
 import { LUNAR_G, MAPS, grid, roomsOf, type MapId } from '../../shared/maps'
 import { COLORS, DEFAULTS, DOORS_MS, END_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
-import { STRIDE, ghostly, hands } from './character'
+import { STRIDE, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars } from './net'
 import { GRAVITY, Player } from './player'
+import { FinishShader, GRADES, adaptive } from './post'
 import { ambient, ambientOn, breathe, listener, outside, play, toggleMute } from './sound'
 import { renderHud, splash, taskLabel } from './ui/hud'
 import { flipVoice, renderRoom } from './ui/lobby'
@@ -27,8 +26,7 @@ import { buildWorld, dispose, type World } from './world/world'
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
-const renderer = new THREE.WebGLRenderer({ antialias: true })
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' }) // antialiasing happens in the composer's buffers (MSAA)
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon blooms to white instead of clipping
 renderer.toneMappingExposure = 1.6
@@ -42,6 +40,21 @@ let vision = DEFAULTS.crewVision // your fog, m; the frame loop opens it up when
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 100)
 camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
+
+// The frame: the world and your arms into multisampled HDR buffers (smooth edges), bloom off the bright parts, tone
+// mapping, then the finish: the map's grade, vignette, grain.
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }))
+composer.addPass(new RenderPass(scene, camera))
+const handsScene = new THREE.Scene()
+const handsPass = new RenderPass(handsScene, camera)
+handsPass.clear = false
+handsPass.clearDepth = true
+composer.addPass(handsPass)
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9))
+composer.addPass(new OutputPass())
+const finish = new ShaderPass(FinishShader)
+composer.addPass(finish)
+const quality = adaptive(renderer, composer)
 
 // The map: built at load, rebuilt when the host picks another one in the lobby.
 let mapId: MapId
@@ -58,6 +71,12 @@ function load(id: MapId) {
   world = buildWorld(id)
   scene.add(world.group)
   scene.background = world.backdrop
+  dress(id, world.backdrop) // the crew's helmets reflect this sky
+  const g = GRADES[id]
+  finish.uniforms.lift.value.set(...g.lift)
+  finish.uniforms.gain.value.set(...g.gain)
+  finish.uniforms.saturation.value = g.saturation
+  finish.uniforms.contrast.value = g.contrast
   fog.color.setHex(world.sky)
   document.body.dataset.map = id // UI accent colors
   player.octree = new Octree().fromGraphNode(world.colliders)
@@ -79,27 +98,14 @@ load('cyberpunk')
 
 // Your own forearms, drawn after the world over a cleared depth buffer so they never sink into walls.
 const arms = hands()
-const handsScene = new THREE.Scene().add(arms.group, new THREE.HemisphereLight(0xffffff, 0x404050, 2.5))
+handsScene.add(arms.group, arms.light)
 let punch = 0 // 1 right after a kill, eases back to 0
-
-const composer = new EffectComposer(renderer)
-composer.addPass(new RenderPass(scene, camera))
-const handsPass = new RenderPass(handsScene, camera)
-handsPass.clear = false
-handsPass.clearDepth = true
-composer.addPass(handsPass)
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9))
-composer.addPass(new OutputPass())
-const vignette = new ShaderPass(VignetteShader)
-vignette.uniforms.darkness.value = 1.25
-composer.addPass(vignette)
-composer.addPass(new FilmPass(0.12)) // grain
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
   renderer.setSize(innerWidth, innerHeight)
-  composer.setSize(innerWidth, innerHeight)
+  composer.setSize(innerWidth, innerHeight) // at the adaptive pixel ratio
 })
 
 // HUD
@@ -350,6 +356,8 @@ let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
 const gaze = new THREE.Vector3()
 renderer.setAnimationLoop(t => {
+  if (last) quality.tick(t - last)
+  finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
   last = t
   const hiding = state?.vent !== undefined
@@ -393,6 +401,7 @@ renderer.setAnimationLoop(t => {
     l.color.setHex(s === 'meltdown' ? 0xff2020 : l.userData.color)
     l.intensity = l.userData.intensity * (s === 'lights' ? (Math.random() < 0.02 ? 0.5 : 0.04) : s === 'meltdown' ? pulse : 1)
   }
+  arms.light.intensity = arms.light.userData.intensity * (s === 'lights' ? 0.25 : 1) // your own arms go dark with the room
 
   mapYou(camera.position.x, camera.position.z, look.setFromQuaternion(camera.quaternion).y)
   for (const c of [...world.consoles, ...world.fixes]) c.userData.marker.position.y = c.userData.y + 2.1 + Math.sin(t / 250) * 0.08 // bobbing task markers

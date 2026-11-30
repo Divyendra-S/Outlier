@@ -1406,7 +1406,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   // ---- You: a lamp on your helmet, dust kicked up from your boots -------------------------------------------------------
   // The lamp lights only outside (in a suit). Lunar dust has no air to hang in: each grain flies a clean arc and drops,
   // a sixth as fast as on Earth.
-  const lamp = new THREE.SpotLight(0xfff0dc, 0, 24, 0.5, 0.55, 1.5)
+  const lamp = new THREE.SpotLight(0xfff0dc, 0, 24, 0.5, 0.55, 1) // decay 1: no glare on someone a metre off, the same light a few metres out
   group.add(lamp, lamp.target)
   const DUST = 360
   const dust = new Float32Array(DUST * 3).fill(-999)
@@ -1499,7 +1499,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       // your helmet lamp and the dust at your boots, outside
       const here = at(Math.floor(eye.x), Math.floor(eye.z))
       const out = here?.zone === 'vacuum'
-      lamp.intensity += ((out ? 18 : 0) - lamp.intensity) * Math.min(1, dt * 6) // about the earthlight on a wall a few metres off; hot only up close
+      lamp.intensity += ((out ? 9 : 0) - lamp.intensity) * Math.min(1, dt * 6) // about the earthlight on a wall a few metres off
       lamp.position.copy(eye).addScaledVector(look, 0.2)
       lamp.position.y -= 0.1
       lamp.target.position.copy(eye).addScaledVector(look, 8)

@@ -173,6 +173,7 @@ export function buildWorld(id: MapId) {
   s.camera.updateProjectionMatrix()
   s.bias = -0.0005
   s.normalBias = 0.03
+  s.radius = 2.5 // soft edges: the same five taps, spread wider
   group.add(moon, moon.target)
 
   const consoleGeo = new THREE.BoxGeometry(1.2, 1, 0.7).translate(0, 0.5, 0)
