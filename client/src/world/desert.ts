@@ -1007,6 +1007,7 @@ export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     felucca(false).position.set(36.2, -0.25, -0.4)
     for (const [x, z, v] of [[10, -8, 0.5], [70, -15, -0.35], [110, -6, 0.25]]) {
       const g = felucca(true)
+      g.userData.noShadow = true // sailing
       g.position.set(x, -0.25, z)
       g.rotation.y = (Math.sign(v) * Math.PI) / 2
       boats.push({ g, x, v, p: rand(0, 6) })

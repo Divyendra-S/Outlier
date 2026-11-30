@@ -552,6 +552,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
 
   // The eye: a hologram over the plaza that turns to watch you.
   const eye = new THREE.Group()
+  eye.userData.noShadow = true // it turns to watch you
   {
     const iris = canvasTexture(256, 256, g => {
       const r = g.createRadialGradient(128, 128, 10, 128, 128, 128)
@@ -584,6 +585,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
   const lineY = line.y + 6.5, lineZ = line.z + 3.5
   const beam = new THREE.Mesh(new THREE.BoxGeometry(line.w + 16, 0.5, 0.8).translate(line.x + line.w / 2, lineY + 0.25, lineZ), steel)
   const train = new THREE.Group()
+  train.userData.noShadow = true
   for (let i = 0; i < 4; i++) {
     train.add(new THREE.Mesh(new THREE.BoxGeometry(9.5, 2.3, 2.6).translate(i * 10, -1.4, 0), new THREE.MeshStandardMaterial({ color: 0x4a4e56, roughness: 0.3, metalness: 0.8, envMap: city })))
     for (const s of [-1, 1]) train.add(new THREE.Mesh(new THREE.PlaneGeometry(8.6, 0.6).rotateY(s > 0 ? 0 : Math.PI).translate(i * 10, -1.1, s * 1.31), new THREE.MeshBasicMaterial({ color: glow(0xe8d8b0, 0.9) })))
@@ -594,6 +596,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
   // Drones on patrol, each with a searchlight cone.
   const drones = Array.from({ length: 4 }, (_, i) => {
     const d = new THREE.Group()
+    d.userData.noShadow = true
     d.add(
       new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), M.dark),
       new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4).translate(0, -0.15, 0.4), new THREE.MeshBasicMaterial({ color: glow(0xff3030, 2) })),

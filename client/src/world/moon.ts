@@ -74,6 +74,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     fog: { value: new THREE.Color(FOG) },
   })
   const sky = new THREE.Group() // follows your eye: the stars, Earth, the galaxies are infinitely far
+  sky.userData.noShadow = true
   const dot = canvasTexture(32, 32, g => {
     const r = g.createRadialGradient(16, 16, 0, 16, 16, 16)
     r.addColorStop(0, '#fff')
@@ -744,6 +745,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
         put(steel, new THREE.BoxGeometry(span + 0.9, 0.35, 0.42).rotateY(turn).translate(x, y + WALL_H - 0.17, z))
         const leaf = (s: number) => {
           const d = new THREE.Mesh(new THREE.BoxGeometry(span / 2, WALL_H - 0.4, 0.1).rotateY(turn), doorMat)
+          d.userData.noShadow = true // it slides
           d.position.set(x + (tx * s * span) / 4, y + (WALL_H - 0.4) / 2, z + (tz * s * span) / 4)
           group.add(d)
           return d
@@ -797,6 +799,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   // The hub: under the geodesic dome, a hologram of the Moon turning over the meeting table, the base marked on it.
   const hub = room('Hub'), [HX, HZ] = centre(hub)
   const globe = new THREE.Group()
+  globe.userData.noShadow = true // it turns
   {
     const lines: number[] = []
     const R = 0.75
@@ -944,6 +947,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   const bubbles: number[][] = []
   const bubbleGeo = new THREE.BufferGeometry()
   const tardigrade = new THREE.Group()
+  tardigrade.userData.noShadow = true
   {
     const b = room('Biolab'), [bx, bz] = [b.x + 7, b.z + 5]
     solid(steel, cyl(0.75, 0.3, 24).translate(bx, b.y, bz))
@@ -977,6 +981,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   // Quantum lab: the gold chandelier of a dilution refrigerator hanging over the qubit chip (colder than space out
   // there), a rail round it, entangled photons racing round in a ring.
   const photons = new THREE.Group()
+  photons.userData.noShadow = true
   {
     const q = room('Quantum Lab'), [qx, qz] = centre(q), y = q.y
     const tiers = [[3.3, 0.8], [2.75, 0.66], [2.25, 0.52], [1.8, 0.4], [1.45, 0.28]]
@@ -1230,6 +1235,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
 
   // ---- The observatory: a dome turning on the mesa, its slit open, a telescope inside; a radio dish at the edge ----------
   const dome = new THREE.Group()
+  dome.userData.noShadow = true
   {
     const o = room('Observatory'), [ox, oz] = [o.x + o.w / 2, o.z + o.d / 2 + 0.5], y = o.y
     solid(white, cyl(2.4, 2.2, 32).translate(ox, y, oz))
@@ -1253,6 +1259,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
 
   // ---- The ice mine: a drill rig over the ice, cut blocks glowing blue, the excavator, frost hanging in the floodlight ------
   const drill = new THREE.Group()
+  drill.userData.noShadow = true
   const mist: number[][] = []
   const mistGeo = new THREE.BufferGeometry()
   {

@@ -163,7 +163,11 @@ export function updateAvatars(dt: number, t: number) {
     const floor = grid(MAPS[a.style]).h(g.position.x, g.position.z) ?? g.position.y
     a.y += (floor - a.y) * Math.min(1, dt * 15) // up ramps, down off ledges
     const turn = B.yaw - A.yaw
-    g.rotation.y = A.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * f // shortest way round
+    const yaw = A.yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * f // shortest way round
+    // The body comes round to it over a fraction of a second: a bot turns a corner in one update (and a flick of the
+    // mouse is about as quick), which on screen was a twitch.
+    const left = yaw - g.rotation.y
+    g.rotation.y += Math.atan2(Math.sin(left), Math.cos(left)) * (1 - Math.exp(-14 * dt))
     a.c.blob.visible = !a.ghost
     if (a.ghost) {
       g.position.y = a.y + 0.3 + Math.sin(t * 2 + a.seed) * 0.1 // ghosts float, silently

@@ -176,7 +176,7 @@ function crewMat(color: number) {
   return m
 }
 
-// A soft dark patch under each person's feet: grounds them where the one shadow-casting light doesn't reach.
+// A soft dark patch under each person's feet: their shadow (the moon's shadows are drawn once per map, and people move).
 const blobGeo = new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2).translate(0, 0.015, 0)
 const blobMat = (() => {
   const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
@@ -253,8 +253,7 @@ export function character(style: MapId, color: number, data: object) {
   group.add(root)
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D) => {
     const mesh = new THREE.Mesh(geo, mat)
-    mesh.userData = data
-    mesh.castShadow = true
+    mesh.userData = data // casts no shadow: the world's are drawn once (people move), so the blob at their feet does it
     parent.add(mesh)
     return mesh
   }

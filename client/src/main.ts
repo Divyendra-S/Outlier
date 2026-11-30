@@ -7,14 +7,13 @@ import { Octree } from 'three/addons/math/Octree.js'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
 import { AIRLOCKS, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
-import { STRIDE, ghostly, hands, look as dress } from './character'
+import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
-import { FinishShader, GRADES, adaptive } from './post'
+import { GRADES, adaptive, finishPass, tameBloom } from './post'
 import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
 import { Dock } from './dock'
 import { intro, outro, skipStory, stopStory, storyFrame, storyOn } from './story'
@@ -30,32 +29,50 @@ import { closeTask, el, openTask, taskOpen } from './ui/minigames'
 import { adminMap, mapMarks, mapYou, showMap, toggleMap } from './ui/minimap'
 import { updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
-import { useRenderer } from './world/kit'
+import { hash, useRenderer } from './world/kit'
 import { launch, type Launch } from './world/launch'
 import { bootPrints } from './world/prints'
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
-const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance', antialias: true })
+const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' }) // the screen only gets a full-screen copy: its own multisampling would be wasted
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon blooms to white instead of clipping
 renderer.toneMappingExposure = 1.6
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap
-renderer.shadowMap.autoUpdate = false // throttled in the loop to ~20 Hz to save GPU/thermals
+// The world stands still and the moon with it, so its shadows are drawn once per map (and again when the wreck changes,
+// or in a cutscene, where things fly about), not every frame: that pass drew the whole map again each frame. What moves
+// casts no shadow (people have a soft blob at their feet instead).
+renderer.shadowMap.autoUpdate = false
+const shadowsChanged = () => (renderer.shadowMap.needsUpdate = true)
+// The room lights only reach so far (their range is capped), but three shades every pixel for every light in the scene,
+// twenty-odd of them, reach or not. Past its reach a light adds nothing: skip it there. Most pixels are in reach of one
+// or two, so this is most of the lighting's cost gone.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight,', 'if ( directLight.visible ) RE_Direct( directLight,')
+// The black flashes: a normal of zero length, made a unit vector, is NaN, and so is everything lit with it. Merged
+// geometry has a few slivers whose normals are zero, and flat shading takes its normal from how the surface moves across
+// the pixel, which on a far, thin triangle can come out zero too. One such pixel is black; bloom spread it into a black
+// square, there for a frame or two. A zero normal now faces you instead.
+THREE.ShaderChunk.common += '\nvec3 normalizeSafe( vec3 v ) { float l = dot( v, v ); return l > 1e-24 ? v * inversesqrt( l ) : vec3( 0.0, 0.0, 1.0 ); }\n'
+THREE.ShaderChunk.normal_vertex = THREE.ShaderChunk.normal_vertex.replace('vNormal = normalize( transformedNormal );', 'vNormal = normalizeSafe( transformedNormal );')
+THREE.ShaderChunk.normal_fragment_begin = THREE.ShaderChunk.normal_fragment_begin.replace('vec3 normal = normalize( cross( fdx, fdy ) );', 'vec3 normal = normalizeSafe( cross( fdx, fdy ) );').replace('vec3 normal = normalize( vNormal );', 'vec3 normal = normalizeSafe( vNormal );')
 document.body.append(renderer.domElement)
 useRenderer(renderer)
 
 const scene = new THREE.Scene()
 const fog = (scene.fog = new THREE.Fog(0, 2, DEFAULTS.crewVision))
 let vision = DEFAULTS.crewVision // your fog, m; the frame loop opens it up when you're high over the map
+let visionGoal = vision // what it's easing to (lights out closes it in over a second or so)
+const haze = new THREE.Color() // and the fog's color, likewise
 const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 100)
 camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
 const dock = new Dock(scene, camera, player.controls) // at a console, working its rig
 
-// The frame: the world and your arms into HDR buffers, bloom off the bright parts, tone mapping, then the finish.
-// (samples: 0 avoids WebGL2/Metal HalfFloat MSAA black-frame flicker and cuts GPU heat significantly)
+// The frame: the world and your arms into an HDR buffer, bloom off the bright parts, then the finish (tone mapping, the
+// map's grade, vignette, grain), and last FXAA to the screen for smooth edges. No multisampling: on Metal a multisampled
+// half-float buffer flickered black, and it was most of the frame's cost.
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 0 }))
 const scenePass = new RenderPass(scene, camera)
 composer.addPass(scenePass)
@@ -65,14 +82,12 @@ handsPass.clear = false
 handsPass.clearDepth = true
 composer.addPass(handsPass)
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.5, 0.2, 0.9)
-bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace(
-  'vec4 texel = texture2D( tDiffuse, vUv );',
-  'vec4 texel = texture2D( tDiffuse, vUv ); if (!(texel.r >= 0.0 && texel.r <= 65000.0 && texel.g >= 0.0 && texel.g <= 65000.0 && texel.b >= 0.0 && texel.b <= 65000.0)) texel = vec4(0.0, 0.0, 0.0, texel.a);',
-)
+tameBloom(bloom)
 composer.addPass(bloom)
-composer.addPass(new OutputPass())
-const finish = new ShaderPass(FinishShader)
+const finish = finishPass(renderer.toneMappingExposure)
+finish.needsSwap = true // into the second buffer, for FXAA (two swaps a frame: the scene's buffer stays the scene's)
 composer.addPass(finish)
+composer.addPass(new FXAAPass())
 const quality = adaptive(renderer, composer)
 
 let exertion = 0 // 0..1: how hard you're breathing in the suit
@@ -143,7 +158,6 @@ function load(id: MapId) {
   map = MAPS[id]
   world = buildWorld(id)
   markers = [...world.consoles, ...world.fixes]
-  renderer.shadowMap.needsUpdate = true
   scene.add(world.group)
   scene.background = world.backdrop
   if (MAPS[id].areas.some(a => a.zone === 'vacuum')) scene.add((prints = bootPrints(grid(MAPS[id]).h)).mesh)
@@ -154,6 +168,7 @@ function load(id: MapId) {
   finish.uniforms.saturation.value = g.saturation
   finish.uniforms.contrast.value = g.contrast
   fog.color.setHex(world.sky)
+  haze.setHex(world.sky)
   document.body.dataset.map = id // UI accent colors
   player.octree = new Octree().fromGraphNode(world.colliders)
   player.ground = grid(map).h
@@ -169,12 +184,26 @@ function load(id: MapId) {
     v.lookAt(c.lx, h(c.lx, c.lz)! + 0.6, c.lz)
     return v
   })
+  shadowsChanged()
+  // Build every shader the map needs now, off the main thread where the browser can, rather than the first time each
+  // thing comes into view (a frozen frame, every time you turn a new corner). The crew's too: someone always walks in.
+  // (Into the composer's buffer, as they'll be drawn: a shader for the screen is another shader.)
+  const crew = character(id, 0xffffff, {})
+  crew.group.visible = false // compiled all the same, never drawn
+  scene.add(crew.group)
+  renderer.setRenderTarget(composer.readBuffer)
+  const ready = renderer.compileAsync(scene, camera)
+  renderer.setRenderTarget(null)
+  ready.catch(() => {}).finally(() => scene.remove(crew.group))
 }
 load('cyberpunk')
 
 // Your own forearms, drawn after the world over a cleared depth buffer so they never sink into walls.
 const arms = hands()
 handsScene.add(arms.group, arms.light)
+renderer.setRenderTarget(composer.readBuffer)
+renderer.compileAsync(handsScene, camera).catch(() => {})
+renderer.setRenderTarget(null)
 let punch = 0 // 1 right after a kill, eases back to 0
 let reach = 0 // 1 while pressing at a console
 
@@ -510,12 +539,14 @@ const sandy = (a?: Area) => mapId === 'desert' && !!a && !a.kind && !HARD.has(a.
 
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
-let shadowAt = 0
 let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
 const gaze = new THREE.Vector3()
 renderer.setAnimationLoop(t => {
+  // At most 60 frames a second: a 120 Hz screen would have us draw every frame twice as often, for twice the heat and
+  // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
+  if (last && t - last < (!overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting' ? 30 : 10)) return
   if (last) quality.tick(t - last)
   finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
@@ -535,6 +566,7 @@ renderer.setAnimationLoop(t => {
   player.breach = breach && !suited && !player.ghost ? doorTrees.get(breach) : undefined // its doors open for a suit
   arms.group.visible = false // shown below, or by a cutscene (the saboteur's glimpse)
   const cutscene = storyFrame(performance.now()) // the story's camera, not yours
+  if (cutscene) shadowsChanged() // the helicopter flies
   if (!hiding && !dock.active && !cutscene && performance.now() >= introEnd) player.update(dt) // frozen in a vent, at a console, or for the intro
   dock.update(dt)
   const moved = dock.active || cutscene ? 0 : Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z) // a cutscene's camera doesn't walk
@@ -582,10 +614,12 @@ renderer.setAnimationLoop(t => {
   const s = state?.phase === 'playing' ? state.sabotage?.kind : undefined
   const pulse = 0.55 + 0.45 * Math.sin(t / 150)
   const sealed = lockout()
-  for (const l of world.lights) {
+  // The flicker holds for 70 ms at a time, whatever the frame rate: a light catching, not a strobe.
+  for (const [i, l] of world.lights.entries()) {
     const leak = l.userData.room === breach
+    const flick = hash(Math.floor(t / 70), i)
     l.color.setHex(s === 'meltdown' || (sealed && l.userData.lock) || leak ? 0xff2020 : l.userData.color)
-    l.intensity = l.userData.intensity * (s === 'lights' ? (Math.random() < 0.02 ? 0.5 : 0.04) : s === 'meltdown' || (sealed && l.userData.lock) ? pulse : leak ? (Math.random() < 0.08 ? 0.15 : 0.7) : 1)
+    l.intensity = l.userData.intensity * (s === 'lights' ? (flick < 0.025 ? 0.5 : 0.04) : s === 'meltdown' || (sealed && l.userData.lock) ? pulse : leak ? (flick < 0.1 ? 0.15 : 0.7) : 1)
   }
   arms.light.intensity = arms.light.userData.intensity * (s === 'lights' ? 0.25 : 1) // your own arms go dark with the room
 
@@ -625,14 +659,16 @@ renderer.setAnimationLoop(t => {
 
   // Up a lookout (over the canopy, over the rooftops) the haze thins: you see seven times as far; from the sky deck,
   // thirteen, and the haze only starts a good way out.
+  // Lights out closes in over a second or so, and opens up again the same: a cut straight to black looked like a glitch.
+  const ease = Math.min(1, dt * 2.5)
+  vision += (visionGoal - vision) * ease
+  fog.color.lerp(haze, ease)
   const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
   fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
   fog.near = 2 + fog.far * 0.4 * high
   if (cutscene) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle: see down to it
   const nextFar = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
   if (Math.abs(nextFar - camera.far) > 0.5) (camera.far = nextFar), camera.updateProjectionMatrix()
-
-  if (t - shadowAt >= 50) (renderer.shadowMap.needsUpdate = true), (shadowAt = t)
 
   updateAvatars(dt, t / 1000)
   veil(dock.active && !dock.scoping ? dock.at : undefined)
@@ -660,7 +696,7 @@ renderer.setAnimationLoop(t => {
 
 setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
 
-if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, dock, useStation, debug: () => ({ map, state }) }) // console debugging
+if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, dock, useStation, debug: () => ({ map, state }) }) // console debugging
 
 // Multiplayer
 let klaxon: AudioBufferSourceNode | undefined // meltdown alarm loop
@@ -687,8 +723,8 @@ socket.on('room', r => {
   if (me) arms.suit.color.setHex(COLORS[me.color])
   document.body.classList.toggle('ghost', player.ghost)
   const s = r.sabotage?.kind
-  fog.color.setHex(s === 'lights' ? 0x000000 : world.sky) // lights out: the haze goes black too
-  vision = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
+  haze.setHex(s === 'lights' ? 0x000000 : world.sky) // lights out: the haze goes black too
+  visionGoal = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing' && r.hunt?.station !== i // a read riddle: its answer's the way
@@ -718,6 +754,7 @@ socket.on('room', r => {
   const bar = r.taskBar
   if (r.phase !== 'over') world.wreck?.repair(r.phase === 'lobby' ? 2 : bar >= 1 ? 3 : Math.floor(bar * 3))
   else if (!storyOn()) world.wreck?.repair(r.winner === 'crew' ? 3 : 0)
+  if (world.wreck) shadowsChanged() // its parts come and go
   document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
   const alarm = r.phase === 'playing' && (s === 'meltdown' || s === 'flare' || s === 'breach')
   document.body.classList.toggle('alarm', alarm)

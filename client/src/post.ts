@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import type { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import type { MapId } from '../../shared/maps'
 
-// The last pass, after tone mapping: each map's color grade, a touch of lens fringing toward the corners, the vignette
-// and film grain, all in one go (one full-screen pass instead of three).
+// The last pass: tone mapping and the screen's color space, then each map's color grade, a touch of lens fringing toward
+// the corners, the vignette and film grain, all in one go (one full-screen pass instead of four).
 type Grade = { saturation: number; contrast: number; lift: [number, number, number]; gain: [number, number, number] }
 export const GRADES: Record<MapId, Grade> = {
   cyberpunk: { saturation: 1.14, contrast: 1.06, lift: [0.0, 0.012, 0.03], gain: [1.03, 0.98, 1.04] }, // teal shadows, magenta highlights
@@ -56,68 +58,99 @@ function frostTexture() {
   return t
 }
 
-export const FinishShader = {
-  name: 'FinishShader',
-  uniforms: {
-    tDiffuse: { value: null },
-    time: { value: 0 },
-    mist: { value: 0 }, // the visor misting from the bottom as you breathe out hard, 0..1
-    frost: { value: 0 }, // frost growing in from the visor's rim (the ice mine's shadow), 0..1
-    frostMap: { value: frostTexture() },
-    aspect: { value: 1 },
-    grain: { value: 0.1 },
-    darkness: { value: 1.25 },
-    aberration: { value: 0.005 },
-    saturation: { value: 1 },
-    contrast: { value: 1 },
-    lift: { value: new THREE.Vector3() },
-    gain: { value: new THREE.Vector3(1, 1, 1) },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse, frostMap;
-    uniform float time, grain, darkness, aberration, saturation, contrast, mist, frost, aspect;
-    uniform vec3 lift, gain;
-    varying vec2 vUv;
-    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
-    void main() {
-      vec2 d = vUv - 0.5;
-      float r2 = dot(d, d);
-      vec2 off = d * r2 * aberration; // red and blue part a little toward the corners, as through a real lens
-      vec4 base = texture2D(tDiffuse, vUv);
-      vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, base.g, texture2D(tDiffuse, vUv - off).b);
-      if (!(c.r >= 0.0 && c.r <= 65000.0 && c.g >= 0.0 && c.g <= 65000.0 && c.b >= 0.0 && c.b <= 65000.0)) c = vec3(0.0);
-      // The visor (only in a suit, with something on it): mist rises from the bottom edge, ragged; frost creeps in from
-      // the rim. Where either lies, the view behind blurs (four taps) and goes milky.
-      float veil = 0.0, ice = 0.0;
-      if (mist + frost > 0.001) {
-        vec2 tile = vUv * vec2(aspect, 1.0);
-        vec4 f = texture2D(frostMap, tile * 1.4 + vec2(0.0, time * 0.004));
-        veil = mist * smoothstep(0.55, 0.05, vUv.y + (f.g - 0.3) * 0.35);
-        float rim = length(d * vec2(aspect * 0.85, 1.0));
-        ice = frost * smoothstep(0.62 - 0.32 * frost, 0.75, rim + (f.g - 0.3) * 0.18);
-        float k = max(veil, ice);
-        vec2 px = vec2(0.012 / aspect, 0.012) * k;
-        vec3 blur = (texture2D(tDiffuse, vUv + px).rgb + texture2D(tDiffuse, vUv - px).rgb + texture2D(tDiffuse, vUv + vec2(px.x, -px.y)).rgb + texture2D(tDiffuse, vUv + vec2(-px.x, px.y)).rgb) * 0.25;
-        c = mix(c, blur, min(1.0, k * 1.5));
-        ice *= 0.35 + 0.65 * f.r; // the crystals themselves catch the light
-      }
-      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l), c, saturation);
-      c = (c - 0.5) * contrast + 0.5;
-      c = clamp(c, 0.0, 1.0);
-      c = c * gain + lift * (1.0 - c); // tint the highlights (gain) and the shadows (lift)
-      c = mix(c, vec3(0.62, 0.66, 0.7) + c * 0.25, veil * 0.55); // breath on the glass
-      c = mix(c, vec3(0.8, 0.88, 0.96), ice * 0.75); // frost
-      c = mix(c, vec3(1.0 - darkness), r2); // vignette
-      c += c * clamp(0.1 + rand(fract(vUv + time)), 0.0, 1.0) * grain; // grain
-      gl_FragColor = vec4(c, base.a);
-    }`,
+// exposure: the renderer's toneMappingExposure (it isn't applied for us: this pass does the tone mapping itself).
+export function finishPass(exposure: number) {
+  const material = new THREE.RawShaderMaterial({
+    name: 'Finish',
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+      tDiffuse: { value: null },
+      toneMappingExposure: { value: exposure },
+      time: { value: 0 },
+      mist: { value: 0 }, // the visor misting from the bottom as you breathe out hard, 0..1
+      frost: { value: 0 }, // frost growing in from the visor's rim (the ice mine's shadow), 0..1
+      frostMap: { value: frostTexture() },
+      aspect: { value: 1 },
+      grain: { value: 0.1 },
+      darkness: { value: 1.25 },
+      aberration: { value: 0.005 },
+      saturation: { value: 1 },
+      contrast: { value: 1 },
+      lift: { value: new THREE.Vector3() },
+      gain: { value: new THREE.Vector3(1, 1, 1) },
+    },
+    vertexShader: /* glsl */ `
+      precision highp float;
+      uniform mat4 modelViewMatrix, projectionMatrix;
+      in vec3 position;
+      in vec2 uv;
+      out vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D tDiffuse, frostMap;
+      uniform float time, grain, darkness, aberration, saturation, contrast, mist, frost, aspect;
+      uniform vec3 lift, gain;
+      in vec2 vUv;
+      out vec4 fragColor;
+      #define texture2D texture
+      #include <tonemapping_pars_fragment>
+      #include <colorspace_pars_fragment>
+      float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main() {
+        vec2 d = vUv - 0.5;
+        float r2 = dot(d, d);
+        vec2 off = d * r2 * aberration; // red and blue part a little toward the corners, as through a real lens
+        vec4 base = texture2D(tDiffuse, vUv);
+        vec3 c = vec3(texture2D(tDiffuse, vUv + off).r, base.g, texture2D(tDiffuse, vUv - off).b);
+        // The visor (only in a suit, with something on it): mist rises from the bottom edge, ragged; frost creeps in from
+        // the rim. Where either lies, the view behind blurs (four taps) and goes milky.
+        float veil = 0.0, ice = 0.0;
+        if (mist + frost > 0.001) {
+          vec2 tile = vUv * vec2(aspect, 1.0);
+          vec4 f = texture2D(frostMap, tile * 1.4 + vec2(0.0, time * 0.004));
+          veil = mist * smoothstep(0.55, 0.05, vUv.y + (f.g - 0.3) * 0.35);
+          float rim = length(d * vec2(aspect * 0.85, 1.0));
+          ice = frost * smoothstep(0.62 - 0.32 * frost, 0.75, rim + (f.g - 0.3) * 0.18);
+          float k = max(veil, ice);
+          vec2 px = vec2(0.012 / aspect, 0.012) * k;
+          vec3 blur = (texture2D(tDiffuse, vUv + px).rgb + texture2D(tDiffuse, vUv - px).rgb + texture2D(tDiffuse, vUv + vec2(px.x, -px.y)).rgb + texture2D(tDiffuse, vUv + vec2(-px.x, px.y)).rgb) * 0.25;
+          c = mix(c, blur, min(1.0, k * 1.5));
+          ice *= 0.35 + 0.65 * f.r; // the crystals themselves catch the light
+        }
+        // A broken pixel (a NaN or an infinity out of some shader) would be black, or worse; make it nothing instead.
+        // (Compared, not isnan(): a GPU compiling for speed may assume there are no NaNs and drop that test.)
+        if (!(all(greaterThanEqual(c, vec3(0.0))) && all(lessThanEqual(c, vec3(65000.0))))) c = vec3(0.0);
+        c = sRGBTransferOETF(vec4(ACESFilmicToneMapping(max(c, 0.0)), 1.0)).rgb;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(l), c, saturation);
+        c = (c - 0.5) * contrast + 0.5;
+        c = clamp(c, 0.0, 1.0);
+        c = c * gain + lift * (1.0 - c); // tint the highlights (gain) and the shadows (lift)
+        c = mix(c, vec3(0.62, 0.66, 0.7) + c * 0.25, veil * 0.55); // breath on the glass
+        c = mix(c, vec3(0.8, 0.88, 0.96), ice * 0.75); // frost
+        c = mix(c, vec3(1.0 - darkness), r2); // vignette
+        c += c * clamp(0.1 + rand(fract(vUv + time)), 0.0, 1.0) * grain; // grain
+        fragColor = vec4(c, 1.0);
+      }`,
+    depthTest: false,
+    depthWrite: false,
+  })
+  return new ShaderPass(material)
+}
+
+// Bloom gathers the bright parts of the frame and blurs them wide. One bad pixel in there (a NaN, an infinity, or just
+// a pinprick of specular far brighter than anything around it) gets blurred into a flickering black or white square;
+// so what goes in is cleaned and capped first.
+export function tameBloom(bloom: UnrealBloomPass) {
+  const m = bloom.materialHighPassFilter
+  const read = 'vec4 texel = texture2D( tDiffuse, vUv );'
+  if (!m.fragmentShader.includes(read)) return
+  m.fragmentShader = m.fragmentShader.replace(read, `${read}\n\t\t\ttexel.rgb = all( greaterThanEqual( texel.rgb, vec3( 0.0 ) ) ) && all( lessThanEqual( texel.rgb, vec3( 65000.0 ) ) ) ? min( texel.rgb, vec3( 32.0 ) ) : vec3( 0.0 );`)
+  m.needsUpdate = true
 }
 
 // Keeps the frame rate up: renders fewer pixels while frames run slow, more again once there's room.

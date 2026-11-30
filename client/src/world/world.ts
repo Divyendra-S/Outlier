@@ -171,7 +171,7 @@ export function buildWorld(id: MapId) {
   moon.position.set(...theme.moon.dir).multiplyScalar(80).add(moon.target.position)
   moon.castShadow = true
   const s = moon.shadow
-  s.mapSize.set(1024, 1024)
+  s.mapSize.set(2048, 2048) // drawn once per map, so the sharper map costs nothing per frame
   const r = Math.hypot(W, D) / 2 + 2 // the whole map, whichever way the light comes from
   Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 200 })
   s.camera.updateProjectionMatrix()
@@ -253,20 +253,25 @@ export function buildWorld(id: MapId) {
   button.userData.button = true
   colliders.add(table, button)
 
-  // Lit surfaces cast and catch the moon's shadows; glowing ones (neon, screens, doors) don't, nor what's too small to (noShadow).
-  // Also sanitize degenerate (0,0,0) / NaN normals from pinched heightfield/cave quads so normalize(vNormal) never emits NaN into HalfFloat bloom.
+  // Degenerate (0,0,0) or NaN normals from pinched heightfield and cave quads: point them up, so lighting never turns
+  // them into NaN (black, and bloom spreads it). The shaders guard against zero normals too (main.ts); this is the source.
   group.traverse(o => {
-    if (!(o instanceof THREE.Mesh)) return
-    const n = o.geometry?.attributes?.normal
-    if (n) {
-      for (let i = 0; i < n.count; i++) {
-        const x = n.getX(i), y = n.getY(i), z = n.getZ(i)
-        if (!Number.isFinite(x + y + z) || x * x + y * y + z * z < 1e-6) n.setXYZ(i, 0, 1, 0)
-      }
-      n.needsUpdate = true
+    const n = o instanceof THREE.Mesh ? o.geometry?.attributes?.normal : undefined
+    if (!n) return
+    for (let i = 0; i < n.count; i++) {
+      const x = n.getX(i), y = n.getY(i), z = n.getZ(i)
+      if (!Number.isFinite(x + y + z) || x * x + y * y + z * z < 1e-6) n.setXYZ(i, 0, 1, 0)
     }
-    if (!(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !o.userData.noShadow)
+    n.needsUpdate = true
   })
+  // Lit surfaces cast and catch the moon's shadows; glowing ones (neon, screens, doors) don't, nor what's too small to,
+  // nor what moves (noShadow, on it or on a group it's in): the shadows are drawn once, and would stay behind.
+  const cast = (o: THREE.Object3D, off: boolean) => {
+    off ||= !!o.userData.noShadow
+    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) (o.receiveShadow = true), (o.castShadow = !off)
+    for (const c of o.children) cast(c, off)
+  }
+  cast(group, false)
 
   return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
 }
