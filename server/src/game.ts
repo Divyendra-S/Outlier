@@ -124,7 +124,7 @@ export class Room {
   clues: ClueClip[] = []
   duos: Duo[] = []
   keys = new Map<string, { i: number; at: number }>() // duo keys being held: player -> station, since when
-  radio?: { stage: 1 | 2; peers: string[]; deaf?: string; tx?: string } // jungle radio channel
+  radio?: { stage: 1 | 2; peers: string[]; freq?: number[]; tuned: Set<string>; deaf?: string; tx?: string } // jungle radio channel
   fxs: { station: number; by: string }[] = [] // visual tasks the crew just finished, for everyone to see (index.ts drains it)
 
   constructor(
@@ -595,13 +595,23 @@ export class Room {
   private boostRadio() {
     const living = [...this.players.values()].filter(p => p.alive).map(p => p.id)
     const deaf = living.length > 1 ? living[(Math.random() * living.length) | 0] : undefined
-    this.radio = { stage: 2, peers: this.radio?.peers ?? [], deaf, tx: this.radio?.tx }
+    const freq = Array.from({ length: CODE_LEN }, () => 1 + ((Math.random() * 9) | 0))
+    this.radio = { stage: 2, peers: this.radio?.peers ?? [], freq, tuned: new Set(), deaf, tx: undefined }
+  }
+  radioTune(id: string, freq: unknown): boolean {
+    const r = this.radio
+    const p = this.players.get(id)
+    if (this.phase !== 'playing' || !r || r.stage !== 2 || !p?.alive || r.deaf === id || !r.freq) return false
+    if (!Array.isArray(freq) || freq.length !== CODE_LEN || !freq.every((n, i) => n === r.freq![i])) return false
+    if (r.tuned.has(id)) return false
+    r.tuned.add(id)
+    return true
   }
   radioTx(id: string, on: boolean): boolean {
     const r = this.radio
     const p = this.players.get(id)
     if (this.phase !== 'playing' || !r || !p?.alive || this.broken?.kind === 'comms') return false
-    if (r.stage === 1 && !r.peers.includes(id)) return false
+    if (!r.tuned.has(id) || r.deaf === id) return false
     if (on) {
       if (r.tx) return false
       r.tx = id
@@ -623,7 +633,7 @@ export class Room {
     if (code.every((c, k) => c === d.code[k])) {
       this.finish(d)
       if (this.map === 'jungle' && this.m.stations[i].name === 'Tune the boat radio' && !this.radio) {
-        this.radio = { stage: 1, peers: [d.a, d.b] }
+        this.radio = { stage: 1, peers: [d.a, d.b], tuned: new Set([d.a, d.b]) }
       }
     } else d.wrong++
     return true
@@ -825,7 +835,13 @@ export class Room {
       hunt: this.phase === 'playing' ? me?.hunt : undefined,
       radio:
         this.phase === 'playing' && this.radio && (this.radio.stage === 2 || this.radio.peers.includes(viewer))
-          ? { stage: this.radio.stage, ...(this.radio.tx && { tx: this.radio.tx }), ...(this.radio.deaf === viewer && { deaf: viewer }) }
+          ? {
+              stage: this.radio.stage,
+              tuned: this.radio.tuned.has(viewer),
+              ...(this.radio.stage === 2 && this.radio.deaf !== viewer && { freq: this.radio.freq }),
+              ...(this.radio.tx && this.radio.tuned.has(viewer) && { tx: this.radio.tx }),
+              ...(this.radio.deaf === viewer && { deaf: viewer }),
+            }
           : undefined,
       ...(over && { overIn: Math.max(0, this.overAt - now) }),
     }

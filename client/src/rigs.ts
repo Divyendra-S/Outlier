@@ -808,18 +808,30 @@ function target(c: Ctx, k: Kit): { obj?: THREE.Object3D; label: string; dir: (t:
   let label: string
   let move = (t: number) => at(az0 + t * 0.012, el)
   if (c.map === 'jungle') {
-    label = 'the harpy eagle'
-    const body = k.flat(0x3a2a1a, { fog: false })
-    g.add(k.mesh(new THREE.ConeGeometry(0.18, 1.1, 8).rotateX(Math.PI / 2), body))
-    const wings = [-1, 1].map(s => {
-      const w = k.mesh(new THREE.BoxGeometry(1.3, 0.04, 0.45), body, s * 0.7, 0, 0)
-      w.userData.side = s
-      g.add(w)
-      return w
-    })
-    g.add(k.mesh(new THREE.SphereGeometry(0.16, 10, 8), k.flat(0xf0ead8, { fog: false }), 0, 0.05, -0.55))
-    g.userData.flap = (t: number) => wings.forEach(w => (w.rotation.z = w.userData.side * Math.sin(t * 5) * 0.5))
-    move = t => at(az0 + Math.sin(t * 0.25) * 0.5, el * 0.7 + Math.sin(t * 0.4) * 0.05)
+    const isSmoke = /smoke/i.test(c.title)
+    if (isSmoke) {
+      label = 'the rescue flare'
+      const core = glow(0xff6a1a, 3.2)
+      const smoke = glow(0xd8d0c8, 5.5)
+      smoke.position.y = 2.4
+      g.add(smoke, core)
+      g.userData.flap = (t: number) => {
+        core.scale.setScalar(2.8 + Math.sin(t * 7) * 0.5)
+        smoke.position.y = 2 + Math.sin(t * 1.5) * 0.6
+      }
+      move = t => at(az0, 0.14 + Math.sin(t * 0.4) * 0.015)
+    } else {
+      label = 'the rescue plane'
+      const body = k.flat(0xd8dce4, { fog: false })
+      g.add(k.mesh(new THREE.BoxGeometry(0.45, 0.35, 1.8), body))
+      g.add(k.mesh(new THREE.BoxGeometry(2.8, 0.06, 0.55), body, 0, 0.12, -0.15))
+      g.add(k.mesh(new THREE.BoxGeometry(0.95, 0.05, 0.3), body, 0, 0.08, 0.75))
+      const blink = glow(0xff3828, 1.4)
+      blink.position.set(0, 0.25, 0)
+      g.add(blink)
+      g.userData.flap = (t: number) => (blink.visible = Math.sin(t * 7) > 0)
+      move = t => at(az0 + t * 0.04, 0.34 + Math.sin(t * 0.3) * 0.04)
+    }
   } else if (c.map === 'moon' && /telescope/i.test(c.title)) {
     label = 'the comet'
     g.add(glow(0xe8f4ff, 2.4))

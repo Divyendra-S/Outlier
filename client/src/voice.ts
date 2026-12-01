@@ -29,25 +29,76 @@ type Peer = {
 const peers = new Map<string, Peer>()
 let mic: MediaStream | undefined
 let camStream: MediaStream | undefined
+let globalVoice = false // [T] proximity & meeting voice toggle (independent of Jungle radio)
+let micId = ''
+let camId = ''
+let outId = ''
 
-export const voiceOn = () => !!mic
+export const voiceOn = () => globalVoice
 export const camOn = () => !!camStream
 export const getLocalVideo = () => camStream
 export const getRemoteVideo = (id: string) => peers.get(id)?.videoStream
 
-export async function toggleVoice() {
-  if (mic) {
-    for (const t of mic.getTracks()) t.stop()
-    mic = undefined
-    if (!camStream) for (const id of peers.keys()) drop(id)
-  } else {
-    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-    for (const [id, p] of peers) {
-      for (const t of mic.getTracks()) p.pc.addTrack(t, mic)
-      renegotiate(id, p)
+export async function listDevices() {
+  if (!navigator.mediaDevices?.enumerateDevices) return { mics: [], outs: [], cams: [] }
+  const all = await navigator.mediaDevices.enumerateDevices()
+  return {
+    mics: all.filter(d => d.kind === 'audioinput'),
+    outs: all.filter(d => d.kind === 'audiooutput'),
+    cams: all.filter(d => d.kind === 'videoinput'),
+  }
+}
+
+export async function setDevices(next: { micId?: string; camId?: string; outId?: string }) {
+  if (next.micId !== undefined && next.micId !== micId) {
+    micId = next.micId
+    if (mic) {
+      const fresh = await navigator.mediaDevices.getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      const track = fresh.getAudioTracks()[0]
+      for (const t of mic.getTracks()) t.stop()
+      mic = fresh
+      if (track) for (const [id, p] of peers) {
+        const sender = p.pc.getSenders().find(s => s.track?.kind === 'audio')
+        if (sender) await sender.replaceTrack(track)
+        else (p.pc.addTrack(track, mic), renegotiate(id, p))
+      }
     }
   }
-  socket.emit('voice', !!mic)
+  if (next.camId !== undefined && next.camId !== camId) {
+    camId = next.camId
+    if (camStream) {
+      stopCamStream()
+      await toggleCam()
+    }
+  }
+  if (next.outId !== undefined && next.outId !== outId) {
+    outId = next.outId
+    for (const p of peers.values()) (p.audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(outId).catch(() => {})
+  }
+}
+
+async function acquireMic() {
+  if (mic) return mic
+  mic = await navigator.mediaDevices.getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+  for (const [id, p] of peers) {
+    for (const t of mic.getTracks()) p.pc.addTrack(t, mic)
+    renegotiate(id, p)
+  }
+  return mic
+}
+
+export async function ensureRadioMic() {
+  await acquireMic().catch(() => {})
+}
+
+export async function toggleVoice() {
+  if (globalVoice) {
+    globalVoice = false
+  } else {
+    await acquireMic()
+    globalVoice = true
+  }
+  socket.emit('voice', globalVoice)
 }
 
 export async function toggleCam() {
@@ -55,7 +106,7 @@ export async function toggleCam() {
     stopCamStream()
   } else {
     camStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 } },
+      video: { ...(camId && { deviceId: { exact: camId } }), width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 } },
       audio: false,
     })
     const track = camStream.getVideoTracks()[0]
@@ -99,6 +150,7 @@ function peer(id: string): Peer {
   const pc = new RTCPeerConnection({ iceServers: ICE })
   const audio = new Audio() // a media element (not Web Audio), so the browser's echo cancellation works on speakers
   audio.autoplay = true
+  if (outId) (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(outId).catch(() => {})
   p = { pc, audio, chain: Promise.resolve(), on: false }
   pc.ontrack = e => {
     const stream = e.streams[0] ?? new MediaStream([e.track])
@@ -206,14 +258,16 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
   const me = r?.players.find(p => p.id === r.you)
   const inMeeting = r?.phase === 'meeting'
   const myCam = inMeeting && !!camStream
-  const myVoice = !!mic
+  const myVoice = globalVoice
+  const rad = r?.phase === 'playing' ? r.radio : undefined
+  const onJungleRadio = !!rad?.tuned && !me?.dead && !rad.deaf
   const want = new Set<string>()
   if (r) {
     for (const p of r.players) {
       if (p.id === r.you) continue
       const theirCam = inMeeting && !!p.cam
       const bothVoice = myVoice && !!p.voice
-      if (bothVoice || myCam || theirCam) want.add(p.id)
+      if (bothVoice || myCam || theirCam || (onJungleRadio && !p.dead)) want.add(p.id)
     }
   }
   for (const id of peers.keys()) if (!want.has(id)) drop(id)
@@ -231,23 +285,24 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
   const out = vacuum(x, z)
   const others = new Map(seen().map(p => [p.id, p]))
   jammed = r.sabotage?.kind === 'comms'
-  const rad = r.phase === 'playing' ? r.radio : undefined
   radioStage = rad?.stage ?? 0
   if (rad?.tx !== lastTx) {
-    if (rad && !rad.deaf && (rad.tx || lastTx)) play('click', undefined, 0.35)
+    if (rad?.tuned && !rad.deaf && (rad.tx || lastTx)) play('click', undefined, 0.35)
     lastTx = rad?.tx
   }
-  const onJungleRadio = !!rad && !me?.dead && !rad.deaf
+  if (mic) {
+    const sendAudio = globalVoice || (onJungleRadio && rad!.tx === r.you)
+    for (const t of mic.getTracks()) t.enabled = sendAudio
+  }
   for (const [id, p] of peers) {
     const them = r.players.find(o => o.id === id)
     const o = others.get(id)
-    // On the radio: in play, suited on the Moon, or whoever holds the Jungle one-way radio TX lock.
-    p.on = !!mic && r.phase === 'playing' && !me?.dead && !o?.ghost && ((suit && !!o?.suit) || (onJungleRadio && rad!.tx === id))
-    const near = o && !out && !vacuum(o.x, o.z) ? Math.max(0, 1 - Math.hypot(o.x - x, o.z - z) / RANGE) : 0 // no air, no sound
+    // On the radio: in play, suited on the Moon (with global voice), or tuned into Jungle's one-way radio (independent of global voice).
+    p.on = r.phase === 'playing' && !me?.dead && !o?.ghost && ((globalVoice && suit && !!o?.suit) || (onJungleRadio && rad!.tx === id))
+    const near = globalVoice && !!them?.voice && o && !out && !vacuum(o.x, o.z) ? Math.max(0, 1 - Math.hypot(o.x - x, o.z - z) / RANGE) : 0 // no air, no sound
     p.audio.volume =
-      !mic ? 0
-      : r.phase === 'lobby' || r.phase === 'over' ? 1
-      : r.phase === 'meeting' ? (me?.dead || !them?.dead ? 1 : 0)
+      r.phase === 'lobby' || r.phase === 'over' ? (globalVoice && !!them?.voice ? 1 : 0)
+      : r.phase === 'meeting' ? (globalVoice && !!them?.voice && (me?.dead || !them?.dead) ? 1 : 0)
       : p.on ? 0 // the radio carries it (both at once would echo)
       : near
     const set = p.on ? radio(p) : p.radio

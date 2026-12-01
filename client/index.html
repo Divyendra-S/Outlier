@@ -98,7 +98,10 @@
       .map-card:disabled { opacity: 1; cursor: default; }
       .map-card:disabled:not([aria-pressed='true']) { opacity: 0.4; }
       .go { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-      .links { display: flex; gap: 22px; }
+      .links { display: flex; gap: 22px; flex-wrap: wrap; }
+      .devices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; align-items: center; }
+      .devices label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+      .devices select { max-width: 150px; background: #141820; color: var(--ink); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; padding: 4px 6px; font: 500 11px var(--mono); }
       #settings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 22px; margin-bottom: 4px; }
       .set { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 8px; font-size: 11px; color: var(--dim); }
       .set b { color: var(--ink); font-weight: 600; }
@@ -437,7 +440,13 @@
         <section id="lobby" hidden>
           <div class="code-row">
             <div><p class="label">Room code</p><div id="room-code"></div></div>
-            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="detail" class="link" title="How much grass and leaves the Jungle draws. Auto lowers it on a slow machine">Detail: Auto</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
+            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="cam" class="link">Turn on cam</button><button id="detail" class="link" title="How much grass and leaves the Jungle draws. Auto lowers it on a slow machine">Detail: Auto</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
+          </div>
+          <div class="devices">
+            <label>Mic <select id="dev-mic"><option value="">Default</option></select></label>
+            <label>Speaker <select id="dev-out"><option value="">Default</option></select></label>
+            <label>Cam <select id="dev-cam"><option value="">Default</option></select></label>
+            <button id="dev-detect" class="link" hidden>Detect devices</button>
           </div>
           <div class="cols">
             <div>

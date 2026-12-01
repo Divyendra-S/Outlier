@@ -93,6 +93,8 @@ export interface Body {
 }
 export interface RadioState {
   stage: 1 | 2 // 1: duo frequency matched (noisy); 2: boosted to crew (1 random player dead-zoned)
+  freq?: number[] // stage 2: 4-digit frequency to tune into (omitted if deafened)
+  tuned?: boolean // true once you have tuned your handheld radio to the channel
   tx?: string // player currently holding the one-way push-to-talk lock
   deaf?: string // set to your id if you are the dead-zoned player who cannot hear stage 2
 }
@@ -219,6 +221,7 @@ export interface ClientToServer {
   sabotage: (kind: Sabotage | 'doors', room?: string) => void
   fix: (panel: number | null) => void // index into the map's fixes: finished its panel; meltdown: holding it (null = let go)
   hold: (station: number | null) => void // a duo's key: holding it (null = let go)
+  radioTune: (freq: number[]) => void // tune your handheld radio to the boosted frequency
   radioTx: (on: boolean) => void // hold/release the one-way radio push-to-talk lock
   read: (station: number) => void // a duo's readout (see the code) or a riddle (get it, and its cache)
   enter: (station: number, code: number[]) => void // a duo's keypad

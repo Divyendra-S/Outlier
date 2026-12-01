@@ -206,6 +206,9 @@ io.on('connection', socket => {
   socket.on('hold', i => {
     if (room?.hold(me, i === null ? null : Number(i), Date.now())) sync(room)
   })
+  socket.on('radioTune', freq => {
+    if (room?.radioTune(me, freq)) sync(room)
+  })
   socket.on('radioTx', on => {
     if (room?.radioTx(me, !!on)) sync(room)
   })

@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
@@ -27,7 +27,7 @@ import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
 import { adminMap, closeMap, mapMarks, mapOpen, mapVent, mapYou, showMap, toggleMap } from './ui/minimap'
-import { updateVoice, voiceOn } from './voice'
+import { ensureRadioMic, updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
 import { hash, useRenderer } from './world/kit'
 import { launch, type Launch } from './world/launch'
@@ -333,6 +333,7 @@ renderer.domElement.addEventListener('mousedown', () => {
 
 // What the server has told this player (only what they're allowed to know)
 let state: RoomState | undefined
+let radioStageSeen = 0
 let me: PlayerInfo | undefined
 let todo = new Set<number>()
 let killReadyAt = 0
@@ -431,11 +432,13 @@ function aim() {
         ? 'RADIO · STATIC (comms down)'
         : state.radio.deaf
           ? 'RADIO · DEAD ZONE (no signal)'
-          : state.radio.tx === state.you
-            ? 'RADIO · TRANSMITTING [G]'
-            : state.radio.tx
-              ? `RADIO · ${state.players.find(p => p.id === state!.radio!.tx)?.name ?? 'Someone'} broadcasting`
-              : `RADIO · [G] Hold to talk (${state.radio.stage === 1 ? 'Duo · noisy' : 'Crew'})`
+          : !state.radio.tuned
+            ? `RADIO BOOSTED (${state.radio.freq?.join('') ?? '----'}) · [G] Open radio to tune in`
+            : state.radio.tx === state.you
+              ? 'RADIO · TRANSMITTING [G] — say "OVER" before releasing'
+              : state.radio.tx
+                ? `RADIO · ${state.players.find(p => p.id === state!.radio!.tx)?.name ?? 'Someone'} broadcasting · say "OVER"`
+                : `RADIO · [G] Hold to talk (${state.radio.stage === 1 ? 'Duo · noisy' : 'Crew'}) · say "OVER" at end`
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
@@ -475,6 +478,39 @@ const fixes = (f: (typeof map.fixes)[number]) => {
   return f.kind === s?.kind && (!s.room || f.room === s.room)
 }
 const lockout = () => state?.phase === 'playing' && state.doors?.room === AIRLOCKS
+
+function openRadioTuner(freq: number[]) {
+  player.controls.unlock()
+  const typed: number[] = []
+  const readout = el('div', { style: 'font: 700 24px var(--display); letter-spacing: 6px; color: var(--ink);' })
+  const info = el('p', { textContent: `Target frequency: ${freq.join('')} · Say "OVER" after each sentence`, style: 'margin:0; font-size:12px; color: var(--dim);' })
+  const update = () => (readout.textContent = Array.from({ length: CODE_LEN }, (_, i) => typed[i] ?? '·').join(' '))
+  update()
+  const gridEl = el('div', { style: 'display:grid; grid-template-columns: repeat(3, 52px); gap: 6px;' })
+  for (let n = 1; n <= 9; n++) {
+    const b = el('button', { textContent: String(n), className: 'link', style: 'padding: 10px 0; text-align:center;' })
+    b.onclick = () => typed.length < CODE_LEN && (typed.push(n), play('click', undefined, 0.3), update())
+    gridEl.append(b)
+  }
+  const clr = el('button', { textContent: 'CLR', className: 'link' })
+  clr.onclick = () => ((typed.length = 0), update())
+  const ok = el('button', { textContent: 'TUNE IN', className: 'link' })
+  ok.onclick = () => {
+    if (typed.length !== CODE_LEN || !typed.every((v, i) => v === freq[i])) {
+      play('buzz', undefined, 0.4)
+      typed.length = 0
+      update()
+      return
+    }
+    void ensureRadioMic()
+    socket.emit('radioTune', [...typed])
+    play('ratchet', undefined, 0.5)
+    resume()
+  }
+  const row = el('div', { style: 'display:flex; gap:8px;' })
+  row.append(clr, ok)
+  openTask('Handheld Radio', [info, readout, gridEl, row])
+}
 
 // Lights and comms: a minigame at the panel. Reactor: keep the panel open (that's holding it) until both are held.
 function useFix(i: number) {
@@ -610,7 +646,10 @@ addEventListener('keydown', e => {
   if (!player.controls.isLocked) return
   if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? pickVent(e.shiftKey ? -1 : 1) : toggleMap()
   if (e.code === 'KeyT') flipVoice()
-  if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') socket.emit('radioTx', true)
+  if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
+    if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
+    else if (state.radio.stage === 2 && !state.radio.deaf) openRadioTuner(state.radio.freq ?? [])
+  }
   if (dock.active) {
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) leaveDock()
     return
@@ -933,6 +972,12 @@ socket.on('replay', r => {
 })
 
 function announce(r: RoomState, prev?: RoomState['phase']) {
+  if (r.phase !== 'playing') radioStageSeen = 0
+  const rs = r.phase === 'playing' ? (r.radio?.stage ?? 0) : 0
+  if (rs === 2 && radioStageSeen < 2 && !r.radio?.deaf) {
+    splash('RADIO BOOSTED', `Freq ${r.radio?.freq?.join('') ?? ''} · Press [G] to tune in. Say "OVER" when done.`, '', 4500)
+  }
+  radioStageSeen = rs
   if (r.phase !== 'playing') stopStory() // a cutscene ends with the phase it's for
   if (r.phase === 'meeting') {
     play('alarm')

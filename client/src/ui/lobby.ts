@@ -1,7 +1,7 @@
 import { MAPS, type MapId } from '../../../shared/maps'
 import { COLORS, MAX_PLAYERS, SETTINGS, type RoomState, type Settings } from '../../../shared/types'
 import { socket } from '../net'
-import { toggleVoice, voiceOn } from '../voice'
+import { camOn, listDevices, setDevices, toggleCam, toggleVoice, voiceOn } from '../voice'
 import { splash } from './hud'
 import { plan } from './minimap'
 import { hasReplay, openReplay } from './replay'
@@ -64,14 +64,53 @@ $('watch').onclick = () => openReplay()
 $('copy').onclick = e => navigator.clipboard?.writeText(location.href).then(() => ((e.target as HTMLElement).textContent = 'Copied')) // the ?room= link
 startBtn.onclick = () => socket.emit('start', err => (error.textContent = err ?? ''))
 
-// Voice chat: the lobby button, or T in game.
+// Voice & Cam + device selection in the lobby.
 const voiceBtn = $<HTMLButtonElement>('voice')
+const camBtn = $<HTMLButtonElement>('cam')
+const micSel = $<HTMLSelectElement>('dev-mic')
+const outSel = $<HTMLSelectElement>('dev-out')
+const camSel = $<HTMLSelectElement>('dev-cam')
+const detectBtn = $<HTMLButtonElement>('dev-detect')
+async function refreshDevices() {
+  const { mics, outs, cams } = await listDevices()
+  const hasLabels = [...mics, ...outs, ...cams].some(d => !!d.label)
+  detectBtn.hidden = hasLabels
+  const fill = (sel: HTMLSelectElement, list: MediaDeviceInfo[], fallback: string) => {
+    const cur = sel.value
+    sel.replaceChildren(
+      Object.assign(document.createElement('option'), { value: '', textContent: 'Default' }),
+      ...list.map((d, i) => Object.assign(document.createElement('option'), { value: d.deviceId, textContent: d.label || `${fallback} ${i + 1}` })),
+    )
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur
+  }
+  fill(micSel, mics, 'Mic')
+  fill(outSel, outs, 'Speaker')
+  fill(camSel, cams, 'Cam')
+}
+detectBtn.onclick = async () => {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: true }).catch(() => navigator.mediaDevices.getUserMedia({ audio: true }))
+    for (const t of s.getTracks()) t.stop()
+    await refreshDevices()
+  } catch {
+    splash('NO MIC', 'Allow mic/cam permission in your browser to list device names', 'sab', 3500)
+  }
+}
+micSel.onchange = () => void setDevices({ micId: micSel.value })
+outSel.onchange = () => void setDevices({ outId: outSel.value })
+camSel.onchange = () => void setDevices({ camId: camSel.value })
+navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices())
 export const flipVoice = () =>
   toggleVoice().then(
-    () => (voiceBtn.textContent = voiceOn() ? 'Voice on · T to mute' : 'Turn on voice'),
+    () => ((voiceBtn.textContent = voiceOn() ? 'Voice on · T to mute' : 'Turn on voice'), void refreshDevices()),
     () => splash('NO MIC', 'Voice needs microphone access, and the https link (or localhost)', 'sab', 3500),
   )
 voiceBtn.onclick = flipVoice
+camBtn.onclick = () =>
+  toggleCam().then(
+    () => ((camBtn.textContent = camOn() ? 'Cam on' : 'Turn on cam'), void refreshDevices()),
+    () => splash('NO CAM', 'Camera needs permission, and the https link (or localhost)', 'sab', 3500),
+  )
 
 // Host settings: sliders for the host, the same sliders locked for everyone else. The server clamps them.
 const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'reveal' ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
@@ -90,6 +129,7 @@ const sliders = Object.entries(SETTINGS).map(([k, [label, , min, max, step]]) =>
 export function renderRoom(r: RoomState) {
   $('menu').hidden = true // also when a refresh rejoins without the menu
   $('lobby').hidden = false
+  void refreshDevices()
   history.replaceState(null, '', `?room=${r.code}`) // shareable link
   $('room-code').textContent = r.code
   const lobby = r.phase === 'lobby'
