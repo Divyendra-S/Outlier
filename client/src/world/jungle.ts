@@ -1071,7 +1071,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       for (const [geo, n] of [[crownLeaves, 64], [bushLeaves, 26]] as const) geo.setDrawRange(0, Math.round(n * [1, 0.5, 0.33][level]) * 6)
       dabs.uniforms.leafScale.value = [1, 1.3, 1.5][level]
     },
-    update(t, eye) {
+    update(t, eye, look) {
       const reach = ((group.parent as THREE.Scene | null)?.fog as THREE.Fog | undefined)?.far ?? 100
       for (const { mesh, far, x, z } of hidden) {
         const near = Math.hypot(x - eye.x, z - eye.z) < reach + 14
@@ -1079,7 +1079,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
         far?.layers.set(near ? 2 : 0)
       }
       wreck.update(t)
-      grass.update(t, eye, reach)
+      grass.update(t, eye, look, reach)
       wind.value = t
       ripples.offset.y = -t * 0.12
       waves.offset.y = -t * 0.2

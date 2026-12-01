@@ -7,17 +7,18 @@ import * as THREE from 'three'
 // the grass grows (0: none), and draws the blade, or nothing. So there's grass all round you everywhere it grows, and the
 // JS never places or moves one. Every blade fades out at its own distance, so there's no line where the grass stops;
 // past it the ground is the same green.
-// Every blade drawn costs its vertices whether it shows or not, so each tile is cut into square chunks, a draw call
-// each: per frame the JS works out where each chunk lies round you (a few numbers, no blades), and three skips the ones
-// off screen or past the fade.
+// Every blade drawn costs its vertices whether it shows or not, so each tile is cut into small square chunks, a draw
+// call each: per frame the JS works out where each chunk lies round you (a few numbers, no blades), and skips the ones
+// past the fade or wholly in the fog (three skips those off screen). A blade in the fog is the fog's colour, as the
+// ground under it is: it's left out, and so it costs nothing.
 // Two layers of grass: thick, near, and a thinner one reaching further, drawn only when you can see that far (up the
 // lookout, as a ghost); and the flowers. The blades are solid triangles, not cut-out cards (those overdraw and defeat
 // early depth testing), cast no shadow (they move), and have normals pointing up, so the field is lit as one surface,
 // like the ground it grows from. Lambert, one shader program for all three; per frame only the time and your feet change.
 const LAYERS = [
-  { tile: 30, chunks: 6, per: 110, fade: [10, 14] }, // near: chunks a side, blades per m², fading out between these m (under half the tile)
+  { tile: 30, chunks: 10, per: 110, fade: [10, 14] }, // near: chunks a side, blades per m², fading out between these m (under half the tile)
   { tile: 72, chunks: 8, per: 28, fade: [24, 34], far: true },
-  { tile: 40, chunks: 4, per: 3, fade: [12, 18], flowers: true },
+  { tile: 40, chunks: 8, per: 3, fade: [12, 18], flowers: true },
 ]
 const DETAIL = [1, 0.55, 0.3] // of the blades drawn, per detail level (high, medium, low): fewer, a little wider
 const RES = 4 // texels per m in the baked map
@@ -50,6 +51,7 @@ export function meadow(o: {
   const shared = {
     time: { value: 0 },
     feet: { value: new THREE.Vector3(0, -99, 0) },
+    haze: { value: 1e4 }, // the fog's far end, m
     field: { value: field },
     fieldBox: { value: new THREE.Vector4(x0, z0, RES / w, RES / d) },
     grassA: { value: new THREE.Color().setHSL(0.3, 0.52, 0.17) },
@@ -106,12 +108,12 @@ export function meadow(o: {
         for (let i = 0; i < n; i++) (seeds[i * 4] = (a + seeds[i * 4]) / C), (seeds[i * 4 + 1] = (b + seeds[i * 4 + 1]) / C) // in this chunk
         geo.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4))
         geo.instanceCount = n
-        geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), size * 0.75 + 2.5) // moved round you each frame
+        geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), size * 0.75 + 2.5) // moved round you each frame (the same as ball below)
         const mesh = new THREE.Mesh(geo, material)
         group.add(mesh)
         parts.push({ geo, mesh, x: (a + 0.5) * size, z: (b + 0.5) * size })
       }
-    return { parts, n, own, far, tile, size, reach: fade[1] + size * 0.71 }
+    return { parts, n, own, far, tile, size, reach: fade[1] + size * 0.71, ball: size * 0.75 + 2.5 }
   })
   // The ground's height near (x, z), from the baked map
   const ground = (x: number, z: number, or: number) => {
@@ -120,17 +122,22 @@ export function meadow(o: {
   }
   return {
     group,
-    // every frame: the time, where you are, and how far you can see
-    update(t: number, eye: THREE.Vector3, haze = Infinity) {
+    // every frame: the time, where you are and look, and how far you can see (the fog's far end: it's measured straight
+    // ahead, as three's fog is, not round you)
+    update(t: number, eye: THREE.Vector3, look: THREE.Vector3, haze = Infinity) {
       shared.time.value = t
       shared.feet.value.copy(eye)
-      for (const { parts, far, tile, reach } of layers)
+      shared.haze.value = Math.min(haze, 1e4)
+      for (const { parts, far, tile, reach, ball } of layers)
         for (const { geo, mesh, x, z } of parts) {
           // where this chunk lies round you (as the shader lays its blades: a blade near its edge may go the other way,
           // but that's half a tile off, past the fade)
           const cx = x + Math.floor((eye.x - x) / tile + 0.5) * tile, cz = z + Math.floor((eye.z - z) / tile + 0.5) * tile
           mesh.visible = (!far || haze > 14) && Math.hypot(cx - eye.x, cz - eye.z) < reach
-          if (mesh.visible) geo.boundingSphere!.center.set(cx, ground(cx, cz, eye.y), cz)
+          if (!mesh.visible) continue
+          const cy = ground(cx, cz, eye.y)
+          geo.boundingSphere!.center.set(cx, cy, cz)
+          mesh.visible = (cx - eye.x) * look.x + (cy - eye.y) * look.y + (cz - eye.z) * look.z - ball < haze // not all in the fog
         }
     },
     // the detail level (0 high .. 2 low): fewer blades, a little wider to make up for them
@@ -145,7 +152,7 @@ export function meadow(o: {
 }
 
 const GRASS_PARS = /* glsl */ `
-  uniform float time, tile, wide, bloom;
+  uniform float time, tile, wide, bloom, haze;
   uniform vec2 fade;
   uniform vec3 feet, grassA, grassB, reeds, petals[5];
   uniform sampler2D field;
@@ -161,14 +168,15 @@ const GRASS_VERTEX = /* glsl */ `
   vec2 w = cell + floor( ( cameraPosition.xz - cell ) / tile + 0.5 ) * tile;
   vec2 fuv = ( w - fieldBox.xy ) * fieldBox.zw;
   float end = mix( fade.x, fade.y, seed.z ), far = distance( w, cameraPosition.xz );
-  // Most of the tile is out of sight (past its fade, behind you, off to the sides, where no grass grows): those blades
-  // stop early, before the costly part. Out of view is tested on a ball round the blade, generously.
+  // Most of the tile is out of sight (past its fade, behind you, off to the sides, in the fog, where no grass grows):
+  // those blades stop early, before the costly part. Out of view is tested on a ball round the blade, generously; in
+  // the fog is as deep ahead of you as three's fog measures it, a metre past its far end.
   vec2 f = far < end ? textureLod( field, fuv, 0.0 ).rg : vec2( 0.0 );
   float k = fuv.x > 0.0 && fuv.y > 0.0 && fuv.x < 1.0 && fuv.y < 1.0 ? f.y : 0.0;
   if ( k > 0.0 ) {
     vec4 ball = projectionMatrix * viewMatrix * vec4( w.x, f.x + 0.4, w.y, 1.0 );
     float margin = 0.9 * max( projectionMatrix[ 0 ][ 0 ], projectionMatrix[ 1 ][ 1 ] );
-    if ( ball.w < -0.9 || abs( ball.x ) > ball.w + margin || abs( ball.y ) > ball.w + margin ) k = 0.0;
+    if ( ball.w < -0.9 || abs( ball.x ) > ball.w + margin || abs( ball.y ) > ball.w + margin || ball.w > haze + 1.0 ) k = 0.0;
   }
   float grow = k * ( 1.0 - smoothstep( end * 0.7, end, far ) ); // far off, it sinks into the ground
   float cl = k > 0.0 ? clump( w ) : 0.0, reed = clamp( k - 1.5, 0.0, 1.0 );

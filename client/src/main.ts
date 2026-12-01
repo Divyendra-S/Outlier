@@ -57,6 +57,26 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
 THREE.ShaderChunk.common += '\nvec3 normalizeSafe( vec3 v ) { float l = dot( v, v ); return l > 1e-24 ? v * inversesqrt( l ) : vec3( 0.0, 0.0, 1.0 ); }\n'
 THREE.ShaderChunk.normal_vertex = THREE.ShaderChunk.normal_vertex.replace('vNormal = normalize( transformedNormal );', 'vNormal = normalizeSafe( transformedNormal );')
 THREE.ShaderChunk.normal_fragment_begin = THREE.ShaderChunk.normal_fragment_begin.replace('vec3 normal = normalize( cross( fdx, fdy ) );', 'vec3 normal = normalizeSafe( cross( fdx, fdy ) );').replace('vec3 normal = normalize( vNormal );', 'vec3 normal = normalizeSafe( vNormal );')
+// Past the fog's far end a pixel comes out the fog's colour however it's lit, and the camera sees well past it (up to
+// 100 m): give it that colour at once and skip its lighting, its shadow and the rest. After the cut-outs, so leaves and
+// fences keep their outline against the sky. FAR_AIR is the fog's colour there (painted.ts warms it toward the sun).
+THREE.ShaderChunk.alphahash_fragment += /* glsl */ `
+#if defined( USE_FOG ) && ! defined( FOG_EXP2 )
+  if ( vFogDepth >= fogFar ) {
+    #ifdef OPAQUE
+      diffuseColor.a = 1.0;
+    #endif
+    #ifdef FAR_AIR
+      gl_FragColor = vec4( FAR_AIR, diffuseColor.a );
+    #else
+      gl_FragColor = vec4( fogColor, diffuseColor.a );
+    #endif
+    #include <premultiplied_alpha_fragment>
+    #include <dithering_fragment>
+    return;
+  }
+#endif
+`
 document.body.append(renderer.domElement)
 useRenderer(renderer)
 

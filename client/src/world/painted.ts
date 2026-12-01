@@ -5,19 +5,27 @@ import { canvasTexture, rand } from './kit'
 // lights, a haze that warms toward the sun, and tree crowns of leaf dabs, each crown shaded as one soft ball.
 
 const LAMPS = 16 // at most; a map with more lights than this keeps the first LAMPS
+const REACH_RES = 1 // texels per m in the map of which lamps reach where
 
 // lamps(p, n): the light the lamps cast on a surface at world position p, facing n. The same falloff as a three
-// PointLight of that range with decay 1 (so a lamp looks as it did), diffuse only, and past its range a lamp costs one
-// distance check. Its colour and intensity are uniforms: a lamp dims, flickers or goes out without anything recompiling.
+// PointLight of that range with decay 1 (so a lamp looks as it did), diffuse only. Most of the map is out of every
+// lamp's reach: a map baked at load (seen from above, a bit per lamp) says which lamps reach each spot, so there it costs
+// one texture read, and near a lamp only the lamps marked there are checked. Their colour and intensity are uniforms: a
+// lamp dims, flickers or goes out without anything recompiling.
 const LAMPS_GLSL = /* glsl */ `
   uniform vec4 lampAt[${LAMPS}]; // where (xyz) and how far it reaches (w)
   uniform vec3 lampCol[${LAMPS}]; // colour times intensity
-  uniform int lampN;
+  uniform highp usampler2D lampReach;
+  uniform vec2 lampReachAt; // the map's corner (x, z)
   uniform vec3 airSun, airTint;
   vec3 lamps(vec3 p, vec3 n) {
+    ivec2 c = ivec2( floor( ( p.xz - lampReachAt ) * ${REACH_RES}.0 ) );
+    if ( any( lessThan( c, ivec2( 0 ) ) ) || any( greaterThanEqual( c, textureSize( lampReach, 0 ) ) ) ) return vec3( 0.0 );
+    uint near = texelFetch( lampReach, c, 0 ).r;
+    if ( near == 0u ) return vec3( 0.0 );
     vec3 sum = vec3(0.0);
     for (int i = 0; i < ${LAMPS}; i++) {
-      if (i >= lampN) break;
+      if ( ( near & ( 1u << uint( i ) ) ) == 0u ) continue;
       vec3 v = lampAt[i].xyz - p;
       float d2 = dot(v, v), r2 = lampAt[i].w * lampAt[i].w;
       if (d2 >= r2 || d2 < 1e-6) continue;
@@ -27,15 +35,40 @@ const LAMPS_GLSL = /* glsl */ `
     return sum * RECIPROCAL_PI;
   }`
 
-// air: three's fog, the same distances (vision is gameplay), but the haze toward the sun takes on its warmth.
+// air: three's fog, the same distances (vision is gameplay), but the haze toward the sun takes on its warmth. Past the
+// fog's far end a pixel is FAR_AIR straight away, unlit (main.ts). Just before main(): Lambert declares vViewPosition late.
+const AIR_PARS = /* glsl */ `
+  float airToSun() { // how much this pixel's haze lies toward the sun (0..1)
+    vec3 v = transpose( mat3( viewMatrix ) ) * -vViewPosition; // from your eye to here, in the world
+    float l = length( v );
+    return l > 1e-4 ? pow( max( dot( v / l, airSun ), 0.0 ), 3.0 ) : 0.0;
+  }
+  #define FAR_AIR ( fogColor * mix( vec3( 1.0 ), airTint, airToSun() * 0.6 ) )
+  void main() {`
 const AIR_GLSL = /* glsl */ `
   #ifdef USE_FOG
-    float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
-    vec3 airV = transpose( mat3( viewMatrix ) ) * -vViewPosition; // from your eye to here, in the world
-    float airL = length( airV );
-    float toSun = airL > 1e-4 ? pow( max( dot( airV / airL, airSun ), 0.0 ), 3.0 ) : 0.0;
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor * mix( vec3( 1.0 ), airTint, toSun * 0.6 ), fogFactor );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, FAR_AIR, smoothstep( fogNear, fogFar, vFogDepth ) );
   #endif`
+
+// Which lamps reach each square metre of the map, seen from above: bit i for lamp i, wherever its range touches the square.
+function reachMap(lamps: THREE.PointLight[]) {
+  const xs = lamps.flatMap(l => [l.position.x - l.distance, l.position.x + l.distance]), zs = lamps.flatMap(l => [l.position.z - l.distance, l.position.z + l.distance])
+  const x0 = lamps.length ? Math.floor(Math.min(...xs)) : 0, z0 = lamps.length ? Math.floor(Math.min(...zs)) : 0
+  const w = lamps.length ? Math.max(1, Math.ceil((Math.max(...xs) - x0) * REACH_RES)) : 1, d = lamps.length ? Math.max(1, Math.ceil((Math.max(...zs) - z0) * REACH_RES)) : 1
+  const bits = new Uint32Array(w * d)
+  lamps.forEach((l, b) => {
+    const { x, z } = l.position, r = l.distance
+    for (let j = Math.floor((z - r - z0) * REACH_RES); j < Math.ceil((z + r - z0) * REACH_RES); j++)
+      for (let i = Math.floor((x - r - x0) * REACH_RES); i < Math.ceil((x + r - x0) * REACH_RES); i++) {
+        // the square's nearest point to the lamp
+        const nx = THREE.MathUtils.clamp(x, x0 + i / REACH_RES, x0 + (i + 1) / REACH_RES), nz = THREE.MathUtils.clamp(z, z0 + j / REACH_RES, z0 + (j + 1) / REACH_RES)
+        if (i >= 0 && j >= 0 && i < w && j < d && Math.hypot(nx - x, nz - z) < r) bits[j * w + i] |= 1 << b
+      }
+  })
+  const texture = new THREE.DataTexture(bits, w, d, THREE.RedIntegerFormat, THREE.UnsignedIntType)
+  texture.needsUpdate = true
+  return { texture, x: x0, z: z0 }
+}
 
 // Puts lamps() and the warm haze into every lit material in the world (keeping each material's own shader changes),
 // in place of the room lights, which aren't added to the scene: main.ts still dims, flickers and reddens them, and
@@ -45,7 +78,8 @@ export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun:
   const used = lights.slice(0, LAMPS)
   const at = Array.from({ length: LAMPS }, (_, i) => (used[i] ? new THREE.Vector4(...used[i].position.toArray(), used[i].distance) : new THREE.Vector4()))
   const col = Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0))
-  const uniforms = { lampAt: { value: at }, lampCol: { value: col }, lampN: { value: used.length }, airSun: { value: sun }, airTint: { value: tint } }
+  const reach = reachMap(used)
+  const uniforms = { lampAt: { value: at }, lampCol: { value: col }, lampReach: { value: reach.texture }, lampReachAt: { value: new THREE.Vector2(reach.x, reach.z) }, airSun: { value: sun }, airTint: { value: tint } }
   const done = new Set<THREE.Material>()
   group.traverse(o => {
     if (!(o as THREE.Mesh).isMesh) return
@@ -65,8 +99,10 @@ export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun:
             { mat3 toWorld = transpose( mat3( viewMatrix ) ); reflectedLight.directDiffuse += material.diffuseColor * lamps( toWorld * ( geometryPosition - viewMatrix[ 3 ].xyz ), toWorld * geometryNormal ); }`,
           )
           .replace('#include <fog_fragment>', AIR_GLSL)
+          .replace('void main() {', AIR_PARS)
       }
       mat.customProgramCacheKey = () => `${key}|painted`
+      mat.userData.dispose = [...(mat.userData.dispose ?? []), reach.texture] // world.ts frees it with the map
     }
   })
   return {
