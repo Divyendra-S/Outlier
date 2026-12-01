@@ -282,6 +282,26 @@ const showPrompt = (text: string) => {
   prompt.hidden = !text
 }
 const alertBox = $('alert')
+const compassTrack = $('compass-track')
+const compassDeg = $('compass-deg')
+const CARD: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }
+for (let a = -180; a <= 540; a += 15) {
+  const d = ((a % 360) + 360) % 360
+  const m = document.createElement('div')
+  m.className = 'c-mark'
+  const lbl = CARD[d] ?? (d % 30 === 0 ? String(d) : '')
+  if (lbl) {
+    const s = document.createElement('span')
+    s.className = CARD[d] ? 'c-lbl card' : 'c-lbl'
+    s.textContent = lbl
+    m.appendChild(s)
+  }
+  const t = document.createElement('div')
+  t.className = d % 45 === 0 ? 'c-tick major' : 'c-tick'
+  m.appendChild(t)
+  compassTrack.appendChild(m)
+}
+let lastDeg = -1, lastHalf = -1
 $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0)))
 player.controls.addEventListener('unlock', () => {
@@ -763,6 +783,11 @@ renderer.setAnimationLoop(t => {
   updateAvatars(dt, t / 1000)
   veil(dock.active && !dock.scoping ? dock.at : undefined)
   world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
+  const rawDeg = (((Math.atan2(gaze.x, -gaze.z) * 180) / Math.PI) + 360) % 360
+  const half = Math.round(rawDeg * 2)
+  if (half !== lastHalf) (lastHalf = half), (compassTrack.style.transform = `translateX(${(-140 - rawDeg * 1.6).toFixed(1)}px)`)
+  const whole = Math.round(rawDeg) % 360
+  if (whole !== lastDeg) (lastDeg = whole), (compassDeg.textContent = `${whole}°`)
   aim()
   // Voted out on the Moon: everyone watches the ship launch with them aboard, in its own little scene.
   const ej = mapId === 'moon' && state?.phase === 'meeting' && world.cine ? ejection() : undefined

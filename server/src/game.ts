@@ -242,7 +242,8 @@ export class Room {
     }
     this.phase = 'playing'
     const ids = shuffle([...this.players.keys()])
-    this.saboteurs = new Set(ids.slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
+    const pool = ids.filter(id => !this.players.get(id)?.bot)
+    this.saboteurs = new Set((pool.length ? pool : ids).slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
     // Deal the first station of chains only: one chain each if the map has any, a duo half if you're paired, single
     // tasks for the rest. Pairs: each saboteur with a crewmate (so they have to choose: help, or be noticed not helping),
