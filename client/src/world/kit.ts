@@ -118,7 +118,9 @@ export function skybox(size: number, glsl: string, uniforms: Record<string, THRE
     depthWrite: false,
   })
   const box = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), material)
+  const prevTarget = gpu!.getRenderTarget()
   new THREE.CubeCamera(0.1, 10, target).update(gpu!, box)
+  gpu!.setRenderTarget(prevTarget)
   box.geometry.dispose()
   material.dispose()
   const texture = target.texture

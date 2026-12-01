@@ -36,6 +36,7 @@ import { bootPrints } from './world/prints'
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
 const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' }) // the screen only gets a full-screen copy: its own multisampling would be wasted
+renderer.domElement.addEventListener('webglcontextrestored', () => void load(mapId))
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon blooms to white instead of clipping
 renderer.toneMappingExposure = 1.6
@@ -776,9 +777,19 @@ renderer.setAnimationLoop(t => {
 
   // The sun on the screen, for the shafts of light streaming from it (only while you're looking its way).
   if (world.post) {
-    sunAt.copy(world.post.sun).multiplyScalar(1000).add(camera.position).project(camera)
-    finish.uniforms.sun.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5)
-    finish.uniforms.shafts.value = world.post.shafts * THREE.MathUtils.smoothstep(camera.getWorldDirection(gaze).dot(world.post.sun), 0.25, 0.8)
+    const sunDot = camera.getWorldDirection(gaze).dot(world.post.sun)
+    const strength = world.post.shafts * THREE.MathUtils.smoothstep(sunDot, 0.25, 0.8)
+    if (strength > 0.001) {
+      sunAt.copy(world.post.sun).multiplyScalar(1000).add(camera.position).project(camera)
+      if (Number.isFinite(sunAt.x) && Number.isFinite(sunAt.y)) {
+        finish.uniforms.sun.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5)
+        finish.uniforms.shafts.value = strength
+      } else {
+        finish.uniforms.shafts.value = 0
+      }
+    } else {
+      finish.uniforms.shafts.value = 0
+    }
   }
   updateAvatars(dt, t / 1000)
   veil(dock.active && !dock.scoping ? dock.at : undefined)
