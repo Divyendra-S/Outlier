@@ -425,7 +425,7 @@ export class Room {
     return { to, text: msg, ghost: !p.alive }
   }
 
-  // Saboteurs: hide in a vent you're standing on, hop to another vent of its group, or (null) climb out.
+  // Saboteurs: hide in a vent you're standing on, hop to any other vent on the map, or (null) climb out.
   vent(id: string, i: number | null, now = Date.now()): boolean {
     const p = this.players.get(id)
     if (this.phase !== 'playing' || !p?.alive || !this.saboteurs.has(id)) return false
@@ -437,7 +437,7 @@ export class Room {
     }
     const v = Number.isInteger(i) ? this.m.vents[i] : undefined
     const from = p.vent === undefined ? undefined : this.m.vents[p.vent]
-    if (!v || i === p.vent || (from ? from.group !== v.group : this.dist(p, v) > RANGE)) return false
+    if (!v || i === p.vent || (!from && this.dist(p, v) > RANGE)) return false
     Object.assign(p, { vent: i, x: v.x, z: v.z })
     this.clueEvents.push({ at: now, x: v.x, z: v.z })
     p.print = undefined

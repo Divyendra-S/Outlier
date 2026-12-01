@@ -15,6 +15,10 @@ const right = new THREE.Vector3()
 const move = new THREE.Vector3()
 const BODY = 4 // spheres from ankles to head, 0.42 m apart: overlapping, so a rail or ledge can't slip between them
 const ball = new THREE.Sphere(new THREE.Vector3(), RADIUS)
+const view = new THREE.Euler(0, 0, 0, 'YXZ')
+// rad/s, turning with the arrow keys. A laptop's touchpad goes dead while a key is held (palm rejection: macOS has no
+// switch for it), so walking with WASD you can't steer with it.
+const TURN = 2.4
 
 // Walking FPP controller; the only jump is a hop outside on the Moon. The floor isn't in the octree: its height comes
 // from the map (`ground`), so we glide up ramps and steps, and fall off ledges (hopping, you can land up on one). Walls
@@ -61,6 +65,14 @@ export class Player {
 
   update(dt: number) {
     if (!this.controls.isLocked) return
+    const yaw = +this.keys.has('ArrowLeft') - +this.keys.has('ArrowRight')
+    const pitch = +this.keys.has('ArrowUp') - +this.keys.has('ArrowDown')
+    if (yaw || pitch) {
+      view.setFromQuaternion(this.camera.quaternion)
+      view.y += yaw * TURN * dt
+      view.x = THREE.MathUtils.clamp(view.x + pitch * TURN * 0.6 * dt, -1.5, 1.5) // not past straight up or down
+      this.camera.quaternion.setFromEuler(view)
+    }
     this.dip *= Math.exp(-14 * dt) // ~0.2 s to ease out a step
     if (this.lift.length) {
       move.subVectors(this.lift[0], this.collider.start)

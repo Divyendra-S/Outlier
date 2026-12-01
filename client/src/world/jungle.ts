@@ -10,6 +10,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const FOG = '#87a7ac' // morning haze in the valley: far trees fade into it, as the treeline on the sky does
 const SUN = new THREE.Vector3(0.55, 0.62, 0.45).normalize() // where the sun hangs in the backdrop, and where the sunlight comes from
 const SUNLIGHT = new THREE.Color(0xfff0d8).multiplyScalar(3)
+const LOW_AIR = new THREE.Color(0.6, 0.74, 0.62) // the haze low down, against the forest: deeper and greener (painted.ts)
 type List = Parameters<typeof instances>[2]
 const PALM_LEAN = 0.9 // m a palm's crown leans out over its foot, before its own bend
 
@@ -44,7 +45,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     g.fillRect(0, 1024, 4096, 1024)
   })
   ridges.premultiplyAlpha = true // no dark fringe where they meet the sky
-  const backdrop = skybox(1024, JUNGLE_SKY, { sun: { value: SUN }, ridges: { value: ridges } })
+  const backdrop = skybox(1024, JUNGLE_SKY, { sun: { value: SUN }, ridges: { value: ridges }, airLow: { value: LOW_AIR } })
   ridges.dispose()
 
   // Rock: weathered stone out of layered noise (each layer wraps at the edges, so it tiles), faint bedding warped through
@@ -1006,7 +1007,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
   const grass = (() => {
     const HARD = new Set(['Helipad', 'Radio', 'Generator', 'Boathouse', 'Temple', 'Lab'])
     const keep = [
-      [42, 42.5, 1.3], [m.spawn.x, m.spawn.z, 1.9], [...centre(room('Generator')), 1.8],
+      [42, 42.5, 1.3], [m.spawn.x, m.spawn.z, 1.35], [...centre(room('Generator')), 1.8],
       ...[...m.stations, ...m.fixes, ...m.screens, ...m.vents].map(s => [s.x, s.z, 1]),
       ...spots.map(s => [s.x, s.z, 1.1]),
     ]
@@ -1046,6 +1047,75 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
 
   let lamps: ReturnType<typeof paintLights> | undefined
   const floors = new Map<Area, THREE.Material>()
+  // The meeting table: a giant's stump, sawn flat, the emergency button bolted to it.
+  const table = (x: number, y: number, z: number): THREE.Mesh[] => {
+    const deco = solids(h), put = deco.at(x, z, [0, 1], 0, y) // what's on and round it, not solid
+    // The emergency button: a red dome on a yellow-and-black striped collar, both pressed to call a meeting.
+    const stripes = canvasTexture(64, 16, g => {
+      g.fillStyle = '#e0b020'
+      g.fillRect(0, 0, 64, 16)
+      g.fillStyle = '#16120c'
+      for (let i = -1; i < 5; i++) g.beginPath(), g.moveTo(i * 16, 16), g.lineTo(i * 16 + 8, 16), g.lineTo(i * 16 + 16, 0), g.lineTo(i * 16 + 8, 0), g.fill()
+    })
+    stripes.repeat.set(6, 1)
+    // Growth rings on top, bark round it flaring out into roots, a machete left in it.
+    const rings = canvasTexture(256, 256, g => {
+      g.fillStyle = '#3a2a1a'
+      g.fillRect(0, 0, 256, 256)
+      const disc = g.createRadialGradient(128, 128, 0, 128, 128, 120)
+      disc.addColorStop(0, '#8a5e36'), disc.addColorStop(0.15, '#b88a56'), disc.addColorStop(0.8, '#c99c64'), disc.addColorStop(0.93, '#d8b27a'), disc.addColorStop(1, '#a07648')
+      g.fillStyle = disc
+      g.beginPath(), g.arc(128, 128, 120, 0, Math.PI * 2), g.fill()
+      for (let r = 4; r < 116; r += rand(3, 7)) {
+        g.strokeStyle = `rgba(90, 56, 28, ${rand(0.25, 0.6)})`
+        g.lineWidth = rand(0.8, 2)
+        g.beginPath()
+        for (let a = 0; a <= 72; a++) {
+          const t = (a / 72) * Math.PI * 2, rr = r * (1 + 0.03 * Math.sin(t * 3 + r * 0.2) + 0.015 * Math.sin(t * 7 + r))
+          g.lineTo(128 + Math.cos(t) * rr, 128 + Math.sin(t) * rr)
+        }
+        g.stroke()
+      }
+      g.strokeStyle = '#2a1a0ca0' // checks: cracks running out from the heart
+      for (let i = 0; i < 5; i++) {
+        const t = rand(0, Math.PI * 2), a = rand(10, 40), b = a + rand(30, 70)
+        g.lineWidth = rand(1.5, 3)
+        g.beginPath(), g.moveTo(128 + Math.cos(t) * a, 128 + Math.sin(t) * a), g.lineTo(128 + Math.cos(t + 0.05) * b, 128 + Math.sin(t + 0.05) * b), g.stroke()
+      }
+      for (let i = 0; i < 40; i++) (g.fillStyle = '#ffffff10'), g.fillRect(0, rand(0, 256), 256, 1) // saw marks
+    })
+    const T = 0.78, geo = new THREE.CylinderGeometry(1.1, 1.1, T, 40, 3)
+    const p = geo.attributes.position, uv = geo.attributes.uv
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i)
+      if (Math.hypot(px, pz) < 1e-3) continue
+      const a = Math.atan2(pz, px), k = 1 + 0.045 * Math.sin(a * 5 + 1.3) + 0.025 * Math.sin(a * 13) + 0.25 * ((T / 2 - py) / T) ** 3
+      p.setXYZ(i, px * k, py, pz * k)
+      if (i < 41 * 4) uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 0.35) // bark ridges the size of a tree's
+    }
+    geo.computeVertexNormals()
+    const stump = new THREE.Mesh(geo.translate(x, y + T / 2, z), [bark, new THREE.MeshStandardMaterial({ map: rings, roughness: 0.85 }), bark])
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.3, 0.09, 28).translate(x, y + T + 0.045, z), [new THREE.MeshStandardMaterial({ map: stripes, roughness: 0.6 }), M.metal, M.metal])
+    const button = new THREE.Mesh(new THREE.SphereGeometry(0.2, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1).translate(x, y + T + 0.09, z), new THREE.MeshBasicMaterial({ color: glow(0xff1030, 1.3) }))
+    collar.userData.button = button.userData.button = true
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + rand(-0.3, 0.3), len = rand(0.55, 0.8), dip = 0.5
+      const root = new THREE.CylinderGeometry(0.04, 0.17, len, 7).translate(0, len / 2, 0).rotateZ(-(Math.PI / 2 + dip)).rotateY(-a)
+      put(bark, root, Math.cos(a) * 0.98, 0.34, Math.sin(a) * 0.98)
+    }
+    put(new THREE.MeshStandardMaterial({ color: 0xb4bcc0, metalness: 0.2, roughness: 0.4 }), new THREE.BoxGeometry(0.56, 0.1, 0.012).translate(-0.28, 0, 0).rotateZ(0.55).rotateY(0.6), 0.55, T + 0.14, 0.35) // the machete's blade, bitten in
+    put(M.wood, new THREE.CylinderGeometry(0.024, 0.026, 0.17, 6).rotateZ(Math.PI / 2 + 0.55).translate(0.075, 0.045, 0).rotateY(0.6), 0.55, T + 0.14, 0.35)
+    // A storm lantern: its flame shows through the glass by day too.
+    const [lx, lz] = [-0.6, -0.35]
+    put(M.metal, cyl(0.075, 0.03, 10), lx, T, lz)
+    put(amber, cyl(0.055, 0.14, 10), lx, T + 0.03, lz)
+    for (const dx of [0.06, -0.06]) put(M.metal, cyl(0.008, 0.14, 4), lx + dx, T + 0.03, lz)
+    put(M.metal, new THREE.ConeGeometry(0.08, 0.07, 10).translate(0, 0.035, 0), lx, T + 0.17, lz)
+    put(M.metal, new THREE.TorusGeometry(0.05, 0.006, 4, 12, Math.PI), lx, T + 0.24, lz)
+    group.add(...deco.meshes())
+    return [stump, collar, button]
+  }
+
   return {
     sky: parseInt(FOG.slice(1), 16),
     mist: 0x9aa6a2, // lights out: a thick white fog rolls in over the valley
@@ -1059,11 +1129,12 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     roof: caveRock,
     metal: new THREE.MeshStandardMaterial({ color: 0x46524a, roughness: 0.7, metalness: 0.3 }),
     hatch: new THREE.MeshStandardMaterial({ map: slats('#5a4430', '#1a120a'), roughness: 0.9 }), // wooden trapdoors
+    table,
     light: 3, // by day the camps' lamps only warm them a little
     wreck,
     // The painted look (painted.ts): the camps' lamps and the fire lit in the shaders, the haze warmer toward the sun,
     // glow from the frame's mip levels instead of bloom, shafts of sunlight through the leaves.
-    shade: (world, lights) => void (lamps = paintLights(world, [...lights, fire], SUN, new THREE.Color(1.3, 1.1, 0.82))),
+    shade: (world, lights) => void (lamps = paintLights(world, [...lights, fire], SUN, new THREE.Color(1.3, 1.1, 0.82), LOW_AIR)),
     post: { glow: 1, shafts: 0.5, sun: SUN },
     // Less detail: fewer blades of grass and leaves, bigger to make up for them.
     detail(level) {
@@ -1098,10 +1169,11 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
 // down to the horizon, brighter round the sun. Clouds: noise on a level layer overhead, so toward the horizon they're
 // smaller and closer together and their bottoms line up; more of them low down, thinning into the haze. Three tones:
 // lit white where they face the sun, rose in their bodies, blue-grey underneath where they're thick. Then the ridges
-// and the treeline (premultiplied) over it. Uniforms: sun (toward it), ridges (the canvas).
+// and the treeline (premultiplied) over it, and below eye level the haze deepening as the fog's does (painted.ts).
+// Uniforms: sun (toward it), ridges (the canvas), airLow (the haze low down).
 const JUNGLE_SKY = /* glsl */ `
   #define PI 3.14159265
-  uniform vec3 sun;
+  uniform vec3 sun, airLow;
   uniform sampler2D ridges;
   // hashes without sin(): the same pattern on every GPU
   float h12(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -1146,5 +1218,5 @@ const JUNGLE_SKY = /* glsl */ `
     }
     c = mix(c, lin(vec3(1.0, 0.99, 0.95)), smoothstep(0.036, 0.03, a)); // the sun's disc
     vec4 r = textureLod(ridges, vec2(atan(d.z, d.x + 1e-7) / (2.0 * PI) + 0.5, asin(up) / PI + 0.5), 0.0);
-    return c * (1.0 - r.a) + r.rgb;
+    return ( c * ( 1.0 - r.a ) + r.rgb ) * mix( airLow, vec3( 1.0 ), smoothstep( -0.25, 0.05, up ) );
   }`

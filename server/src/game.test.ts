@@ -249,7 +249,7 @@ test('meeting: tie or skip ejects nobody; button once per round; kill cooldown r
   assert.ok([...r.players.values()].every(p => p.alive))
 })
 
-test('vents: saboteurs only, hop within a group, hidden from the living, no kills from inside', () => {
+test('vents: saboteurs only, hop anywhere, hidden from the living, no kills from inside', () => {
   const { r, sab, crew } = game(4)
   const P = (id: string) => r.players.get(id)!
   Object.assign(P(sab), { x: VENTS[0].x + 1, z: VENTS[0].z })
@@ -260,7 +260,7 @@ test('vents: saboteurs only, hop within a group, hidden from the living, no kill
   assert.ok(r.vent(sab, 0))
   assert.ok(!r.moves(false).some(([id]) => id === sab), 'hidden from the living')
   assert.equal(r.state(sab, 0).vent, 0)
-  assert.equal(r.vent(sab, 3), false, 'other group')
+  assert.ok(r.vent(sab, 3), 'any vent on the map')
   assert.ok(r.vent(sab, 1))
   assert.deepEqual([P(sab).x, P(sab).z], [VENTS[1].x, VENTS[1].z])
   assert.ok(r.move(sab, VENTS[1].x + 0.1, VENTS[1].z, 0, 100))

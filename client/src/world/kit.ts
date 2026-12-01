@@ -32,7 +32,8 @@ export interface Theme {
   water: THREE.Material
   side: (top: { area?: Area; room?: Area; y: number; water: boolean; cave: boolean; lintel?: boolean }) => THREE.Material | null // the face below a higher cell (cliff, facade, ledge, waterfall; cave: a cave or tunnel wall; lintel: over a cave's mouth; room: the floor at its foot); UVs: metres along, height
   roof: THREE.Material | ((a: Area) => THREE.Material) // cave and tunnel ceilings, or each cave its own
-  metal: THREE.Material // consoles and the meeting table
+  metal: THREE.Material // consoles (and the meeting table, if the theme doesn't make its own)
+  table?: (x: number, y: number, z: number) => THREE.Mesh[] // the meeting table, standing on (x, y, z): what's solid, the parts you press to call a meeting marked userData.button
   hatch: THREE.Material // vent covers
   light: number // room light intensity
   relief?: (x: number, z: number) => number // m added to the ground at a grid corner where no area is: hills and craters (0 next to any area)

@@ -369,10 +369,12 @@ export function buildWorld(id: MapId) {
   // Meeting table with the emergency button; everyone spawns and is seated in a ring around it.
   const { x, z } = m.spawn
   const y = h(x, z) ?? 0
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.8, 32).translate(x, y + 0.4, z), theme.metal)
-  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.15, 24).translate(x, y + 0.87, z), new THREE.MeshBasicMaterial({ color: glow(0xff1030, 1.2) }))
-  button.userData.button = true
-  colliders.add(table, button)
+  const table = theme.table?.(x, y, z) ?? (() => {
+    const button = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.15, 24).translate(x, y + 0.87, z), new THREE.MeshBasicMaterial({ color: glow(0xff1030, 1.2) }))
+    button.userData.button = true
+    return [new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.8, 32).translate(x, y + 0.4, z), theme.metal), button]
+  })()
+  colliders.add(...table)
 
   // Degenerate (0,0,0) or NaN normals from pinched heightfield and cave quads: point them up, so lighting never turns
   // them into NaN (black, and bloom spreads it). The shaders guard against zero normals too (main.ts); this is the source.

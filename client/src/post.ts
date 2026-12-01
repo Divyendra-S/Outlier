@@ -6,10 +6,10 @@ import type { MapId } from '../../shared/maps'
 
 // The last pass: tone mapping and the screen's color space, then each map's color grade, a touch of lens fringing toward
 // the corners, the vignette and film grain, all in one go (one full-screen pass instead of four).
-type Grade = { saturation: number; contrast: number; lift: [number, number, number]; gain: [number, number, number] }
+type Grade = { saturation: number; contrast: number; lift: [number, number, number]; gain: [number, number, number]; grain?: number }
 export const GRADES: Record<MapId, Grade> = {
   cyberpunk: { saturation: 1.14, contrast: 1.06, lift: [0.0, 0.012, 0.03], gain: [1.03, 0.98, 1.04] }, // teal shadows, magenta highlights
-  jungle: { saturation: 1.12, contrast: 1.04, lift: [0.0, 0.008, 0.026], gain: [1.03, 1.01, 0.96] }, // cool blue shade, warm sunlight
+  jungle: { saturation: 1.12, contrast: 1.04, lift: [0.0, 0.008, 0.026], gain: [1.03, 1.01, 0.96], grain: 0.035 }, // cool blue shade, warm sunlight; grain scales with brightness, and this map is bright
   moon: { saturation: 1.03, contrast: 1.08, lift: [0.0, 0.006, 0.022], gain: [1.0, 1.0, 1.02] }, // cold, crisp
   desert: { saturation: 1.08, contrast: 1.06, lift: [0.01, 0.004, 0.02], gain: [1.05, 1.0, 0.92] }, // violet dusk in the shadows, warm sand in the light
 }
@@ -141,17 +141,19 @@ export function finishPass(exposure: number) {
           for (int i = 2; i <= 6; i++) g += max(blurred(vUv, float(i)) - 0.9, 0.0) * (i < 4 ? 0.14 : 0.22);
           c += g * glow;
         }
-        // Shafts of sunlight: the bright sky toward the sun, gathered along the way there (24 steps, in a blurred copy),
-        // so it streams through the gaps in the leaves.
+        // Shafts of sunlight: the bright sky toward the sun, gathered along the way there (24 steps, in a well blurred
+        // copy), so it streams through the gaps in the leaves. Each pixel starts a fraction of a step along, from a fixed
+        // pattern (interleaved gradient noise): no banding, and unlike a fresh random start each frame, no shimmer.
         if (shafts > 0.0) {
+          float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec2 toSun = sun - vUv;
           float len = length(toSun);
           vec2 dv = (len > 1e-4 ? toSun / len * min(len, 1.4) : vec2(0.0)) / 24.0;
-          vec2 p = vUv + dv * (rand(vUv + time) * 0.6); // a random start: no banding
+          vec2 p = vUv + dv * jitter;
           vec3 s = vec3(0.0);
           float fall = 1.0;
           for (int i = 0; i < 24; i++) {
-            s += max(blurred(p, 3.0) - 0.75, 0.0) * fall;
+            s += max(blurred(p, 4.0) - 0.75, 0.0) * fall;
             fall *= 0.93;
             p += dv;
           }
