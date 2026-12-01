@@ -112,12 +112,13 @@ function figure(t: Template, data: object): Character {
   return {
     group, root, spine: joint(), head: joint(), legs: [joint(), joint()], arms: [joint(), joint()], eyes: new THREE.Mesh(), blob, suit: nobody, mats: [mat],
     anim,
-    // In a seat: thighs out level, shins down, the hips lowered to the crew's seat height. Held till they're posed again.
+    // In a seat: thighs out level, shins down, the hips lowered to the crew's seat height and forward to the seat's front
+    // edge, so the shins hang in front of it, not through it. Held till they're posed again.
     sit: () => {
       anim(0, 0)
       for (const b of hips) b.quaternion.multiply(SIT_HIP)
       for (const b of knees) b.quaternion.multiply(SIT_KNEE)
-      root.position.y = -0.16
+      root.position.set(0, -0.16, -0.2)
     },
     lie: 0.14,
     carry: holder(grip, new THREE.Vector3(0, 0.1, 0.04)),

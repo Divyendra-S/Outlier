@@ -155,7 +155,8 @@ export const cyl = (r: number, h: number, n = 12) => new THREE.CylinderGeometry(
 // faces to leave out (by where their middles are), and a wall closes off the cockpit behind the canopy.
 export const heliFuselage = (n = 16) => new THREE.SphereGeometry(1, n, (n * 3) / 4).scale(0.85, 0.9, 2)
 export const heliBoom = () => new THREE.CylinderGeometry(0.12, 0.25, 3, 8).rotateX(Math.PI / 2)
-export function chopper(m: { paint: THREE.Material; metal: THREE.Material; glass: THREE.Material; glow: (c: number) => THREE.Material }, open?: (p: THREE.Vector3) => boolean) {
+// `open`: the hull's own material, which opens its sides itself (the intro's cabin, to sit in).
+export function chopper(m: { paint: THREE.Material; metal: THREE.Material; glass: THREE.Material; glow: (c: number) => THREE.Material }, open?: THREE.Material) {
   const body = new THREE.Group()
   const part = (mat: THREE.Material, geo: THREE.BufferGeometry, px = 0, py = 0, pz = 0, parent: THREE.Object3D = body) => {
     const mesh = new THREE.Mesh(geo, mat)
@@ -163,7 +164,7 @@ export function chopper(m: { paint: THREE.Material; metal: THREE.Material; glass
     parent.add(mesh)
     return mesh
   }
-  part(m.paint, open ? cut(heliFuselage(48), open) : heliFuselage())
+  part(open ?? m.paint, heliFuselage(open ? 48 : 16))
   part(m.glass, new THREE.SphereGeometry(0.7, 12, 8, open ? Math.PI : 0, open ? Math.PI : Math.PI * 2).scale(0.9, 0.7, 0.8), 0, 0.2, -1.3) // canopy (its front half's all that shows)
   if (open) part(m.paint, new THREE.CircleGeometry(1, 24).scale(0.646, 0.684, 1), 0, 0, -1.3) // the fuselage's section there
   part(m.paint, heliBoom(), 0, 0.2, 3.2)
@@ -179,18 +180,6 @@ export function chopper(m: { paint: THREE.Material; metal: THREE.Material; glass
   const blades = [0, 1, 2, 3].map(i => part(m.metal, blade(3.5).rotateY(0.4 + (i * Math.PI) / 2), 0, 0, 0, rotor))
   return { body, part, blade, rotor, blades, cabin, running }
 }
-// A mesh's faces but those `drop` picks, by their middles.
-function cut(geo: THREE.BufferGeometry, drop: (p: THREE.Vector3) => boolean) {
-  const pos = geo.getAttribute('position'), index = geo.index!.array, keep: number[] = []
-  const v = new THREE.Vector3(), mid = new THREE.Vector3()
-  for (let i = 0; i < index.length; i += 3) {
-    mid.set(0, 0, 0)
-    for (let k = 0; k < 3; k++) mid.add(v.fromBufferAttribute(pos, index[i + k]))
-    if (!drop(mid.divideScalar(3))) keep.push(index[i], index[i + 1], index[i + 2])
-  }
-  return geo.setIndex(keep)
-}
-
 // A room's own floor material (UVs are in metres): `size` m of floor per texture repeat.
 export function floorMat(size: number, draw: (g: CanvasRenderingContext2D) => void, opts: THREE.MeshStandardMaterialParameters = {}) {
   const map = canvasTexture(256, 256, draw)

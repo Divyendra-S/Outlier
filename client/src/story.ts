@@ -61,8 +61,16 @@ const facing = (dx: number, dz: number) => Math.atan2(-dx, -dz) // a character's
 // benches the whole way back, so from your seat you see down into the jungle. Five seats down each side, facing across.
 const S = 2 // the pad's helicopter's size, times this
 const SEATS = Array.from({ length: 10 }, (_, i) => ({ x: i % 2 ? 1.05 : -1.05, z: -1.2 + Math.floor(i / 2) * 0.78 }))
-// Where the fuselage is open, in the set's metres: off the floor at the doors, over the people's shoulders behind them.
-const doorway = (x: number, y: number, z: number) => Math.abs(x) > 0.6 && y < 2.15 && z > -2.5 && ((y > 0.05 && z < -1.5) || (y > 1.15 && z < 2.4))
+// Where the fuselage is open, in the set's metres: off the floor at the doors (y 0.05–2.15, z -2.5 to -1.5), over the
+// people's shoulders behind them (y 1.15–2.15, back to z 2.4). Cut per pixel, so the edges are straight, with a dark
+// frame round them; `opened` 0 shuts it, for the shot from outside.
+const doorway = /* glsl */ `
+  vec3 p = vec3(${S}.0 * vHull.x, ${S}.0 * vHull.y + 1.0, ${S}.0 * vHull.z);
+  vec2 q1 = abs(p.yz - vec2(1.1, -2.0)) - vec2(1.05, 0.5), q2 = abs(p.yz - vec2(1.65, -0.05)) - vec2(0.5, 2.45);
+  float d = min(length(max(q1, 0.0)) + min(max(q1.x, q1.y), 0.0), length(max(q2, 0.0)) + min(max(q2.x, q2.y), 0.0));
+  d = max(d, 0.6 - abs(p.x));
+  if (opened > 0.5 && d < 0.0) discard;
+  if (opened > 0.5 && d < 0.06) diffuseColor.rgb *= 0.35;`
 function cabin(players: PlayerInfo[], you: string, style: MapId) {
   const set = new THREE.Group()
   const paint = new THREE.MeshStandardMaterial({ color: 0x4a5a3a, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide })
@@ -74,7 +82,15 @@ function cabin(players: PlayerInfo[], you: string, style: MapId) {
     parent.add(m)
     return m
   }
-  const { body, rotor } = chopper({ paint, metal, glass, glow: c => new THREE.MeshBasicMaterial({ color: glow(c, 1.8) }) }, p => doorway(S * p.x, S * p.y + 1, S * p.z))
+  const opened = { value: 0 }
+  const hull = paint.clone()
+  hull.onBeforeCompile = s => {
+    s.uniforms.opened = opened
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHull;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = position;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHull;\nuniform float opened;').replace('#include <color_fragment>', '#include <color_fragment>' + doorway)
+  }
+  hull.customProgramCacheKey = () => 'hull'
+  const { body, rotor } = chopper({ paint, metal, glass, glow: c => new THREE.MeshBasicMaterial({ color: glow(c, 1.8) }) }, hull)
   body.scale.setScalar(S)
   body.position.y = 1 // the fuselage's middle, a metre over the floor
   set.add(body)
@@ -126,7 +142,7 @@ function cabin(players: PlayerInfo[], you: string, style: MapId) {
     })
   }
   const mine = SEATS[Math.max(0, players.findIndex(p => p.id === you))] ?? SEATS[0]
-  return { set, rotor, lamp, lever, crew, arrive, mine }
+  return { set, rotor, lamp, lever, crew, arrive, mine, opened }
 }
 
 // Free a set's GPU side. Characters share their geometry with every other character: that stays.
@@ -159,7 +175,7 @@ export function intro(o: {
   wake: () => void
   done: () => void
 }) {
-  const { set, rotor, lamp, lever, crew, arrive, mine } = cabin(o.players, o.you, o.style)
+  const { set, rotor, lamp, lever, crew, arrive, mine, opened } = cabin(o.players, o.you, o.style)
   o.scene.add(set)
   // From the south-east over the valley toward the helipad, at 44 m; it goes down past the waterfall.
   const from = V(95, 44, 80)
@@ -223,8 +239,9 @@ export function intro(o: {
       const pull = o.saboteur ? ease((s - 4.3) / 0.4) : 0
       lever.rotation.x = 0.9 * pull
       const shake = u ? 0.02 + 0.08 * Math.min(1, u) : 0.006
+      opened.value = s < A ? 0 : 1
       if (s < A) {
-        // Outside, flying alongside: the helicopter over the canopy, everyone in it.
+        // Outside, flying alongside: the helicopter over the canopy, shut.
         cam.position.copy(set.localToWorld(look.set(11, 6.5, 6 - 1.5 * s)))
         cam.lookAt(set.localToWorld(look.set(0, 0.2, -0.5)))
       } else if (o.saboteur && s >= GLIMPSE && s < BANG) {
