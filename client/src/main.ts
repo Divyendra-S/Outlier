@@ -199,6 +199,7 @@ function load(id: MapId) {
   finish.uniforms.gain.value.set(...g.gain)
   finish.uniforms.saturation.value = g.saturation
   finish.uniforms.contrast.value = g.contrast
+  finish.uniforms.grain.value = g.grain ?? 0.1
   painted(!!world.post)
   finish.uniforms.glow.value = world.post?.glow ?? 0
   finish.uniforms.shafts.value = 0

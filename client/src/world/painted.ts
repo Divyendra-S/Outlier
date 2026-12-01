@@ -17,7 +17,7 @@ const LAMPS_GLSL = /* glsl */ `
   uniform vec3 lampCol[${LAMPS}]; // colour times intensity
   uniform highp usampler2D lampReach;
   uniform vec2 lampReachAt; // the map's corner (x, z)
-  uniform vec3 airSun, airTint;
+  uniform vec3 airSun, airTint, airLow;
   vec3 lamps(vec3 p, vec3 n) {
     ivec2 c = ivec2( floor( ( p.xz - lampReachAt ) * ${REACH_RES}.0 ) );
     if ( any( lessThan( c, ivec2( 0 ) ) ) || any( greaterThanEqual( c, textureSize( lampReach, 0 ) ) ) ) return vec3( 0.0 );
@@ -35,15 +35,19 @@ const LAMPS_GLSL = /* glsl */ `
     return sum * RECIPROCAL_PI;
   }`
 
-// air: three's fog, the same distances (vision is gameplay), but the haze toward the sun takes on its warmth. Past the
-// fog's far end a pixel is FAR_AIR straight away, unlit (main.ts). Just before main(): Lambert declares vViewPosition late.
+// air: three's fog, the same distances (vision is gameplay), but the haze has depth: low down, where the forest stands
+// behind it, it's deeper and greener (airLow), paling up into the sky, and toward the sun it takes on its warmth. The
+// sky's own haze (jungle.ts) deepens the same way, so the two meet without a seam. Past the fog's far end a pixel is
+// FAR_AIR straight away, unlit (main.ts). Just before main(): Lambert declares vViewPosition late.
 const AIR_PARS = /* glsl */ `
-  float airToSun() { // how much this pixel's haze lies toward the sun (0..1)
+  vec3 farAir() {
     vec3 v = transpose( mat3( viewMatrix ) ) * -vViewPosition; // from your eye to here, in the world
     float l = length( v );
-    return l > 1e-4 ? pow( max( dot( v / l, airSun ), 0.0 ), 3.0 ) : 0.0;
+    vec3 d = l > 1e-4 ? v / l : vec3( 0.0, 1.0, 0.0 );
+    float sunward = pow( max( dot( d, airSun ), 0.0 ), 3.0 );
+    return fogColor * mix( airLow, vec3( 1.0 ), smoothstep( -0.25, 0.05, d.y ) ) * mix( vec3( 1.0 ), airTint, sunward * 0.6 );
   }
-  #define FAR_AIR ( fogColor * mix( vec3( 1.0 ), airTint, airToSun() * 0.6 ) )
+  #define FAR_AIR farAir()
   void main() {`
 const AIR_GLSL = /* glsl */ `
   #ifdef USE_FOG
@@ -73,13 +77,13 @@ function reachMap(lamps: THREE.PointLight[]) {
 // Puts lamps() and the warm haze into every lit material in the world (keeping each material's own shader changes),
 // in place of the room lights, which aren't added to the scene: main.ts still dims, flickers and reddens them, and
 // update() copies their colour and intensity into the uniforms each frame. Glowing (basic) materials are left alone.
-export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun: THREE.Vector3, tint: THREE.Color) {
+export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun: THREE.Vector3, tint: THREE.Color, low: THREE.Color) {
   if (lights.length > LAMPS) console.warn(`${lights.length} lamps, only ${LAMPS} drawn`)
   const used = lights.slice(0, LAMPS)
   const at = Array.from({ length: LAMPS }, (_, i) => (used[i] ? new THREE.Vector4(...used[i].position.toArray(), used[i].distance) : new THREE.Vector4()))
   const col = Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0))
   const reach = reachMap(used)
-  const uniforms = { lampAt: { value: at }, lampCol: { value: col }, lampReach: { value: reach.texture }, lampReachAt: { value: new THREE.Vector2(reach.x, reach.z) }, airSun: { value: sun }, airTint: { value: tint } }
+  const uniforms = { lampAt: { value: at }, lampCol: { value: col }, lampReach: { value: reach.texture }, lampReachAt: { value: new THREE.Vector2(reach.x, reach.z) }, airSun: { value: sun }, airTint: { value: tint }, airLow: { value: low } }
   const done = new Set<THREE.Material>()
   group.traverse(o => {
     if (!(o as THREE.Mesh).isMesh) return

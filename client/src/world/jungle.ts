@@ -10,6 +10,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const FOG = '#87a7ac' // morning haze in the valley: far trees fade into it, as the treeline on the sky does
 const SUN = new THREE.Vector3(0.55, 0.62, 0.45).normalize() // where the sun hangs in the backdrop, and where the sunlight comes from
 const SUNLIGHT = new THREE.Color(0xfff0d8).multiplyScalar(3)
+const LOW_AIR = new THREE.Color(0.6, 0.74, 0.62) // the haze low down, against the forest: deeper and greener (painted.ts)
 type List = Parameters<typeof instances>[2]
 const PALM_LEAN = 0.9 // m a palm's crown leans out over its foot, before its own bend
 
@@ -44,7 +45,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     g.fillRect(0, 1024, 4096, 1024)
   })
   ridges.premultiplyAlpha = true // no dark fringe where they meet the sky
-  const backdrop = skybox(1024, JUNGLE_SKY, { sun: { value: SUN }, ridges: { value: ridges } })
+  const backdrop = skybox(1024, JUNGLE_SKY, { sun: { value: SUN }, ridges: { value: ridges }, airLow: { value: LOW_AIR } })
   ridges.dispose()
 
   // Rock: weathered stone out of layered noise (each layer wraps at the edges, so it tiles), faint bedding warped through
@@ -1063,7 +1064,7 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     wreck,
     // The painted look (painted.ts): the camps' lamps and the fire lit in the shaders, the haze warmer toward the sun,
     // glow from the frame's mip levels instead of bloom, shafts of sunlight through the leaves.
-    shade: (world, lights) => void (lamps = paintLights(world, [...lights, fire], SUN, new THREE.Color(1.3, 1.1, 0.82))),
+    shade: (world, lights) => void (lamps = paintLights(world, [...lights, fire], SUN, new THREE.Color(1.3, 1.1, 0.82), LOW_AIR)),
     post: { glow: 1, shafts: 0.5, sun: SUN },
     // Less detail: fewer blades of grass and leaves, bigger to make up for them.
     detail(level) {
@@ -1098,10 +1099,11 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
 // down to the horizon, brighter round the sun. Clouds: noise on a level layer overhead, so toward the horizon they're
 // smaller and closer together and their bottoms line up; more of them low down, thinning into the haze. Three tones:
 // lit white where they face the sun, rose in their bodies, blue-grey underneath where they're thick. Then the ridges
-// and the treeline (premultiplied) over it. Uniforms: sun (toward it), ridges (the canvas).
+// and the treeline (premultiplied) over it, and below eye level the haze deepening as the fog's does (painted.ts).
+// Uniforms: sun (toward it), ridges (the canvas), airLow (the haze low down).
 const JUNGLE_SKY = /* glsl */ `
   #define PI 3.14159265
-  uniform vec3 sun;
+  uniform vec3 sun, airLow;
   uniform sampler2D ridges;
   // hashes without sin(): the same pattern on every GPU
   float h12(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -1146,5 +1148,5 @@ const JUNGLE_SKY = /* glsl */ `
     }
     c = mix(c, lin(vec3(1.0, 0.99, 0.95)), smoothstep(0.036, 0.03, a)); // the sun's disc
     vec4 r = textureLod(ridges, vec2(atan(d.z, d.x + 1e-7) / (2.0 * PI) + 0.5, asin(up) / PI + 0.5), 0.0);
-    return c * (1.0 - r.a) + r.rgb;
+    return ( c * ( 1.0 - r.a ) + r.rgb ) * mix( airLow, vec3( 1.0 ), smoothstep( -0.25, 0.05, up ) );
   }`
