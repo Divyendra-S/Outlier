@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, SKINS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
@@ -244,6 +244,7 @@ onFigure(skin => {
   warm([person(mapId, 0xffffff, {}, skin)])
   if (state) syncAvatars(scene, state.players, state.map, state.you)
 })
+want(PICKABLE[0]) // everyone's look to start with: fetch it now, not when the first player turns up
 load('cyberpunk')
 
 // What you carry, drawn after the world over a cleared depth buffer so it never sinks into walls. Your forearms are
@@ -276,6 +277,11 @@ function showDetail() {
 }
 $('detail').onclick = () => (levels.choose(PICKS[(PICKS.indexOf(levels.pick) + 1) % PICKS.length]), showDetail())
 showDetail()
+// Full screen, if you want it (a browser only allows it on a click). Esc or the button again leaves it.
+const fullBtn = $('fullscreen')
+fullBtn.hidden = !document.fullscreenEnabled
+fullBtn.onclick = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
+document.addEventListener('fullscreenchange', () => (fullBtn.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'))
 const prompt = $('prompt')
 const crosshair = $('crosshair')
 // Called every frame: only touch the DOM on a change, or the page re-lays out the HUD each frame.
@@ -953,7 +959,7 @@ socket.on('room', r => {
   renderMeeting(r)
   syncAvatars(scene, r.players, r.map, r.you)
   // Bots pick their figures as the round starts, when the crash begins: have them all in by then
-  if (r.phase === 'lobby' && MAPS[r.map].story && r.settings.bots) for (let s = 0; s < SKINS.length; s++) want(s)
+  if (r.phase === 'lobby' && MAPS[r.map].story && r.settings.bots) PICKABLE.forEach(s => want(s))
   for (const b of syncBodies(scene, r.bodies, r.map)) if (Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 10) play('kill', b), hit() // killer, victim, witnesses
   player.ghost = !!me?.dead
   player.speed = r.settings.speed

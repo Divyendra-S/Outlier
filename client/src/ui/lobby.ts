@@ -1,5 +1,5 @@
 import { MAPS, type MapId } from '../../../shared/maps'
-import { COLORS, MAX_PLAYERS, SETTINGS, SKINS, type RoomState, type Settings } from '../../../shared/types'
+import { COLORS, MAX_PLAYERS, PICKABLE, SETTINGS, SKINS, type RoomState, type Settings } from '../../../shared/types'
 import { SKIN_NAMES } from '../figures'
 import { socket } from '../net'
 import { getAudioVolumes, setAudioVolume, type AudioCategory } from '../sound'
@@ -30,9 +30,11 @@ const store = (k: string, v?: string) => {
     return null
   }
 }
-let mySkin = Math.max(0, SKINS.indexOf(store('skin') as (typeof SKINS)[number]))
+const stored = SKINS.indexOf(store('skin') as (typeof SKINS)[number])
+let mySkin = PICKABLE.includes(stored) ? stored : PICKABLE[0]
 let asked = '' // the room and skin we last asked the server for
-const skinBtns = SKINS.map((id, i) => {
+const skinBtns = PICKABLE.map(i => {
+  const id = SKINS[i]
   const b = document.createElement('button')
   const img = Object.assign(document.createElement('img'), { src: new URL(`../people/${id}.webp`, import.meta.url).href, alt: '', loading: 'lazy' })
   b.append(img, SKIN_NAMES[id])
@@ -213,10 +215,10 @@ export function renderRoom(r: RoomState) {
   )
   const mine = r.players.find(p => p.id === r.you)
   if (lobby && mine && (mine.skin ?? 0) !== mySkin && asked !== r.code + mySkin) (asked = r.code + mySkin), socket.emit('skin', mySkin)
-  skinBtns.forEach((b, i) => {
+  skinBtns.forEach((b, k) => {
     b.disabled = !lobby
-    b.classList.toggle('mine', (mine?.skin ?? 0) === i)
-    b.ariaPressed = String((mine?.skin ?? 0) === i)
+    b.classList.toggle('mine', mine?.skin === PICKABLE[k])
+    b.ariaPressed = String(mine?.skin === PICKABLE[k])
   })
   for (const c of cards) {
     c.ariaPressed = String(c.dataset.id === r.map)
