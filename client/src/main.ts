@@ -322,14 +322,14 @@ player.controls.addEventListener('unlock', () => {
   leaveDock()
   closeMap()
   if (closing && ingame()) return relock()
-  overlay.hidden = busy() || state?.phase === 'meeting' || replayOpen() // panels, meetings and the replay free the mouse too
+  overlay.hidden = !!relocking || busy() || state?.phase === 'meeting' || replayOpen() // panels, meetings and the replay free the mouse too
 })
-document.addEventListener('pointerlockerror', () => (overlay.hidden = !!relocking || storyOn()))
+document.addEventListener('pointerlockerror', () => (overlay.hidden = !!relocking || storyOn() || busy() || state?.phase === 'meeting' || replayOpen()))
 // Back into the game after a panel, the cameras or the map closes. Chrome turns down a lock for ~1.25 s after any Esc,
 // and without a click at all if it was the player who let go (Esc while locked): so try now, again once that's
 // passed, and till then "Click to continue" and a click anywhere on the game takes it.
 let relocking = 0 // when we started waiting for the mouse back, 0 if we're not
-const ingame = () => state?.phase === 'playing' && !busy() && !replayOpen()
+const ingame = () => (state?.phase === 'playing' || state?.phase === 'lobby') && !busy() && !replayOpen()
 function relock() {
   relocking = ingame() ? performance.now() : 0
   player.controls.lock()
@@ -681,9 +681,9 @@ addEventListener('keydown', e => {
     if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), doneChoosing()
     return
   }
-  if (e.code === 'Escape' && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
-  if (e.code === 'Escape' && isCluesOpen()) return closeClues()
-  if (e.code === 'Escape' && busy()) return resume()
+  if (e.code === 'Escape' && !e.repeat && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
+  if (e.code === 'Escape' && isCluesOpen()) return e.preventDefault(), closeClues()
+  if (e.code === 'Escape' && busy()) return e.preventDefault(), resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (e.target instanceof HTMLInputElement) return
   if (!player.controls.isLocked) return

@@ -211,5 +211,5 @@ export function closeReplay() {
 addEventListener('keydown', e => {
   if (box.hidden || e.target instanceof HTMLInputElement) return
   if (e.code === 'Space') e.preventDefault(), view?.pause.click()
-  if (e.code === 'Escape' && room?.phase !== 'over') closeReplay()
+  if (e.code === 'Escape' && room?.phase !== 'over') (e.stopImmediatePropagation(), closeReplay())
 })

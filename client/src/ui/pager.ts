@@ -49,7 +49,7 @@ form.onsubmit = e => {
 }
 input.addEventListener('keydown', e => {
   e.stopPropagation() // typing isn't walking (or using, or killing)
-  if (e.code === 'Escape') closePager()
+  if (e.code === 'Escape') (e.stopImmediatePropagation(), closePager())
 })
 addEventListener('keydown', e => {
   if (e.code !== 'KeyY' || e.target instanceof HTMLInputElement || !document.pointerLockElement || room?.phase !== 'playing' || !room.duo) return
