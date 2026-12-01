@@ -1,7 +1,8 @@
 import { MAPS, type MapId } from '../../../shared/maps'
 import { COLORS, MAX_PLAYERS, SETTINGS, type RoomState, type Settings } from '../../../shared/types'
 import { socket } from '../net'
-import { camOn, listDevices, setDevices, toggleCam, toggleVoice, voiceOn } from '../voice'
+import { getAudioVolumes, setAudioVolume, type AudioCategory } from '../sound'
+import { listDevices, setDevices, toggleVoice, voiceOn } from '../voice'
 import { splash } from './hud'
 import { plan } from './minimap'
 import { hasReplay, openReplay } from './replay'
@@ -64,9 +65,8 @@ $('watch').onclick = () => openReplay()
 $('copy').onclick = e => navigator.clipboard?.writeText(location.href).then(() => ((e.target as HTMLElement).textContent = 'Copied')) // the ?room= link
 startBtn.onclick = () => socket.emit('start', err => (error.textContent = err ?? ''))
 
-// Voice & Cam + device selection in the lobby.
+// Voice & device selection in the lobby.
 const voiceBtn = $<HTMLButtonElement>('voice')
-const camBtn = $<HTMLButtonElement>('cam')
 const micSel = $<HTMLSelectElement>('dev-mic')
 const outSel = $<HTMLSelectElement>('dev-out')
 const camSel = $<HTMLSelectElement>('dev-cam')
@@ -106,11 +106,6 @@ export const flipVoice = () =>
     () => splash('NO MIC', 'Voice needs microphone access, and the https link (or localhost)', 'sab', 3500),
   )
 voiceBtn.onclick = flipVoice
-camBtn.onclick = () =>
-  toggleCam().then(
-    () => ((camBtn.textContent = camOn() ? 'Cam on' : 'Turn on cam'), void refreshDevices()),
-    () => splash('NO CAM', 'Camera needs permission, and the https link (or localhost)', 'sab', 3500),
-  )
 
 // Host settings: sliders for the host, the same sliders locked for everyone else. The server clamps them.
 const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'reveal' ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
@@ -125,6 +120,27 @@ const sliders = Object.entries(SETTINGS).map(([k, [label, , min, max, step]]) =>
   $('settings').append(row)
   return { key, input, value }
 })
+
+const AUDIO_CATS: [AudioCategory, string][] = [
+  ['master', 'Master'],
+  ['ambient', 'Ambient / Water'],
+  ['sfx', 'SFX'],
+  ['radio', 'Radio / Static'],
+]
+const curAudio = getAudioVolumes()
+for (const [cat, label] of AUDIO_CATS) {
+  const pct = Math.round(curAudio[cat] * 100)
+  const input = Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '100', step: '5', value: String(pct), ariaLabel: label })
+  const value = Object.assign(document.createElement('b'), { textContent: `${pct}%` })
+  input.oninput = () => {
+    const v = +input.value
+    value.textContent = `${v}%`
+    setAudioVolume(cat, v / 100)
+  }
+  const row = Object.assign(document.createElement('label'), { className: 'set' })
+  row.append(label, value, input)
+  $('audio-settings').append(row)
+}
 
 export function renderRoom(r: RoomState) {
   $('menu').hidden = true // also when a refresh rejoins without the menu

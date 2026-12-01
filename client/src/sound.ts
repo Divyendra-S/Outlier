@@ -6,6 +6,44 @@ export const listener = new THREE.AudioListener()
 const ctx = listener.context
 export const audioCtx = ctx
 const out = listener.getInput()
+export type AudioCategory = 'master' | 'ambient' | 'sfx' | 'radio'
+const KEY = 'outlier.audio'
+const saved = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<AudioCategory, number>>
+  } catch {
+    return {}
+  }
+})()
+const clamp01 = (v: unknown, def = 1) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : def)
+const vols: Record<AudioCategory, number> = {
+  master: clamp01(saved.master),
+  ambient: clamp01(saved.ambient),
+  sfx: clamp01(saved.sfx),
+  radio: clamp01(saved.radio),
+}
+const ambientBus = new GainNode(ctx, { gain: vols.ambient })
+const sfxBus = new GainNode(ctx, { gain: vols.sfx })
+export const radioBus = new GainNode(ctx, { gain: vols.radio * vols.master })
+ambientBus.connect(out)
+sfxBus.connect(out)
+radioBus.connect(ctx.destination)
+let muted = false
+listener.setMasterVolume(vols.master)
+export const getAudioVolumes = () => ({ ...vols })
+export function setAudioVolume(cat: AudioCategory, v: number) {
+  vols[cat] = clamp01(v)
+  try {
+    localStorage.setItem(KEY, JSON.stringify(vols))
+  } catch {}
+  if (cat === 'ambient') ambientBus.gain.setTargetAtTime(vols.ambient, ctx.currentTime, 0.05)
+  if (cat === 'sfx') sfxBus.gain.setTargetAtTime(vols.sfx, ctx.currentTime, 0.05)
+  if (cat === 'master') {
+    if (!muted) listener.setMasterVolume(vols.master)
+    radioBus.gain.setTargetAtTime(muted ? 0 : vols.radio * vols.master, ctx.currentTime, 0.05)
+  }
+  if (cat === 'radio') radioBus.gain.setTargetAtTime(muted ? 0 : vols.radio * vols.master, ctx.currentTime, 0.05)
+}
 const RATE = ctx.sampleRate
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => ctx.resume()) // browsers start audio muted until a click
 
@@ -155,7 +193,7 @@ const INSIDE: Partial<Record<MapId, () => AudioBuffer>> = {
   },
 }
 
-function start(buffer: AudioBuffer, volume: number, at?: { x: number; z: number }, loop = false, to: AudioNode = out) {
+function start(buffer: AudioBuffer, volume: number, at?: { x: number; z: number }, loop = false, to: AudioNode = sfxBus) {
   const src = new AudioBufferSourceNode(ctx, { buffer, loop, playbackRate: loop ? 1 : 0.92 + Math.random() * 0.16 }) // no two steps alike
   const gain = new GainNode(ctx, { gain: volume })
   src.connect(gain)
@@ -331,7 +369,7 @@ export function engine(s: Sound, volume: number, pitch = 1) {
   const gain = new GainNode(ctx, { gain: volume })
   const b: AudioBuffer | AudioBuffer[] = SOUNDS[s]
   const src = new AudioBufferSourceNode(ctx, { buffer: Array.isArray(b) ? b[0] : b, loop: true, playbackRate: pitch })
-  src.connect(gain).connect(out)
+  src.connect(gain).connect(sfxBus)
   src.start()
   return {
     pitch: (k: number, secs = 0.3) => src.playbackRate.setTargetAtTime(k, ctx.currentTime, secs),
@@ -342,7 +380,7 @@ export function engine(s: Sound, volume: number, pitch = 1) {
 
 // The map's background. Silent until a round starts (not in the menu, lobby or meetings).
 const bedVolume = new GainNode(ctx, { gain: 0 })
-bedVolume.connect(out)
+bedVolume.connect(ambientBus)
 const above = new GainNode(ctx, { gain: 1 })
 const below = new GainNode(ctx, { gain: 0 }) // the map's INSIDE loop, if it has one
 above.connect(bedVolume)
@@ -587,4 +625,8 @@ export function exhale() {
 // Your heartbeat, alone in the dark: main.ts calls it once a beat.
 export const heartbeat = (volume: number) => play('beat', undefined, volume)
 
-export const toggleMute = () => listener.setMasterVolume(listener.getMasterVolume() ? 0 : 1)
+export const toggleMute = () => {
+  muted = !muted
+  listener.setMasterVolume(muted ? 0 : vols.master)
+  radioBus.gain.setTargetAtTime(muted ? 0 : vols.radio * vols.master, ctx.currentTime, 0.05)
+}

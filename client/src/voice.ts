@@ -1,7 +1,7 @@
 import { MAPS, grid } from '../../shared/maps'
 import type { RoomState } from '../../shared/types'
 import { seen, socket } from './net'
-import { audioCtx as ctx, play, radioStatic } from './sound'
+import { audioCtx as ctx, play, radioBus, radioStatic } from './sound'
 
 // Proximity voice + optional VHS meeting webcam over a WebRTC mesh (fine for 10 players); the server only relays the handshake.
 // Who you hear: everyone in the lobby; in play, only people you can see, fading out with distance
@@ -196,7 +196,7 @@ function radio(p: Peer): Radio | undefined {
     .connect(new GainNode(ctx, { gain: 2.5 }))
     .connect(new WaveShaperNode(ctx, { curve, oversample: '2x' }))
     .connect(voice)
-    .connect(ctx.destination)
+    .connect(radioBus)
   return (p.radio = { level, voice, open: false, quiet: 0, buf: new Float32Array(512) })
 }
 // The static under transmissions: one loop for everyone, up while anyone's on air.
@@ -205,7 +205,7 @@ const staticBed = () => {
   if (hiss) return hiss
   hiss = new GainNode(ctx, { gain: 0 })
   const src = new AudioBufferSourceNode(ctx, { buffer: radioStatic(), loop: true })
-  src.connect(new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 1800, Q: 0.6 })).connect(hiss).connect(ctx.destination)
+  src.connect(new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 1800, Q: 0.6 })).connect(hiss).connect(radioBus)
   src.start()
   return hiss
 }

@@ -76,11 +76,11 @@
       #players li small { font: 500 10px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); display: inline-flex; align-items: center; gap: 8px; }
       #players li .kick { padding: 1px 6px; border: 1px solid #ffffff28; background: none; font: 600 11px var(--mono); color: var(--dim); line-height: 1.2; }
       #players li .kick:hover { border-color: var(--bad); color: var(--bad); background: #ff335518; }
-      #rules { margin-top: 6px; }
-      #rules summary { cursor: pointer; user-select: none; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
-      #rules summary::after { content: '+'; font-weight: 600; color: var(--ink); }
-      #rules[open] summary::after { content: '−'; }
-      #rules[open] summary { margin-bottom: 10px; }
+      #rules, #audio-panel { margin-top: 6px; }
+      #rules summary, #audio-panel summary { cursor: pointer; user-select: none; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+      #rules summary::after, #audio-panel summary::after { content: '+'; font-weight: 600; color: var(--ink); }
+      #rules[open] summary::after, #audio-panel[open] summary::after { content: '−'; }
+      #rules[open] summary, #audio-panel[open] summary { margin-bottom: 10px; }
       #players li.open { color: #ffffff38; font: 400 12px var(--mono); }
       #players li.open i { background: none; border-left: 1px dashed #ffffff38; }
       #colors { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
@@ -102,7 +102,7 @@
       .devices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; align-items: center; }
       .devices label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
       .devices select { max-width: 150px; background: #141820; color: var(--ink); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; padding: 4px 6px; font: 500 11px var(--mono); }
-      #settings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 22px; margin-bottom: 4px; }
+      #settings, #audio-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 22px; margin-bottom: 4px; }
       .set { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 8px; font-size: 11px; color: var(--dim); }
       .set b { color: var(--ink); font-weight: 600; }
       .set input { grid-column: 1 / -1; appearance: none; height: 14px; margin: 0; padding: 0; border: 0; border-radius: 0; background: linear-gradient(#ffffff30, #ffffff30) center / 100% 2px no-repeat; cursor: pointer; }
@@ -440,7 +440,7 @@
         <section id="lobby" hidden>
           <div class="code-row">
             <div><p class="label">Room code</p><div id="room-code"></div></div>
-            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="cam" class="link">Turn on cam</button><button id="detail" class="link" title="How much grass and leaves the Jungle draws. Auto lowers it on a slow machine">Detail: Auto</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
+            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="detail" class="link" title="How much grass and leaves the Jungle draws. Auto lowers it on a slow machine">Detail: Auto</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
           </div>
           <div class="devices">
             <label>Mic <select id="dev-mic"><option value="">Default</option></select></label>
@@ -461,6 +461,10 @@
               <details id="rules" hidden>
                 <summary class="label">Rules</summary>
                 <div id="settings"></div>
+              </details>
+              <details id="audio-panel">
+                <summary class="label">Audio</summary>
+                <div id="audio-settings"></div>
               </details>
               <div class="go">
                 <button id="start" class="btn solid"></button>
