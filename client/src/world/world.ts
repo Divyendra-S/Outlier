@@ -161,7 +161,7 @@ export function buildWorld(id: MapId) {
     const light = new THREE.PointLight(a.color, theme.light, Math.max(a.w, a.d), 1) // range-capped: no shadows, so keep light from leaking through walls; decay 1 reaches the walls of a big room
     light.position.set(a.x + a.w / 2, a.y + (a.kind === 'cave' ? 2.4 : 2.8), a.z + a.d / 2)
     light.userData = { color: a.color, intensity: theme.light, room: a.name, lock: a.zone === 'lock' }
-    group.add(light)
+    if (!theme.shade) group.add(light) // else the theme draws it itself
     return light
   })
   // and the theme's own lamps that go out with them: any light it gave a color and intensity to go back to
@@ -309,8 +309,9 @@ export function buildWorld(id: MapId) {
     for (const c of o.children) cast(c, off)
   }
   cast(group, false)
+  theme.shade?.(group, lights)
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine, post: theme.post, detail: theme.detail ?? (() => {}) }
 }
 
 // Free the GPU side of a world we're leaving.
@@ -319,8 +320,8 @@ export function dispose(o: THREE.Object3D) {
     if (c instanceof THREE.DirectionalLight) c.dispose() // its shadow map
     if (!(c instanceof THREE.Mesh || c instanceof THREE.Points || c instanceof THREE.LineSegments)) return
     c.geometry.dispose()
-    for (const mat of [c.material].flat() as THREE.Material[]) {
-      for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose()
+    for (const mat of [c.material, c.customDepthMaterial ?? []].flat() as THREE.Material[]) {
+      for (const v of [...Object.values(mat), ...(mat.userData.dispose ?? [])]) if (v instanceof THREE.Texture) v.dispose() // and textures only a shader reads (uniforms)
       mat.dispose()
     }
   })

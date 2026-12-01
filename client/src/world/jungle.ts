@@ -3,11 +3,13 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { mainRects, type Area } from '../../../shared/maps'
 import { nature } from '../sound'
 import { meadow } from './grass'
-import { CAVE_H, box, canvasTexture, cyl, equirect, floorMat, glow, instances, paint, rand, slats, solids, tiled, type Kit, type Theme } from './kit'
+import { CAVE_H, box, canvasTexture, cyl, floorMat, glow, instances, paint, rand, skybox, slats, solids, tiled, type Kit, type Theme } from './kit'
+import { dabCrown, dabMaterial, paintLights } from './painted'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const FOG = '#87a7ac' // morning haze in the valley: far trees fade into it, as the treeline on the sky does
 const SUN = new THREE.Vector3(0.55, 0.62, 0.45).normalize() // where the sun hangs in the backdrop, and where the sunlight comes from
+const SUNLIGHT = new THREE.Color(0xfff0d8).multiplyScalar(3)
 type List = Parameters<typeof instances>[2]
 const PALM_LEAN = 0.9 // m a palm's crown leans out over its foot, before its own bend
 
@@ -16,52 +18,10 @@ const PALM_LEAN = 0.9 // m a palm's crown leans out over its foot, before its ow
 // cliffs up to the ridge and the mesa, caves through the mountain, a waterfall, rope bridges, a treehouse, crystals in
 // the caves where the neon would be.
 export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, edges, group, colliders, spots, rng }: Kit): Theme {
-  const backdrop = equirect(g => {
-    // equirect: u = atan2(z, x) / 2π + 0.5 across, v = asin(y) / π + 0.5 up
-    const sx = (Math.atan2(SUN.z, SUN.x) / (2 * Math.PI) + 0.5) * 4096
-    const sy = (0.5 - Math.asin(SUN.y) / Math.PI) * 2048
-    const sky = g.createLinearGradient(0, 0, 0, 1024)
-    sky.addColorStop(0, '#225c9c')
-    sky.addColorStop(0.55, '#5a8fc4')
-    sky.addColorStop(0.9, '#93b6c8')
-    sky.addColorStop(1, FOG)
-    g.fillStyle = sky
-    g.fillRect(0, 0, 4096, 1024)
-    g.fillStyle = FOG
-    g.fillRect(0, 1024, 4096, 1024)
-    for (const ox of [0, -4096, 4096]) {
-      const glare = g.createRadialGradient(sx + ox, sy, 10, sx + ox, sy, 700) // the sky brightens round the sun
-      glare.addColorStop(0, '#fff8e0d0')
-      glare.addColorStop(0.08, '#fff2c860')
-      glare.addColorStop(1, '#fff2c800')
-      g.fillStyle = glare
-      g.fillRect(sx + ox - 700, sy - 700, 1400, 1400)
-    }
-    // Clouds: heaps of soft puffs with flat, shaded bottoms, smaller and flatter toward the horizon; drawn twice where
-    // they cross the seam.
-    for (let i = 0; i < 46; i++) {
-      const cx = rand(0, 4096), base = rand(330, 900), k = rand(0.6, 1) * (1 - (0.6 * (base - 330)) / 570)
-      const wide = rand(220, 520) * k, puffs = Math.round(rand(8, 16))
-      for (const ox of [0, -4096, 4096])
-        for (let j = 0; j < puffs; j++) {
-          const px = cx + ox + rand(-0.5, 0.5) * wide, r = rand(0.18, 0.4) * wide * (1 - Math.abs(px - cx - ox) / wide)
-          const py = base - r * rand(0.3, 0.9)
-          if (r < 4) continue
-          const puff = g.createRadialGradient(px, py - r * 0.3, 0, px, py, r)
-          puff.addColorStop(0, '#ffffffee')
-          puff.addColorStop(0.6, '#f2f6fbb0')
-          puff.addColorStop(0.85, '#c9d8e870')
-          puff.addColorStop(1, '#c9d8e800')
-          g.fillStyle = puff
-          g.beginPath()
-          g.ellipse(px, py, r, r * 0.75, 0, 0, Math.PI * 2)
-          g.fill()
-        }
-    }
-    g.fillStyle = '#fffdf2'
-    g.beginPath()
-    g.arc(sx, sy, 22, 0, Math.PI * 2)
-    g.fill()
+  // The sky, painted once on the GPU into a cube map (kit.ts skybox; JUNGLE_SKY below). In front of it, the ridges and
+  // the treeline, painted on a canvas (equirect: u = atan2(z, x) / 2π + 0.5 across, v = asin(y) / π + 0.5 up; y = 1024
+  // is the horizon), clear above them.
+  const ridges = canvasTexture(4096, 2048, g => {
     // Ridges, far to near, bluer and paler with distance: mountains, forested hills, then the treeline in the haze color
     // (so far walls melt into it). Whole-number frequencies across the width, so the seam at the back joins up.
     for (const [base, amp, color, ks] of [[250, 140, '#7d9cb4', [2, 5, 13]], [120, 70, '#6a8c86', [3, 8, 19]], [40, 20, '#7f9f9e', [11, 29, 71]]] as const) {
@@ -81,7 +41,11 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       g.fill() // rounded treetops
     }
     g.fillRect(0, 1000, 4096, 30)
+    g.fillRect(0, 1024, 4096, 1024)
   })
+  ridges.premultiplyAlpha = true // no dark fringe where they meet the sky
+  const backdrop = skybox(1024, JUNGLE_SKY, { sun: { value: SUN }, ridges: { value: ridges } })
+  ridges.dispose()
 
   // Rock: weathered stone out of layered noise (each layer wraps at the edges, so it tiles), faint bedding warped through
   // it, cracks, pale lichen and moss in patches. The same bumps make a normal map, so a cliff catches the light like
@@ -238,73 +202,15 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
   }
   const leaves = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 })
   const frondMat = sway(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), 'frond', 0.05)
-  // Sprays of leaves, painted pale (each crown's own green tints them), on a clear ground: thick in the middle, a few
-  // stray leaves at the edge, so a crown's outline is ragged, not round.
-  const sprayTex = canvasTexture(256, 256, g => {
-    for (let i = 0; i < 150; i++) {
-      const a = rand(0, Math.PI * 2), d = 118 * Math.sqrt(Math.random()) * (i < 110 ? 0.8 : 1), len = rand(16, 30), wide = len * rand(0.3, 0.42)
-      g.save()
-      g.translate(128 + Math.cos(a) * d, 128 + Math.sin(a) * d)
-      g.rotate(a + rand(-0.9, 0.9) + Math.PI / 2)
-      g.fillStyle = `hsl(${rand(70, 105)} ${rand(25, 45)}% ${rand(52, 92) * (1 - (d / 118) * 0.25)}%)` // the inner leaves in shadow
-      g.beginPath()
-      g.moveTo(0, 0)
-      g.quadraticCurveTo(wide, -len * 0.45, 0, -len)
-      g.quadraticCurveTo(-wide, -len * 0.45, 0, 0)
-      g.fill()
-      g.restore()
-    }
-  })
-  const foliage = sway(new THREE.MeshLambertMaterial({ map: sprayTex, alphaTest: 0.5, vertexColors: true }), 'foliage', 0.025) // Lambert: cut-out cards overdraw, so each pixel of them must be cheap
-  // A crown of leaves: sprays through a few lumps run together (few underneath), each facing its own way, with gaps
-  // between them to see the sky and the boughs through. Lit as one soft mass (normals out from the centre; both windings
-  // rather than DoubleSide, which would flip them), darker underneath and deeper in, where the light doesn't reach.
-  // Each spray on an octagon, not a square: its corners are bare, and every pixel drawn there and thrown away costs.
-  const OCTAGON = [[-0.41, -1], [0.41, -1], [1, -0.41], [1, 0.41], [0.41, 1], [-0.41, 1], [-1, 0.41], [-1, -0.41]]
-  const sprays = (lumps: number[][], n: number) => {
-    const pos: number[] = [], uv: number[] = [], nor: number[] = [], col: number[] = [], index: number[] = []
-    const total = lumps.reduce((a, l) => a + l[3] * l[3], 0)
-    const dir = new THREE.Vector3(), c = new THREE.Vector3(), f = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), p = new THREE.Vector3()
-    for (let i = 0; i < n; i++) {
-      let pick = Math.random() * total, l = lumps[0]
-      for (const x of lumps) if ((pick -= x[3] * x[3]) <= 0) { l = x; break }
-      do dir.randomDirection()
-      while (dir.y < -0.55)
-      const r = l[3]
-      const deep = i < n * 0.2 ? rand(0.3, 0.6) : rand(0.7, 1.05) // most out at the surface, some further in, so it isn't hollow
-      c.set(l[0], l[1], l[2]).addScaledVector(dir, r * deep)
-      f.copy(dir).add(v.randomDirection().multiplyScalar(0.9)).normalize() // roughly outward, never exactly
-      u.set(0, 1, 0).cross(f)
-      if (u.lengthSq() < 0.01) u.set(1, 0, 0)
-      u.normalize().applyAxisAngle(f, rand(0, Math.PI * 2))
-      v.crossVectors(f, u)
-      const s = r * rand(0.6, 0.85), base = pos.length / 3
-      for (const [a, b] of OCTAGON) {
-        p.copy(c).addScaledVector(u, a * s).addScaledVector(v, b * s)
-        pos.push(p.x, p.y, p.z)
-        uv.push((a + 1) / 2, (b + 1) / 2)
-        const out = p.clone().setY(p.y * 1.3)
-        if (out.lengthSq() < 0.01) out.set(0, 1, 0)
-        out.normalize()
-        nor.push(out.x, out.y, out.z)
-        const shade = (0.6 + 0.4 * THREE.MathUtils.smoothstep(p.y, -0.7, 0.8)) * (0.6 + 0.4 * deep)
-        col.push(shade, shade, shade)
-      }
-      for (let k = 1; k < 7; k++) index.push(base, base + k, base + k + 1, base, base + k + 1, base + k)
-    }
-    return new THREE.BufferGeometry()
-      .setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-      .setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
-      .setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-      .setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-      .setIndex(index)
-  }
+  // Crowns and bushes of leaf dabs (painted.ts), lit as soft round masses; each crown's own green tints them.
+  const dabs = dabMaterial(wind, SUN, SUNLIGHT)
+  const foliage = dabs.material
   const lump = new THREE.IcosahedronGeometry(1.15, 0) // a crown or a bush lost in the haze: only its outline shows
   lump.setAttribute('color', new THREE.Float32BufferAttribute(new Array(lump.attributes.position.count * 3).fill(0.8), 3))
   // A crown is lopsided: a big mass of leaves and smaller ones round it, a little higher on one side.
   const crownLumps = [[0, 0.15, 0, 0.85], [0.7, -0.1, 0.25, 0.6], [-0.55, -0.05, -0.45, 0.62], [-0.2, -0.2, 0.65, 0.5], [0.3, 0.45, -0.35, 0.5]]
   const bushLumps = [[0, 0, 0, 0.72], [0.5, -0.12, 0.3, 0.5], [-0.45, -0.15, 0.1, 0.45]]
-  const crownLeaves = sprays(crownLumps, 28), bushLeaves = sprays(bushLumps, 12)
+  const crownLeaves = dabCrown(crownLumps, 64), bushLeaves = dabCrown(bushLumps, 26)
   // A bough, reaching up and out from the trunk to a lower crown (1 m out, 1 m up; scaled to fit).
   const limb = new THREE.CylinderGeometry(0.05, 0.1, Math.SQRT2, 6).translate(0, Math.SQRT2 / 2, 0).rotateZ(-Math.PI / 4)
   // A frond: a stalk arching out and drooping, leaflets hanging off both sides, shorter toward the tip (a palm's,
@@ -984,8 +890,8 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     const blaze = new THREE.Group()
     blaze.userData.noShadow = true
     for (const mesh of [flame, sparks]) (mesh.frustumCulled = false), blaze.add(mesh) // moved in the shader, past their bounds
-    fire.position.set(x, y + 0.8, z)
-    group.add(fire, blaze)
+    fire.position.set(x, y + 0.8, z) // a lamp in the shaders (shade, below), not in the scene
+    group.add(blaze)
   }
   // Generator: a big humming box with an exhaust stack.
   {
@@ -1129,6 +1035,16 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
   })()
   group.add(grass.group)
 
+  // The crowns' shadows take the shape of their leaves.
+  group.traverse(o => (o as THREE.Mesh).material === foliage && (o.customDepthMaterial = dabs.depth))
+  // The sun itself, bright enough to glow (the sky can't be: it's stored 8-bit), hung far off where the sky has it and
+  // kept there as you move. Trees in front of it hide it.
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, color: glow(0xfff0d0, 4), fog: false, depthWrite: false, blending: THREE.AdditiveBlending }))
+  sun.scale.setScalar(9)
+  sun.userData.noShadow = true
+  group.add(sun)
+
+  let lamps: ReturnType<typeof paintLights> | undefined
   const floors = new Map<Area, THREE.Material>()
   return {
     sky: parseInt(FOG.slice(1), 16),
@@ -1145,6 +1061,16 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     hatch: new THREE.MeshStandardMaterial({ map: slats('#5a4430', '#1a120a'), roughness: 0.9 }), // wooden trapdoors
     light: 3, // by day the camps' lamps only warm them a little
     wreck,
+    // The painted look (painted.ts): the camps' lamps and the fire lit in the shaders, the haze warmer toward the sun,
+    // glow from the frame's mip levels instead of bloom, shafts of sunlight through the leaves.
+    shade: (world, lights) => void (lamps = paintLights(world, [...lights, fire], SUN, new THREE.Color(1.3, 1.1, 0.82))),
+    post: { glow: 1, shafts: 0.5, sun: SUN },
+    // Less detail: fewer blades of grass and leaves, bigger to make up for them.
+    detail(level) {
+      grass.detail(level)
+      for (const [geo, n] of [[crownLeaves, 64], [bushLeaves, 26]] as const) geo.setDrawRange(0, Math.round(n * [1, 0.5, 0.33][level]) * 6)
+      dabs.uniforms.leafScale.value = [1, 1.3, 1.5][level]
+    },
     update(t, eye) {
       const reach = ((group.parent as THREE.Scene | null)?.fog as THREE.Fog | undefined)?.far ?? 100
       for (const { mesh, far, x, z } of hidden) {
@@ -1161,7 +1087,64 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       beacon.visible = t % 1.6 < 0.4
       fire.intensity = 3.5 + Math.sin(t * 8) * 0.6 + Math.sin(t * 19) * 0.4 + Math.sin(t * 31) * 0.3 // with the flames
       flameTime.value = t
+      lamps?.update()
+      sun.position.copy(SUN).multiplyScalar(90).add(eye)
       river.update(eye)
     },
   }
 }
+
+// The jungle's sky (kit.ts skybox: vec3 sky(vec3 d), linear, d a unit direction, y up). Blue overhead, paler and hazier
+// down to the horizon, brighter round the sun. Clouds: noise on a level layer overhead, so toward the horizon they're
+// smaller and closer together and their bottoms line up; more of them low down, thinning into the haze. Three tones:
+// lit white where they face the sun, rose in their bodies, blue-grey underneath where they're thick. Then the ridges
+// and the treeline (premultiplied) over it. Uniforms: sun (toward it), ridges (the canvas).
+const JUNGLE_SKY = /* glsl */ `
+  #define PI 3.14159265
+  uniform vec3 sun;
+  uniform sampler2D ridges;
+  // hashes without sin(): the same pattern on every GPU
+  float h12(vec2 p) { vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  float vnoise(vec2 x) {
+    vec2 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), f.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++) {
+      s += a * vnoise(p);
+      p = p * 2.03 + vec2(1.7, 9.2);
+      a *= 0.5;
+    }
+    return s / 0.96875;
+  }
+  vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
+  vec3 sky(vec3 d) {
+    float up = clamp(d.y, -1.0, 1.0);
+    float g = 1.0 - asin(max(up, 0.0)) / (PI * 0.5); // 0 overhead, 1 at the horizon
+    vec3 top = lin(vec3(0.133, 0.361, 0.612)), mid = lin(vec3(0.353, 0.561, 0.769)), low = lin(vec3(0.576, 0.714, 0.784)), haze = lin(vec3(0.529, 0.655, 0.675));
+    vec3 c = g < 0.55 ? mix(top, mid, g / 0.55) : g < 0.9 ? mix(mid, low, (g - 0.55) / 0.35) : mix(low, haze, (g - 0.9) / 0.1);
+    if (up < 0.0) c = haze;
+    float a = acos(clamp(dot(d, sun), -1.0, 1.0)); // radians from the sun
+    vec3 warm = lin(vec3(1.0, 0.95, 0.82));
+    c += warm * (0.75 * smoothstep(0.09, 0.0, a) + 0.3 * pow(max(1.0 - a / 1.06, 0.0), 2.5));
+    if (up > 0.015) {
+      vec2 q = d.xz / up * 0.4 + vec2(3.1, 7.7); // where the view meets the cloud layer
+      float n = fbm(q);
+      float cover = mix(0.6, 0.47, smoothstep(0.45, 0.04, up));
+      float body = smoothstep(cover, cover + 0.16, n);
+      if (body > 0.0) {
+        vec2 toSun = sun.xz / max(length(sun.xz), 1e-4);
+        float lit = clamp((n - fbm(q + toSun * 0.12)) * 7.0 + 0.45, 0.0, 1.0); // thinning toward the sun: its lit side
+        float thick = smoothstep(cover + 0.05, cover + 0.4, n);
+        vec3 cc = mix(lin(vec3(0.96, 0.86, 0.84)), lin(vec3(0.62, 0.68, 0.8)), thick * (1.0 - lit));
+        cc = mix(cc, lin(vec3(1.0, 0.99, 0.95)), lit * lit);
+        cc += warm * 0.25 * pow(max(dot(d, sun), 0.0), 8.0); // lined with light round the sun
+        c = mix(c, cc, body * smoothstep(0.015, 0.12, up) * 0.95);
+      }
+    }
+    c = mix(c, lin(vec3(1.0, 0.99, 0.95)), smoothstep(0.036, 0.03, a)); // the sun's disc
+    vec4 r = textureLod(ridges, vec2(atan(d.z, d.x + 1e-7) / (2.0 * PI) + 0.5, asin(up) / PI + 0.5), 0.0);
+    return c * (1.0 - r.a) + r.rgb;
+  }`

@@ -13,7 +13,7 @@ import { AIRLOCKS, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
-import { GRADES, adaptive, finishPass, tameBloom } from './post'
+import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
 import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
 import { Dock } from './dock'
 import { intro, outro, skipStory, stopStory, storyFrame, storyOn } from './story'
@@ -89,6 +89,18 @@ finish.needsSwap = true // into the second buffer, for FXAA (two swaps a frame: 
 composer.addPass(finish)
 composer.addPass(new FXAAPass())
 const quality = adaptive(renderer, composer)
+// A painted map (the jungle) has no bloom: its glow comes from the scene's own mip levels, in the finish (post.ts). The
+// scene's buffer keeps its mip levels only then (the GPU makes them each time it's drawn into).
+function painted(on: boolean) {
+  bloom.enabled = !on
+  const t = composer.readBuffer.texture // the scene's, at the start of a frame
+  if (t.generateMipmaps === on) return
+  t.generateMipmaps = on
+  t.minFilter = on ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
+  composer.readBuffer.dispose() // made again, with or without room for them, when next drawn into
+}
+const sunAt = new THREE.Vector3()
+const levels = detail(level => (world.detail(level), shadowsChanged(), showDetail())) // the grass and leaves; their shadows with them
 
 let exertion = 0 // 0..1: how hard you're breathing in the suit
 let wasAloft = false
@@ -167,6 +179,11 @@ function load(id: MapId) {
   finish.uniforms.gain.value.set(...g.gain)
   finish.uniforms.saturation.value = g.saturation
   finish.uniforms.contrast.value = g.contrast
+  painted(!!world.post)
+  finish.uniforms.glow.value = world.post?.glow ?? 0
+  finish.uniforms.shafts.value = 0
+  world.detail(levels.level)
+  levels.reset()
   fog.color.setHex(world.sky)
   haze.setHex(world.sky)
   document.body.dataset.map = id // UI accent colors
@@ -218,6 +235,14 @@ addEventListener('resize', () => {
 // HUD
 const $ = (id: string) => document.getElementById(id)!
 const overlay = $('overlay')
+// The menu's Detail button: Auto, High, Medium, Low, round again. On Auto it shows the level it has settled on.
+const LEVELS = ['High', 'Medium', 'Low']
+const PICKS: Pick[] = ['auto', 0, 1, 2]
+function showDetail() {
+  $('detail').textContent = `Detail: ${levels.pick === 'auto' ? `Auto (${LEVELS[levels.level]})` : LEVELS[levels.pick]}`
+}
+$('detail').onclick = () => (levels.choose(PICKS[(PICKS.indexOf(levels.pick) + 1) % PICKS.length]), showDetail())
+showDetail()
 const prompt = $('prompt')
 const crosshair = $('crosshair')
 // Called every frame: only touch the DOM on a change, or the page re-lays out the HUD each frame.
@@ -569,6 +594,7 @@ renderer.setAnimationLoop(t => {
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
   if (last && t - last < (!overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting' ? 30 : 10)) return
   if (last) quality.tick(t - last)
+  if (last && state?.phase === 'playing' && overlay.hidden) levels.tick(t - last)
   finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
   last = t
@@ -691,6 +717,12 @@ renderer.setAnimationLoop(t => {
   const nextFar = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
   if (Math.abs(nextFar - camera.far) > 0.5) (camera.far = nextFar), camera.updateProjectionMatrix()
 
+  // The sun on the screen, for the shafts of light streaming from it (only while you're looking its way).
+  if (world.post) {
+    sunAt.copy(world.post.sun).multiplyScalar(1000).add(camera.position).project(camera)
+    finish.uniforms.sun.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5)
+    finish.uniforms.shafts.value = world.post.shafts * THREE.MathUtils.smoothstep(camera.getWorldDirection(gaze).dot(world.post.sun), 0.25, 0.8)
+  }
   updateAvatars(dt, t / 1000)
   veil(dock.active && !dock.scoping ? dock.at : undefined)
   world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
@@ -717,7 +749,7 @@ renderer.setAnimationLoop(t => {
 
 setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
 
-if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, dock, useStation, debug: () => ({ map, state }) }) // console debugging
+if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, levels, dock, useStation, debug: () => ({ map, state }) }) // console debugging
 
 // Multiplayer
 let klaxon: AudioBufferSourceNode | undefined // meltdown alarm loop

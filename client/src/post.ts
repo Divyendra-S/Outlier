@@ -78,6 +78,9 @@ export function finishPass(exposure: number) {
       contrast: { value: 1 },
       lift: { value: new THREE.Vector3() },
       gain: { value: new THREE.Vector3(1, 1, 1) },
+      glow: { value: 0 }, // a painted map's glow, from the frame's mip levels (0: none, bloom does it)
+      shafts: { value: 0 }, // and its shafts of sunlight, this strong right now (0 with the sun behind you)
+      sun: { value: new THREE.Vector2() }, // where the sun is on the screen (0..1, may be off it)
     },
     vertexShader: /* glsl */ `
       precision highp float;
@@ -92,14 +95,21 @@ export function finishPass(exposure: number) {
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform sampler2D tDiffuse, frostMap;
-      uniform float time, grain, darkness, aberration, saturation, contrast, mist, frost, aspect;
+      uniform float time, grain, darkness, aberration, saturation, contrast, mist, frost, aspect, glow, shafts;
       uniform vec3 lift, gain;
+      uniform vec2 sun;
       in vec2 vUv;
       out vec4 fragColor;
       #define texture2D texture
       #include <tonemapping_pars_fragment>
       #include <colorspace_pars_fragment>
       float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+      // The frame, blurred: one of its mip levels, a broken pixel in it (NaN, infinite) made nothing and a pinprick
+      // capped, as bloom's input is (or a whole block of the blur goes black).
+      vec3 blurred(vec2 uv, float level) {
+        vec3 m = textureLod(tDiffuse, uv, level).rgb;
+        return all(greaterThanEqual(m, vec3(0.0))) && all(lessThanEqual(m, vec3(65000.0))) ? min(m, vec3(32.0)) : vec3(0.0);
+      }
       void main() {
         vec2 d = vUv - 0.5;
         float r2 = dot(d, d);
@@ -124,6 +134,26 @@ export function finishPass(exposure: number) {
         // A broken pixel (a NaN or an infinity out of some shader) would be black, or worse; make it nothing instead.
         // (Compared, not isnan(): a GPU compiling for speed may assume there are no NaNs and drop that test.)
         if (!(all(greaterThanEqual(c, vec3(0.0))) && all(lessThanEqual(c, vec3(65000.0))))) c = vec3(0.0);
+        // Glow without a bloom chain: what's over the threshold in five ever blurrier copies of the frame (its mip
+        // levels, which the GPU makes as it's drawn), the wider ones counting more.
+        if (glow > 0.0) {
+          vec3 g = vec3(0.0);
+          for (int i = 2; i <= 6; i++) g += max(blurred(vUv, float(i)) - 0.9, 0.0) * (i < 4 ? 0.14 : 0.22);
+          c += g * glow;
+        }
+        // Shafts of sunlight: the bright sky toward the sun, gathered along the way there (24 steps, in a blurred copy),
+        // so it streams through the gaps in the leaves.
+        if (shafts > 0.0) {
+          vec2 dv = (sun - vUv) / 24.0, p = vUv + dv * rand(vUv + time); // a random start: no banding
+          vec3 s = vec3(0.0);
+          float fall = 1.0;
+          for (int i = 0; i < 24; i++) {
+            s += max(blurred(p, 3.0) - 0.75, 0.0) * fall;
+            fall *= 0.93;
+            p += dv;
+          }
+          c += s * (shafts / 24.0) * vec3(1.0, 0.9, 0.72);
+        }
         c = sRGBTransferOETF(vec4(ACESFilmicToneMapping(max(c, 0.0)), 1.0)).rgb;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(vec3(l), c, saturation);
@@ -154,7 +184,7 @@ export function tameBloom(bloom: UnrealBloomPass) {
 }
 
 // Keeps the frame rate up: renders fewer pixels while frames run slow, more again once there's room.
-// The steps run from the screen's own resolution (at most 1.5x: with MSAA on, more is hard to tell apart) down to
+// The steps run from the screen's own resolution (at most 1.5x: past that, more is hard to tell apart) down to
 // half of it. Under ~48 fps for a second or so we drop a step, then check it helped: if frames aren't quicker, the
 // pixels weren't the problem (the CPU is busy, say), so the step goes back. After 8 s at a steady 60 we try a step
 // up; one that proved too much is left alone for 30 s.
@@ -200,6 +230,92 @@ export function adaptive(renderer: THREE.WebGLRenderer, composer: EffectComposer
         level--
         apply()
       }
+    },
+  }
+}
+
+// Detail: how much a map draws that it can do without (the jungle's grass and leaves): 0 all of it, 1 about half, 2 the
+// least. The player picks Auto or a fixed level (the Detail button in the menu); ?q=high|medium|low picks for this visit.
+// On Auto, a machine that can't hold its frames steps down: judged on the first second or so of play (straight to the
+// least if far too slow), then on every 50 frames, stepping down after two slow judgements running. After about 20 s at
+// a steady 60 it tries a step up; one that proves too much (slow again within ~10 s) doubles that wait, up to ~5 min.
+// The pick and Auto's level are remembered on this browser. apply is called with each new level.
+export type Pick = 'auto' | 0 | 1 | 2
+export function detail(apply: (level: number) => void) {
+  const KEY = 'outlier.detail' // Auto's level
+  const PICK = 'outlier.detail.pick'
+  const read = (key: string) => {
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return null // no storage (private window): judge it afresh
+    }
+  }
+  const write = (key: string, v: string) => {
+    try {
+      localStorage.setItem(key, v)
+    } catch {}
+  }
+  const learned = () => Math.min(2, Math.max(0, Number(read(KEY)) || 0))
+  const forced = ({ high: 0, medium: 1, low: 2 } as Record<string, 0 | 1 | 2 | undefined>)[new URLSearchParams(location.search).get('q') ?? '']
+  const saved = read(PICK)
+  let pick: Pick = forced ?? (saved === '0' || saved === '1' || saved === '2' ? (+saved as 0 | 1 | 2) : 'auto')
+  let level = pick === 'auto' ? learned() : pick
+  const times: number[] = []
+  let first = true
+  let slow = 0
+  let smooth = 0 // steady judgements running
+  let wait = 24 // steady judgements before a step up (~20 s)
+  let since = Infinity // judgements since the last step up
+  const set = (to: number) => {
+    level = to
+    write(KEY, String(level))
+    console.info(`Detail: ${['high', 'medium', 'low'][level]}`)
+    apply(level)
+  }
+  const reset = () => {
+    times.length = 0
+    first = true
+    slow = smooth = 0
+    since = Infinity
+  }
+  return {
+    get level() {
+      return level
+    },
+    get pick() {
+      return pick
+    },
+    // from the menu: Auto, or a fixed level
+    choose(to: Pick) {
+      pick = to
+      write(PICK, String(to))
+      reset()
+      const next = to === 'auto' ? learned() : to
+      if (next !== level) (level = next), apply(level)
+    },
+    // on a map change: judge its first frames afresh
+    reset,
+    // every frame of play, with how long it took (ms)
+    tick(ms: number) {
+      if (pick !== 'auto' || ms > 250) return // a hidden tab or a one-off hitch says nothing
+      times.push(ms)
+      if (times.length < (first ? 30 : 50)) return
+      const median = times.sort((a, b) => a - b)[times.length >> 1]
+      times.length = 0
+      since++
+      if (first && median > 34 && level < 2) return (first = false), set(2)
+      slow = median > 24 ? slow + 1 : 0
+      smooth = median < 17.5 ? smooth + 1 : 0
+      if (slow >= (first ? 1 : 2) && level < 2) {
+        if (since <= 12) wait = Math.min(wait * 2, 360) // the last step up was too much
+        slow = smooth = 0
+        set(level + 1)
+      } else if (smooth >= wait && level > 0) {
+        smooth = since = 0
+        set(level - 1)
+      }
+      first = false
     },
   }
 }

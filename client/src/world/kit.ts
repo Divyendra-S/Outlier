@@ -37,6 +37,13 @@ export interface Theme {
   light: number // room light intensity
   relief?: (x: number, z: number) => number // m added to the ground at a grid corner where no area is: hills and craters (0 next to any area)
   update?: (t: number, eye: THREE.Vector3, look: THREE.Vector3, suited: boolean) => void // animation, every frame: where you are and look, whether you're in a space suit
+  // The theme lights its rooms in its own shaders (painted.ts lamps()): world.ts hands it the finished world and the
+  // room lights, and doesn't add those to the scene. main.ts still dims and flickers them; the theme reads them back.
+  shade?: (group: THREE.Group, lights: THREE.PointLight[]) => void
+  // A painted map's after-pass (main.ts, post.ts): glow from the frame's own mip levels instead of bloom, and shafts of
+  // light from the sun (a unit vector toward it), each this strong.
+  post?: { glow: number; shafts: number; sun: THREE.Vector3 }
+  detail?: (level: number) => void // how much to draw that the map can do without: 0 all of it, 1, 2 the least (main.ts redraws the shadows after)
   wreck?: Wreck // a story map's helicopter
   cine?: { ship: THREE.Mesh[]; sky: THREE.Object3D; pad: [number, number]; ground: THREE.Material; earth: THREE.Vector3 } // the moon: what the ejection's launch shot reuses (launch.ts); earth: which way it hangs
 }
