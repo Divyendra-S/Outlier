@@ -87,6 +87,12 @@
       #colors button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 1px; }
       #colors button:disabled { opacity: 0.15; }
       #colors button.mine { opacity: 1; outline: 2px solid var(--ink); outline-offset: 3px; }
+      #skins { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+      #skins button { display: grid; gap: 4px; padding: 4px 4px 6px; border: 1px solid var(--rule); border-radius: 2px; background: #ffffff08; font: 600 10px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); cursor: pointer; }
+      #skins img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; display: block; background: #05070b; }
+      #skins button:hover:not(:disabled) { border-color: #ffffff55; color: var(--ink); }
+      #skins button.mine { border-color: var(--ink); color: var(--ink); background: #ffffff14; }
+      #skins button:disabled { opacity: 0.4; cursor: default; }
       /* Two rows, filled down then across: a third map sits past the right edge of the lobby, so the start buttons stay on screen. */
       #maps { display: grid; grid-template-columns: 100% 100%; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px; }
       @media (max-width: 1300px) { #maps { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
@@ -169,6 +175,8 @@
       #map .cmp.W { left: 4px; top: 50%; transform: translateY(-50%); }
       #map.big .cmp { font-size: 14px; }
       #map.venting .vent { opacity: 1; }
+      #map.big.venting { pointer-events: auto; } /* in a vent: click a room to go there */
+      #map.big.venting svg { cursor: pointer; }
       #map .pick line { stroke: var(--bad); stroke-width: 0.3px; }
       #map .pick circle { fill: none; stroke: var(--bad); stroke-width: 0.4px; }
       #map .pick .dot { fill: var(--bad); stroke: none; }
@@ -454,6 +462,8 @@
               <ol id="players"></ol>
               <p class="label" style="margin-top: 10px">Your color</p>
               <div id="colors"></div>
+              <p class="label" style="margin-top: 10px">Your character</p>
+              <div id="skins"></div>
             </div>
             <div>
               <p class="label">Map</p>

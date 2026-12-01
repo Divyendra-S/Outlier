@@ -117,6 +117,12 @@ Remote players are drawn 130 ms behind the server and interpolated, position and
 avatar's position or rotation straight from a server update; it will stutter at the server's 20 Hz. Feed the targets
 the interpolation reads.
 
+Players can look like one of the figures in `client/src/people/` (picked in the lobby, `figures.ts`): skinned glTF,
+fetched when someone in the room picks one, its shader warmed when it arrives (`onFigure` in `main.ts`). They came at
+300k triangles and 2048 px maps and were cut to 12–30k and 1024 px; keep any new one that light. A figure's skin is
+never raycast (an invisible capsule stands in), and its walk is its own clip, set from the stride, one `mixer.update(0)`
+a frame.
+
 ### Checking a change
 
 In the dev build (`npm run dev`), the browser console has `renderer`, `scene`, `composer` and `quality`:

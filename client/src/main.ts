@@ -11,6 +11,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
 import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
+import { figureSkins, onFigure, person } from './figures'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
@@ -26,7 +27,7 @@ import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
-import { adminMap, closeMap, mapMarks, mapOpen, mapVent, mapYou, showMap, toggleMap } from './ui/minimap'
+import { adminMap, closeMap, mapMarks, mapOpen, mapPoint, mapVent, mapYou, showMap, toggleMap } from './ui/minimap'
 import { ensureRadioMic, updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
 import { hash, useRenderer } from './world/kit'
@@ -227,15 +228,22 @@ function load(id: MapId) {
   shadowsChanged()
   // Build every shader the map needs now, off the main thread where the browser can, rather than the first time each
   // thing comes into view (a frozen frame, every time you turn a new corner). The crew's too: someone always walks in.
-  // (Into the composer's buffer, as they'll be drawn: a shader for the screen is another shader.)
-  const crew = character(id, 0xffffff, {})
-  crew.group.visible = false // compiled all the same, never drawn
-  scene.add(crew.group)
+  // (Into the composer's buffer, as they'll be drawn: a shader for the screen is another shader.) And the figures
+  // anyone has picked, so far.
+  warm([character(id, 0xffffff, {}), ...figureSkins().map(s => person(id, 0xffffff, {}, s))])
+}
+function warm(people: { group: THREE.Object3D }[]) {
+  for (const c of people) (c.group.visible = false), scene.add(c.group) // compiled all the same, never drawn
   renderer.setRenderTarget(composer.readBuffer)
   const ready = renderer.compileAsync(scene, camera)
   renderer.setRenderTarget(null)
-  ready.catch(() => {}).finally(() => scene.remove(crew.group))
+  ready.catch(() => {}).finally(() => people.forEach(c => scene.remove(c.group)))
 }
+// A figure someone picked has arrived: its shader built, then whoever picked it is drawn as it.
+onFigure(skin => {
+  warm([person(mapId, 0xffffff, {}, skin)])
+  if (state) syncAvatars(scene, state.players, state.map, state.you)
+})
 load('cyberpunk')
 
 // Your own forearms, drawn after the world over a cleared depth buffer so they never sink into walls.
@@ -308,6 +316,7 @@ $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0)))
 player.controls.addEventListener('unlock', () => {
   if (storyOn()) return skipStory() // Esc skips a cutscene
+  if (choosing()) return // we freed it, to pick a vent on the map
   // Esc at a console or over the big map closes that, not the game: no pause menu, a click takes the mouse back
   const closing = dock.active || mapOpen()
   leaveDock()
@@ -358,20 +367,48 @@ let report: string | undefined // a body I can report
 let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
 let vent = -1 // the vent I'm standing on (saboteurs)
-let pick: number | undefined // in a vent: the vent picked on the map to travel to
-// In a vent, Tab steps round the map's vents (clockwise from the north), shown on the big map; Space goes there.
-function pickVent(step: number) {
-  const hiding = state?.vent
-  if (hiding === undefined) return
-  const { W, D } = grid(map)
-  const ring = map.vents.map((_, i) => i).sort((a, b) => turn(map.vents[a]) - turn(map.vents[b]))
-  function turn(v: { x: number; z: number }) {
-    return (Math.atan2(v.x - W / 2, -(v.z - D / 2)) + 2 * Math.PI) % (2 * Math.PI)
-  }
-  pick = ring[(ring.indexOf(pick ?? hiding) + step + ring.length) % ring.length]
+let pick: number | undefined // in a vent: the vent under the cursor on the map
+// In a vent the big map opens with the mouse free: point at a room and its vent lights up, click and you're there (the
+// map closes, you're still in the vent). Tab opens it again; V climbs out.
+const choosing = () => state?.vent !== undefined && mapOpen()
+function chooseVent() {
+  if (state?.vent === undefined) return
   if (!mapOpen()) toggleMap()
-  mapVent(map.vents[hiding], map.vents[pick])
+  pick = undefined
+  mapVent(map.vents[state.vent])
+  player.controls.unlock()
 }
+function doneChoosing() {
+  closeMap()
+  if (!player.controls.isLocked && ingame()) relock()
+}
+// The vent in the room at a point on the map (or the nearest, a few metres off)
+function ventNear(p: { x: number; z: number }) {
+  const room = map.areas.find(a => a.name && a.name !== 'Hall' && !a.path && !a.kind && p.x >= a.x && p.x <= a.x + a.w && p.z >= a.z && p.z <= a.z + a.d)
+  const there = room ? map.vents.findIndex(v => v.room === room.name) : -1
+  if (there >= 0) return there
+  let best: number | undefined, near = 5
+  map.vents.forEach((v, i) => Math.hypot(v.x - p.x, v.z - p.z) < near && ((near = Math.hypot(v.x - p.x, v.z - p.z)), (best = i)))
+  return best
+}
+const mapBox = $('map-plan')
+mapBox.addEventListener('mousemove', e => {
+  if (!choosing()) return
+  const p = mapPoint(e.clientX, e.clientY)
+  const i = p && ventNear(p)
+  if (i === pick) return
+  pick = i === state!.vent ? undefined : i
+  mapVent(map.vents[state!.vent!], pick === undefined ? undefined : map.vents[pick])
+})
+mapBox.addEventListener('mouseleave', () => choosing() && ((pick = undefined), mapVent(map.vents[state!.vent!])))
+mapBox.addEventListener('click', e => {
+  if (!choosing()) return
+  const p = mapPoint(e.clientX, e.clientY)
+  const i = p && ventNear(p)
+  if (i === undefined || i === state!.vent) return
+  socket.emit('vent', i)
+  doneChoosing()
+})
 let screen: 'cams' | 'admin' | undefined // a monitor
 let ride: number[][] | undefined // the lift, and where it would carry me
 let rack = false // a rack of space suits
@@ -415,7 +452,7 @@ function aim() {
     relocking && !player.controls.isLocked ? 'Click to continue'
     : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
-    : hiding !== undefined ? (pick !== undefined && pick !== hiding ? `[Space] Go to ${map.vents[pick].room} · [Tab] Next room · [V] Climb out` : `${map.vents[hiding].room} vent · [Tab] Pick a room · [V] Climb out`)
+    : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : pick !== undefined ? `Click: go to ${map.vents[pick].room} · [V] Climb out` : 'Click a room to go there · [V] Climb out')
     : victim ? `[Q] Kill ${victim.name}`
     : report ? '[R] Report body'
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
@@ -638,13 +675,19 @@ const resume = () => {
 }
 addEventListener('keydown', e => {
   if (storyOn() && (e.code === 'Space' || e.code === 'Escape')) return e.preventDefault(), skipStory() // Space counts as a click: the lock takes
+  if (choosing() && !player.controls.isLocked) {
+    // the vent map, the mouse free: V climbs out, Tab or Esc closes it (still in the vent)
+    if (e.code === 'KeyV') socket.emit('vent', null)
+    if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), doneChoosing()
+    return
+  }
   if (e.code === 'Escape' && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
   if (e.code === 'Escape' && isCluesOpen()) return closeClues()
   if (e.code === 'Escape' && busy()) return resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (e.target instanceof HTMLInputElement) return
   if (!player.controls.isLocked) return
-  if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? pickVent(e.shiftKey ? -1 : 1) : toggleMap()
+  if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? chooseVent() : toggleMap()
   if (e.code === 'KeyT') flipVoice()
   if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
     if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
@@ -657,7 +700,6 @@ addEventListener('keydown', e => {
   const hiding = state?.vent
   if (hiding !== undefined) {
     if (e.code === 'KeyV') socket.emit('vent', null)
-    if (e.code === 'Space' && pick !== undefined && pick !== hiding) socket.emit('vent', pick)
     return
   }
   if (e.code === 'KeyV' && vent >= 0) socket.emit('vent', vent)
@@ -945,11 +987,10 @@ socket.on('room', r => {
   if ((r.doors && !old?.doors) || (old && r.vent !== old.vent)) play('clank') // doors slam; your vent lid
   if (r.vent !== old?.vent) {
     // Into a vent: the big map opens to pick where to go. Out of one: it closes.
-    if (r.vent !== undefined && old?.vent === undefined && !mapOpen()) toggleMap()
-    if (r.vent === undefined && old?.vent !== undefined) closeMap()
-    pick = r.vent
-    mapVent(r.vent === undefined ? undefined : map.vents[r.vent], r.vent === undefined ? undefined : map.vents[r.vent])
     document.body.classList.toggle('venting', r.vent !== undefined)
+    if (r.vent !== undefined && old?.vent === undefined) chooseVent()
+    if (r.vent === undefined && old?.vent !== undefined) doneChoosing(), mapVent()
+    if (r.vent !== undefined && old?.vent !== undefined) (pick = undefined), mapVent(map.vents[r.vent]) // arrived
   }
   if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s) dock.active ? leaveDock() : taskOpen() && resume() // someone else fixed it
   if (r.phase !== prev) announce(r, prev)

@@ -6,6 +6,9 @@ export const MAX_PLAYERS = 10
 export const MIN_PLAYERS = 3 // override on the server with MIN_PLAYERS=1 for solo testing
 // red, blue, green, yellow, purple, orange, cyan, pink, white, brown
 export const COLORS = [0xe53935, 0x1e88e5, 0x43a047, 0xfdd835, 0x8e24aa, 0xfb8c00, 0x00acc1, 0xf06292, 0xeeeeee, 0x6d4c41]
+// Who you look like to the others: the crew (built in code, client/src/character.ts) or one of the figures in
+// client/src/people/. Picked in the lobby; any number of players can be the same one.
+export const SKINS = ['crew', 'astronaut', 'wizard', 'ninja', 'knight', 'cyborg'] as const
 
 export const REACH = 2 // m along your aim, to use a panel
 export const INTRO_MS = 9000 // a story map's opening cutscene (the crash): nobody moves, kills or calls a meeting till it's over
@@ -61,6 +64,7 @@ export interface PlayerInfo {
   id: string
   name: string
   color: number // index into COLORS
+  skin?: number // index into SKINS (none: the crew)
   // Only set when the viewer is allowed to know: saboteurs see each other, ghosts see ghosts, everyone at game over.
   saboteur?: boolean
   dead?: boolean
@@ -89,6 +93,7 @@ export interface Body {
   x: number
   z: number
   color: number
+  skin?: number // index into SKINS: the body looks like they did
   cause?: Death // not a kill: caught out in a flare, or in a breached module without a suit
 }
 export interface RadioState {
@@ -205,6 +210,7 @@ export interface ServerToClient {
 export interface ClientToServer {
   join: (code: string | null, name: string, ack: (error?: string) => void) => void // null code = create a room
   color: (color: number) => void
+  skin: (skin: number) => void // index into SKINS, in the lobby
   map: (map: MapId) => void // host, in the lobby
   settings: (s: Partial<Settings>) => void // host, in the lobby
   move: (x: number, z: number, yaw: number, air?: number, suit?: boolean) => void

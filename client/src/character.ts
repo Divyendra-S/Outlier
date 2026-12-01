@@ -154,8 +154,9 @@ function rig(style: MapId): Rig {
 
 // The crew material: a MeshStandardMaterial whose color, roughness, metalness and glow come from the geometry (parts
 // marked `tint` take the material's color: the player's), plus a rim light.
-const rim = { value: new THREE.Color() }
+export const rim = { value: new THREE.Color() }
 let env: THREE.Texture | null = null
+export const sky = () => env // the map's sky, for the figures' sheen (figures.ts)
 function crewMat(color: number) {
   const m = new THREE.MeshStandardMaterial({ color, vertexColors: true, envMap: env, envMapIntensity: 0.3 })
   m.onBeforeCompile = s => {
@@ -189,6 +190,11 @@ const blobMat = (() => {
   g.fillRect(0, 0, 64, 64)
   return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
 })()
+export function shadowBlob() {
+  const blob = new THREE.Mesh(blobGeo, blobMat)
+  blob.raycast = () => {} // not something to aim at
+  return blob
+}
 
 // Your own arms (made once) follow the map: its sky in their sheen, its colors on the wrist screen, its light on them.
 const wrists: THREE.MeshBasicMaterial[] = []
@@ -228,7 +234,7 @@ function itemMesh(kind: Item): THREE.Object3D {
   return items.get(kind)!()
 }
 // Put an item in a hand (the joint it hangs from), or take it away.
-function holder(hand: THREE.Object3D, at: THREE.Vector3) {
+export function holder(hand: THREE.Object3D, at: THREE.Vector3) {
   let kind: Item | undefined, held: THREE.Object3D | undefined
   return (k?: Item) => {
     if (k === kind) return
@@ -283,11 +289,13 @@ export function character(style: MapId, color: number, data: object) {
     add(r.bubble, bubble, eva).castShadow = false
     mats.push(bubble)
   }
-  const blob = new THREE.Mesh(blobGeo, blobMat)
-  blob.raycast = () => {} // not something to aim at
+  const blob = shadowBlob()
   group.add(blob)
   return {
     group, root, spine, head, legs, arms, eyes, blob, suit: body, mats,
+    anim: undefined as ((phase: number, amount: number, t: number) => void) | undefined, // a figure's own walk (figures.ts)
+    sit: undefined as (() => void) | undefined, // a figure sitting down (the crew bend their legs: story.ts)
+    lie: 0.28, // m: how high a body's middle lies off the floor (on the backpack)
     carry: holder(arms[1], new THREE.Vector3(0, -0.66, -0.07)), // in the right hand
     seed: Math.random() * 10,
     suited: (on: boolean) => void (eva.visible = on),
@@ -299,6 +307,7 @@ export function character(style: MapId, color: number, data: object) {
 // Walk cycle: `phase` advances with distance walked, `amount` (0..1) is how fast. At rest they breathe, look about and
 // blink. Straight legs swinging out would lift the feet off the floor, so the hips drop by as much: the walk's bob.
 export function pose(c: Character, phase: number, amount: number, t: number) {
+  if (c.anim) return c.anim(phase, amount, t)
   const s = Math.sin(phase) * 0.55 * amount
   c.legs[0].rotation.x = s
   c.legs[1].rotation.x = -s

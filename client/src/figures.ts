@@ -1,0 +1,134 @@
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
+import type { MapId } from '../../shared/maps'
+import { SKINS } from '../../shared/types'
+import { character, holder, rim, shadowBlob, sky, type Character } from './character'
+
+// Who else you can be (picked in the lobby, SKINS in shared/types.ts): Grab3D's figures in people/ (LICENSE.txt), all
+// on one 24-bone rig with a walk clip. A figure is fetched the first time someone in the room has picked it, and till
+// it's in they're drawn as the crew. Every copy shares its geometry and textures; each has its own material (a ghost
+// fades its own) and its own skeleton.
+//
+// The walk is their own clip, its time led by the distance walked (the crew's stride phase), so the feet keep up with
+// the ground at any speed; standing still is two of its frames half a step apart, mixed: left and right even out. No root motion, no clips playing
+// on their own: one mixer.update(0) per person a frame.
+
+export const SKIN_NAMES: Record<(typeof SKINS)[number], string> = { crew: 'Crew', astronaut: 'Astronaut', wizard: 'Wizard', ninja: 'Ninja', knight: 'Knight', cyborg: 'Cyborg' }
+const URLS: Partial<Record<(typeof SKINS)[number], string>> = {
+  astronaut: new URL('./people/astronaut.glb', import.meta.url).href,
+  wizard: new URL('./people/wizard.glb', import.meta.url).href,
+  ninja: new URL('./people/ninja.glb', import.meta.url).href,
+  knight: new URL('./people/knight.glb', import.meta.url).href,
+  cyborg: new URL('./people/cyborg.glb', import.meta.url).href,
+}
+const TAU = Math.PI * 2
+export let STAND = 0 // standing: this frame of the walk's cycle and the one half a cycle on, half each
+
+type Template = { scene: THREE.Object3D; mat: THREE.MeshStandardMaterial; walk: THREE.AnimationClip; still: THREE.AnimationClip[] }
+const templates = new Map<number, Template>()
+const loading = new Set<number>()
+const loader = new GLTFLoader()
+let ready: (skin: number) => void = () => {}
+// Called when a figure has arrived: build anyone waiting for it.
+export const onFigure = (f: (skin: number) => void) => void (ready = f)
+export const hasFigure = (skin: number) => skin === 0 || templates.has(skin)
+export const figureSkins = () => [...templates.keys()]
+
+// Fetch a figure (once). Unknown or the crew: nothing to fetch.
+export function want(skin = 0) {
+  const url = URLS[SKINS[skin]]
+  if (!url || templates.has(skin) || loading.has(skin)) return
+  loading.add(skin)
+  loader.loadAsync(url).then(
+    gltf => {
+      let mat: THREE.MeshStandardMaterial | undefined
+      gltf.scene.traverse(o => {
+        if ((o as THREE.SkinnedMesh).isSkinnedMesh) mat = (o as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial
+      })
+      const walk = gltf.animations.find(a => a.name === 'walk')
+      if (!mat || !walk) return console.warn(`figure ${SKINS[skin]}: no skinned mesh or walk clip`)
+      templates.set(skin, { scene: gltf.scene, mat, walk, still: [walk.clone(), walk.clone()] })
+      ready(skin)
+    },
+    err => (loading.delete(skin), console.warn(`figure ${SKINS[skin]}:`, err)),
+  )
+}
+
+// Their edges catch the map's rim light, as the crew's do: people stand out against a dark room.
+function rimLight(s: THREE.WebGLProgramParametersWithUniforms) {
+  s.uniforms.rim = rim
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 rim;')
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\ntotalEmissiveRadiance += rim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);')
+}
+
+// What you aim at to kill or report them: skinned meshes test every triangle as posed, so they test none, and this
+// stands in. Never drawn, but rays still meet it.
+const hitGeo = new THREE.CapsuleGeometry(0.3, 1.15, 2, 8).translate(0, 0.88, 0)
+const hitMat = new THREE.MeshBasicMaterial({ visible: false })
+const SIT_HIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.5)
+const SIT_KNEE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.5)
+const nobody = new THREE.MeshStandardMaterial() // takes the player's color, as the crew's suit would: unused
+
+function figure(t: Template, data: object): Character {
+  const group = new THREE.Group()
+  const root = new THREE.Group()
+  group.add(root)
+  const model = SkeletonUtils.clone(t.scene)
+  model.rotation.y = Math.PI // they face +z, the crew -z
+  root.add(model)
+  const mat = t.mat.clone()
+  Object.assign(mat, { envMap: sky(), envMapIntensity: 0.3, onBeforeCompile: rimLight, customProgramCacheKey: () => 'figure' })
+  let hand: THREE.Object3D = model
+  const knees: THREE.Object3D[] = []
+  const hips: THREE.Object3D[] = []
+  model.traverse(o => {
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) Object.assign(o, { material: mat, raycast: () => {}, userData: data })
+    if (o.name === 'RightHand') hand = o
+    if (o.name.endsWith('UpLeg')) hips.push(o)
+    else if (o.name === 'LeftLeg' || o.name === 'RightLeg') knees.push(o)
+  })
+  const hit = new THREE.Mesh(hitGeo, hitMat)
+  hit.userData = data
+  root.add(hit)
+  // The bones are in centimetres (the armature is scaled down): hold things in metres
+  model.updateMatrixWorld(true)
+  const grip = new THREE.Group()
+  grip.scale.setScalar(1 / hand.getWorldScale(new THREE.Vector3()).x)
+  hand.add(grip)
+  const mixer = new THREE.AnimationMixer(model)
+  const walk = mixer.clipAction(t.walk).play()
+  const still = t.still.map((c, i) => Object.assign(mixer.clipAction(c).play(), { time: c.duration * ((STAND + i / 2) % 1) }))
+  const blob = shadowBlob()
+  group.add(blob)
+  const joint = () => new THREE.Group() // the crew's joints, which a figure doesn't have: posed for nothing
+  const anim = (phase: number, amount: number) => {
+    walk.time = (((phase / TAU) % 1) + 1) % 1 * t.walk.duration
+    walk.weight = amount
+    still[0].weight = still[1].weight = (1 - amount) / 2
+    mixer.update(0)
+  }
+  return {
+    group, root, spine: joint(), head: joint(), legs: [joint(), joint()], arms: [joint(), joint()], eyes: new THREE.Mesh(), blob, suit: nobody, mats: [mat],
+    anim,
+    // In a seat: thighs out level, shins down, the hips lowered to the crew's seat height. Held till they're posed again.
+    sit: () => {
+      anim(0, 0)
+      for (const b of hips) b.quaternion.multiply(SIT_HIP)
+      for (const b of knees) b.quaternion.multiply(SIT_KNEE)
+      root.position.y = -0.16
+    },
+    lie: 0.14,
+    carry: holder(grip, new THREE.Vector3(0, 0.1, 0.04)),
+    seed: Math.random() * 10,
+    suited: (_on: boolean) => {},
+    dead: () => void (blob.visible = false),
+  }
+}
+
+// Someone: as the figure they picked if it's here, else the crew.
+export function person(style: MapId, color: number, data: object, skin = 0): Character {
+  const t = templates.get(skin)
+  return t ? figure(t, data) : character(style, color, data)
+}

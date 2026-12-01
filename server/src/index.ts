@@ -120,6 +120,12 @@ io.on('connection', socket => {
     sync(room)
   })
 
+  socket.on('skin', skin => {
+    if (!room) return
+    room.setSkin(me, skin)
+    sync(room)
+  })
+
   socket.on('settings', s => {
     if (room?.setSettings(me, s)) sync(room)
   })

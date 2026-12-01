@@ -1,0 +1,28 @@
+The five figures in this folder are from Grab3D, all rigged on the same 24-bone skeleton, with walk and run clips:
+
+astronaut.glb: "Astronaut in Spacesuit", https://grab3d.com/models/characters/astronaut-in-spacesuit/
+wizard.glb:    "Wizard",                 https://grab3d.com/models/characters/wizard/
+ninja.glb:     "Ninja",                  https://grab3d.com/models/characters/ninja/
+knight.glb:    "Armored Knight",         https://grab3d.com/models/characters/armored-knight/
+cyborg.glb:    "Cyborg",                 https://grab3d.com/models/characters/cyborg/
+
+Downloaded 2026-12-01 (about 14 MB and 300,000 triangles each). Cut down for a room full of players: simplified
+to 12,000 triangles (the knight 20,000, the wizard 30,000), colour and normal maps resized from 2048 to 1024 px,
+metal/roughness to 512 px.
+
+Each came with the same licence file, which follows, unchanged.
+
+CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+
+To the extent possible under law, Grab3D has waived all copyright and related or neighboring rights to the
+3D models, textures and images in this package. This work is published from: Germany.
+
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+Origin / AI disclosure
+----------------------
+Method: AI-assisted (contains AI-generated content)
+Base mesh and textures generated with an AI image-to-3D tool (Meshy), then cleaned up, scaled, textured and
+checked in Blender.
+If your platform requires disclosure of AI-generated content (for example Steam), this asset counts as
+AI-assisted.
