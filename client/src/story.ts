@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import type { MapId } from '../../shared/maps'
 import { COLORS, INTRO_MS, type PlayerInfo } from '../../shared/types'
-import { STRIDE, character, pose, type Character, type hands } from './character'
+import { STRIDE, pose, type Character, type hands } from './character'
+import { person } from './figures'
 import { engine, play } from './sound'
 import { canvasTexture, type Wreck } from './world/kit'
 
@@ -49,6 +50,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z)
 const ease = (k: number) => THREE.MathUtils.smoothstep(k, 0, 1)
 const sitDown = (c: Character) => {
+  if (c.sit) return c.sit()
   for (const l of c.legs) l.rotation.x = 1.25 // legs out over the floor
   for (const a of c.arms) a.rotation.x = 0.55 // hands on the knees
 }
@@ -119,7 +121,7 @@ function cabin(players: PlayerInfo[], you: string, style: MapId) {
   // Everyone else in their seats, in seat order (the same for everyone).
   const crew = players.flatMap((p, i) => {
     if (p.id === you || i >= SEATS.length) return []
-    const c = character(style, COLORS[p.color], {})
+    const c = person(style, COLORS[p.color], {}, p.skin)
     sitDown(c)
     c.group.position.set(SEATS[i].x, -0.32, SEATS[i].z)
     c.group.rotation.y = facing(-SEATS[i].x, 0)
@@ -291,7 +293,7 @@ export function outro(o: {
   const set = new THREE.Group()
   o.scene.add(set)
   const people = cast.map((p, i) => {
-    const c = character(o.style, COLORS[p.color], {})
+    const c = person(o.style, COLORS[p.color], {}, p.skin)
     const a = 0.2 + (1.3 * i) / Math.max(1, cast.length - 1), r = o.crewWon ? 1.8 + (i % 2) * 0.7 : 2.6
     c.group.position.set(door.x + 0.6 + r * Math.cos(a), home.y, door.z + r * Math.sin(a) * 0.75)
     c.group.rotation.y = facing(door.x - c.group.position.x, door.z - c.group.position.z)

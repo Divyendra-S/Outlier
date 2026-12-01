@@ -589,7 +589,7 @@ export function showMap(m: GameMap) {
 const labels = new Map<string, SVGTextElement>()
 let pick: SVGGElement
 let picked: SVGTextElement | undefined
-// Saboteurs picking a vent to travel to: from the vent they're in, to the one picked (none: stop showing it)
+// Saboteurs picking a vent to travel to: from the vent they're in, to the one under the cursor (none: stop showing it)
 export function mapVent(from?: { x: number; z: number }, to?: { x: number; z: number; room: string }) {
   mapEl.classList.toggle('venting', !!from)
   picked?.classList.remove('picked')
@@ -614,6 +614,15 @@ export function mapMarks(tasks: { x: number; z: number }[], fixes: { x: number; 
     ...tasks.map(p => svg('circle', { cx: p.x, cy: p.z, r: 1.1, class: 'task' })),
     ...fixes.map(p => svg('circle', { cx: p.x, cy: p.z, r: 1.3, class: 'fix' })),
   )
+}
+// Where on the ground a point on the screen is, over the full-size map (none: off it)
+export function mapPoint(clientX: number, clientY: number) {
+  const s = box.querySelector('svg')
+  const m = s?.getScreenCTM()
+  if (!s || !m) return
+  const p = new DOMPoint(clientX, clientY).matrixTransform(m.inverse())
+  const { width, height } = s.viewBox.baseVal
+  return p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height ? { x: p.x, z: p.y } : undefined
 }
 export const toggleMap = () => document.getElementById('map')!.classList.toggle('big')
 export const mapOpen = () => document.getElementById('map')!.classList.contains('big')

@@ -113,7 +113,7 @@ test('kill: only a living saboteur, in range, off cooldown, on living crew', () 
   assert.equal(r.kill(sab, b, 20_000), 'Too far')
   assert.equal(r.kill(sab, a, 20_000), undefined)
   assert.equal(r.players.get(a)!.alive, false)
-  assert.deepEqual(r.bodies, [{ id: a, x: 11, z: 10, color: r.players.get(a)!.color }])
+  assert.deepEqual(r.bodies, [{ id: a, x: 11, z: 10, color: r.players.get(a)!.color, skin: 0 }])
   assert.equal(r.kill(sab, a, 60_000), 'Bad target') // already dead
   Object.assign(other, { x: 11, z: 10 })
   assert.equal(r.kill(sab, b, 21_000), 'Kill not ready') // cooldown restarted

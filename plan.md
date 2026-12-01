@@ -114,7 +114,7 @@ Every phase ends with something playable. We don't start a phase until the previ
 - **Done when:** a real 4-player social deduction round works end to end.
 
 ### Phase 5: Saboteur kit (2–3 days)
-- **Vents:** only saboteurs can use them. Inside one, Tab steps through the map's vent rooms on the big map, Space travels there, V climbs out.
+- **Vents:** only saboteurs can use them. Inside one, the big map opens with the mouse free: click a room to travel to its vent (the map closes, you stay in the vent), Tab opens the map again, V climbs out.
 - **Sabotage menu**, with a cooldown:
   - Lights: crew fog drops to about 3 m until someone fixes the switch panel.
   - Meltdown: a 45 s countdown. Two players have to hold two separate panels at the same time, or the saboteurs win.

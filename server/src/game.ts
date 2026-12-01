@@ -3,6 +3,7 @@ import {
   BREACH_MS,
   CODE_LEN,
   COLORS,
+  SKINS,
   DEFAULTS,
   DOORS_MS,
   INTRO_MS,
@@ -42,6 +43,7 @@ interface Player {
   id: string
   name: string
   color: number
+  skin: number // index into SKINS
   x: number
   z: number
   yaw: number
@@ -147,7 +149,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
+    const p = { id, name, color, skin: 0, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -170,6 +172,10 @@ export class Room {
     const p = this.players.get(id)
     if (!p || this.phase !== 'lobby' || !Number.isInteger(color) || color < 0 || color >= COLORS.length) return
     if (![...this.players.values()].some(o => o.color === color)) p.color = color
+  }
+  setSkin(id: string, skin: number) {
+    const p = this.players.get(id)
+    if (p && this.phase === 'lobby' && Number.isInteger(skin) && skin >= 0 && skin < SKINS.length) p.skin = skin
   }
 
   // Host, in the lobby. Everyone moves to the new map's table.
@@ -238,7 +244,7 @@ export class Room {
       const name = BOT_NAMES[i % BOT_NAMES.length] + (i < BOT_NAMES.length ? '' : ` ${(i / BOT_NAMES.length) | 0}`)
       if (taken.has(name)) continue
       this.join(`bot:${n++}`, name, now)
-      this.players.get(`bot:${n - 1}`)!.bot = true
+      Object.assign(this.players.get(`bot:${n - 1}`)!, { bot: true, skin: (Math.random() * SKINS.length) | 0 })
     }
     this.phase = 'playing'
     const ids = shuffle([...this.players.keys()])
@@ -314,7 +320,7 @@ export class Room {
     if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
     t.alive = false
     a.killAt = now + this.settings.killCooldown * 1000
-    this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color })
+    this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color, skin: t.skin })
     this.clueEvents.push({ at: now, x: t.x, z: t.z })
     this.log('kill', { a: id, b: targetId, x: t.x, z: t.z })
   }
@@ -323,7 +329,7 @@ export class Room {
   private die(p: Player, cause: Death) {
     p.alive = false
     p.vent = undefined
-    this.bodies.push({ id: p.id, x: p.x, z: p.z, color: p.color, cause })
+    this.bodies.push({ id: p.id, x: p.x, z: p.z, color: p.color, skin: p.skin, cause })
     this.deaths.push({ id: p.id, cause })
     this.log('death', { b: p.id, x: p.x, z: p.z, what: cause })
   }
@@ -797,7 +803,7 @@ export class Room {
     const result = m?.stage === 'result'
     const s = this.broken
     const players = [...this.players.values()].map(p => {
-      const info: PlayerInfo = { id: p.id, name: p.name, color: p.color, voice: p.voice, cam: p.cam, ...(p.bot && { bot: true }) }
+      const info: PlayerInfo = { id: p.id, name: p.name, color: p.color, skin: p.skin, voice: p.voice, cam: p.cam, ...(p.bot && { bot: true }) }
       if (seesRoles && this.saboteurs.has(p.id)) info.saboteur = true
       if ((seesDead || p === me || p.revealed) && !p.alive) info.dead = true
       return info

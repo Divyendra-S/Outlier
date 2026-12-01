@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { io, type Socket } from 'socket.io-client'
 import { MAPS, grid, type MapId } from '../../shared/maps'
 import { COLORS, SPEED, type Body, type ClientToServer, type PlayerInfo, type ServerToClient } from '../../shared/types'
-import { STRIDE, character, ghostly, pose, type Character } from './character'
+import { STRIDE, ghostly, pose, type Character } from './character'
+import { hasFigure, person, want } from './figures'
 import { play } from './sound'
 
 // A secret per tab (survives a refresh, not a new tab): the server gives you your seat back for 30 s after a drop.
@@ -17,7 +18,7 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 const DELAY = 130 // ms behind the server: absorbs 2-3 ticks of jitter without feeling laggy
 let clock: number | undefined // our clock minus the server's, smoothed against jitter
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
-type Avatar = { c: Character; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
+type Avatar = { c: Character; skin: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
@@ -56,13 +57,24 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
   for (const p of players) {
     if (p.id === you) continue
     let a = avatars.get(p.id)
-    if (!a) {
+    want(p.skin)
+    const skin = hasFigure(p.skin ?? 0) ? (p.skin ?? 0) : 0 // the crew till their figure has arrived
+    if (!a || a.skin !== skin) {
       const data = { id: p.id } // for aiming (kills)
-      const c = character(style, COLORS[p.color], data)
+      const c = person(style, COLORS[p.color], data, skin)
       c.group.add(nameTag(p.name, COLORS[p.color], data))
       c.group.visible = false // until its first position arrives
+      if (a) {
+        // their figure came in (or they picked another): the new one takes the old one's place
+        const old = a.c.group
+        c.group.position.copy(old.position), c.group.rotation.copy(old.rotation), (c.group.visible = old.visible)
+        c.suited(a.suit)
+        scene.remove(old)
+        Object.assign(a, { c, skin })
+      }
       scene.add(c.group)
-      avatars.set(p.id, (a = { c, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }))
+      a ??= { c, skin, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
+      avatars.set(p.id, a)
     }
     a.c.suit.color.setHex(COLORS[p.color])
     a.ghost = !!p.dead // other ghosts, as seen by a ghost
@@ -76,14 +88,16 @@ export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(
 export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
 
 // Bodies fall where the kill happened and lie there until the next meeting.
-type Corpse = { pivot: THREE.Group; fall: number; y: number }
+type Corpse = { pivot: THREE.Group; fall: number; y: number; lie: number }
 const bodies = new Map<string, Corpse>()
 export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body[] {
   const ids = new Set(list.map(b => b.id))
   for (const [id, b] of bodies) if (!ids.has(id)) scene.remove(b.pivot), bodies.delete(id)
   const added = list.filter(b => !bodies.has(b.id))
   for (const b of added) {
-    const c = character(style, COLORS[b.color], { body: b.id }) // for aiming (reports)
+    want(b.skin)
+    const c = person(style, COLORS[b.color], { body: b.id }, b.skin) // for aiming (reports)
+    c.anim?.(1.3, 0.8, 0) // a figure: mid-stride, sprawled
     c.dead()
     c.legs[0].rotation.x = 0.3 // a knee up, one arm flung over the head, the other out to the side
     c.arms[1].rotation.x = 2.9
@@ -96,7 +110,7 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
     const y = grid(MAPS[style]).h(b.x, b.z) ?? 0
     pivot.position.set(b.x, y + 0.9, b.z)
     scene.add(pivot)
-    bodies.set(b.id, { pivot, fall: 0, y })
+    bodies.set(b.id, { pivot, fall: 0, y, lie: c.lie })
   }
   return added
 }
@@ -191,6 +205,6 @@ export function updateAvatars(dt: number, t: number) {
     b.fall = Math.min(1, b.fall + dt * 2.5)
     const e = b.fall * b.fall // falls faster and faster
     b.pivot.rotation.x = (Math.PI / 2) * e
-    b.pivot.position.y = b.y + 0.9 - 0.62 * e // lying on the backpack
+    b.pivot.position.y = b.y + 0.9 - (0.9 - b.lie) * e // lying on their back (the crew on the backpack)
   }
 }

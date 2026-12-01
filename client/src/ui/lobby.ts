@@ -1,5 +1,6 @@
 import { MAPS, type MapId } from '../../../shared/maps'
-import { COLORS, MAX_PLAYERS, SETTINGS, type RoomState, type Settings } from '../../../shared/types'
+import { COLORS, MAX_PLAYERS, SETTINGS, SKINS, type RoomState, type Settings } from '../../../shared/types'
+import { SKIN_NAMES } from '../figures'
 import { socket } from '../net'
 import { getAudioVolumes, setAudioVolume, type AudioCategory } from '../sound'
 import { listDevices, setDevices, toggleVoice, voiceOn } from '../voice'
@@ -20,6 +21,26 @@ const BLURB: Record<MapId, string> = {
 }
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
 const COLOR_NAMES = 'red blue green yellow purple orange cyan pink white brown'.split(' ') // same order as COLORS
+
+// Your character: remembered on this browser, and asked for again in every room you join.
+const store = (k: string, v?: string) => {
+  try {
+    return v === undefined ? localStorage.getItem(k) : (localStorage.setItem(k, v), v)
+  } catch {
+    return null
+  }
+}
+let mySkin = Math.max(0, SKINS.indexOf(store('skin') as (typeof SKINS)[number]))
+let asked = '' // the room and skin we last asked the server for
+const skinBtns = SKINS.map((id, i) => {
+  const b = document.createElement('button')
+  const img = Object.assign(document.createElement('img'), { src: new URL(`../people/${id}.webp`, import.meta.url).href, alt: '', loading: 'lazy' })
+  b.append(img, SKIN_NAMES[id])
+  b.title = SKIN_NAMES[id]
+  b.onclick = () => ((mySkin = i), store('skin', id), socket.emit('skin', i))
+  return b
+})
+$('skins').append(...skinBtns)
 
 const joinBtn = $<HTMLButtonElement>('join')
 const createBtn = $<HTMLButtonElement>('create')
@@ -190,6 +211,13 @@ export function renderRoom(r: RoomState) {
       return b
     }),
   )
+  const mine = r.players.find(p => p.id === r.you)
+  if (lobby && mine && (mine.skin ?? 0) !== mySkin && asked !== r.code + mySkin) (asked = r.code + mySkin), socket.emit('skin', mySkin)
+  skinBtns.forEach((b, i) => {
+    b.disabled = !lobby
+    b.classList.toggle('mine', (mine?.skin ?? 0) === i)
+    b.ariaPressed = String((mine?.skin ?? 0) === i)
+  })
   for (const c of cards) {
     c.ariaPressed = String(c.dataset.id === r.map)
     c.disabled = r.hostId !== r.you || r.phase !== 'lobby' // only the host picks
