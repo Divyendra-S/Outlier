@@ -204,8 +204,8 @@ export const MAPS: Record<MapId, GameMap> = {
       oval('Lookout', 0xe0b070, 80, 8.5, 4, 4, 18.5, 'bridge'), // a treehouse deck round a giant's trunk, over the canopy
       trail(1, [[71.6, 8.5, 4.5], ...arc(80, 8.5, 5, 180, -100, 4.5, 18.5, 18), ...arc(80, 8.5, 5, -100, -130, 18.5, 18.5, 3).slice(1)], 'bridge'), // radio - lookout, a stair spiralling up the trunk to a landing
       trail(1.6, [[38, 32], [39, 27]]), // camp - waterfall
-      trail(1.3, [[37, 20, 0], [33, 16, 2.5], [29, 11, 4.5]]), // waterfall - helipad, up the cliff
-      trail(1.2, [[33.5, 33, 0], [33.5, 28, 2.5], [29.5, 26, 4.5]], 'bridge'), // camp - treehouse, the ladder ramp
+      trail(1.3, [[37, 20, 0], [33.5, 16.5, 2.3], [30.3, 13.3, 4.5], [29, 12, 4.5]]), // waterfall - helipad, up the cliff, level with the pad before it gets there
+      trail(1.2, [[33.5, 32.5, 0], [33.5, 27.5, 2.5], [29.5, 26, 4.5]], 'bridge'), // camp - treehouse, the ladder ramp, from the camp's edge
       trail(1.2, [[26, 23, 4.5], [25, 13, 4.5]], 'bridge'), // treehouse - helipad, the canopy walk
       trail(1.4, [[15, 34], [21, 37]], 'cave'), // crystal cave - camp, through the mountain...
       trail(1.5, [[21, 37], [30, 38]]), // ...and out
@@ -217,7 +217,7 @@ export const MAPS: Record<MapId, GameMap> = {
       trail(1.6, [[40, 44], [41, 53]]), // camp - boathouse
       trail(1.3, [[46, 37, 0], [52, 34.5, 0.4], [58.5, 32, 0]], 'bridge'), // camp - lab, over the river
       trail(1.3, [[46, 58, 0], [52, 57.5, 0.3]], 'bridge'), // boathouse - temple, over the river...
-      trail(1.4, [[52, 57.5, 0.3], [58.5, 54, 2.5]]), // ...and up the temple steps
+      trail(1.4, [[52, 57.5, 0.3], [53.2, 56.9, 0.3], [57.4, 54.6, 2.5], [60, 53.4, 2.5]]), // ...and up the temple steps, level with the temple before they reach it
       trail(1.4, [[65, 35, 0], [65, 45, 2.5]]), // lab - temple, the north steps
       trail(1.4, [[66, 26, 0], [66, 20, 2], [64, 13.5, 4.5]]), // lab - radio, up the ridge
       trail(1.2, [[30, 7, 4.5], [58.5, 7.5, 4.5]], 'bridge'), // helipad - radio, the ridge boardwalk and the rope bridge
