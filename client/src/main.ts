@@ -13,7 +13,7 @@ import { AIRLOCKS, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
-import { GRADES, adaptive, finishPass, tameBloom } from './post'
+import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
 import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
 import { Dock } from './dock'
 import { intro, outro, skipStory, stopStory, storyFrame, storyOn } from './story'
@@ -57,6 +57,26 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
 THREE.ShaderChunk.common += '\nvec3 normalizeSafe( vec3 v ) { float l = dot( v, v ); return l > 1e-24 ? v * inversesqrt( l ) : vec3( 0.0, 0.0, 1.0 ); }\n'
 THREE.ShaderChunk.normal_vertex = THREE.ShaderChunk.normal_vertex.replace('vNormal = normalize( transformedNormal );', 'vNormal = normalizeSafe( transformedNormal );')
 THREE.ShaderChunk.normal_fragment_begin = THREE.ShaderChunk.normal_fragment_begin.replace('vec3 normal = normalize( cross( fdx, fdy ) );', 'vec3 normal = normalizeSafe( cross( fdx, fdy ) );').replace('vec3 normal = normalize( vNormal );', 'vec3 normal = normalizeSafe( vNormal );')
+// Past the fog's far end a pixel comes out the fog's colour however it's lit, and the camera sees well past it (up to
+// 100 m): give it that colour at once and skip its lighting, its shadow and the rest. After the cut-outs, so leaves and
+// fences keep their outline against the sky. FAR_AIR is the fog's colour there (painted.ts warms it toward the sun).
+THREE.ShaderChunk.alphahash_fragment += /* glsl */ `
+#if defined( USE_FOG ) && ! defined( FOG_EXP2 )
+  if ( vFogDepth >= fogFar ) {
+    #ifdef OPAQUE
+      diffuseColor.a = 1.0;
+    #endif
+    #ifdef FAR_AIR
+      gl_FragColor = vec4( FAR_AIR, diffuseColor.a );
+    #else
+      gl_FragColor = vec4( fogColor, diffuseColor.a );
+    #endif
+    #include <premultiplied_alpha_fragment>
+    #include <dithering_fragment>
+    return;
+  }
+#endif
+`
 document.body.append(renderer.domElement)
 useRenderer(renderer)
 
@@ -89,6 +109,18 @@ finish.needsSwap = true // into the second buffer, for FXAA (two swaps a frame: 
 composer.addPass(finish)
 composer.addPass(new FXAAPass())
 const quality = adaptive(renderer, composer)
+// A painted map (the jungle) has no bloom: its glow comes from the scene's own mip levels, in the finish (post.ts). The
+// scene's buffer keeps its mip levels only then (the GPU makes them each time it's drawn into).
+function painted(on: boolean) {
+  bloom.enabled = !on
+  const t = composer.readBuffer.texture // the scene's, at the start of a frame
+  if (t.generateMipmaps === on) return
+  t.generateMipmaps = on
+  t.minFilter = on ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter
+  composer.readBuffer.dispose() // made again, with or without room for them, when next drawn into
+}
+const sunAt = new THREE.Vector3()
+const levels = detail(level => (world.detail(level), shadowsChanged(), showDetail())) // the grass and leaves; their shadows with them
 
 let exertion = 0 // 0..1: how hard you're breathing in the suit
 let wasAloft = false
@@ -167,6 +199,11 @@ function load(id: MapId) {
   finish.uniforms.gain.value.set(...g.gain)
   finish.uniforms.saturation.value = g.saturation
   finish.uniforms.contrast.value = g.contrast
+  painted(!!world.post)
+  finish.uniforms.glow.value = world.post?.glow ?? 0
+  finish.uniforms.shafts.value = 0
+  world.detail(levels.level)
+  levels.reset()
   fog.color.setHex(world.sky)
   haze.setHex(world.sky)
   document.body.dataset.map = id // UI accent colors
@@ -180,6 +217,7 @@ function load(id: MapId) {
   const { h } = grid(map)
   camViews = map.cams.map(c => {
     const v = new THREE.PerspectiveCamera(80, 1, 0.05, 60)
+    v.layers.enable(1) // what's set aside past your own haze (the jungle's far trees) is still there on camera
     v.position.set(c.x, h(c.x, c.z)! + 2.7, c.z)
     v.lookAt(c.lx, h(c.lx, c.lz)! + 0.6, c.lz)
     return v
@@ -217,6 +255,14 @@ addEventListener('resize', () => {
 // HUD
 const $ = (id: string) => document.getElementById(id)!
 const overlay = $('overlay')
+// The menu's Detail button: Auto, High, Medium, Low, round again. On Auto it shows the level it has settled on.
+const LEVELS = ['High', 'Medium', 'Low']
+const PICKS: Pick[] = ['auto', 0, 1, 2]
+function showDetail() {
+  $('detail').textContent = `Detail: ${levels.pick === 'auto' ? `Auto (${LEVELS[levels.level]})` : LEVELS[levels.pick]}`
+}
+$('detail').onclick = () => (levels.choose(PICKS[(PICKS.indexOf(levels.pick) + 1) % PICKS.length]), showDetail())
+showDetail()
 const prompt = $('prompt')
 const crosshair = $('crosshair')
 // Called every frame: only touch the DOM on a change, or the page re-lays out the HUD each frame.
@@ -344,6 +390,16 @@ function aim() {
     : rack ? `[E] ${suited ? 'Hang up your space suit' : 'Put on a space suit'}`
     : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? `up to ${map.lift?.to ?? 'the sky deck'}` : 'down'}`
     : shut ? (lockout() ? 'Outer doors sealed: airlock lockout' : 'Vacuum outside: put on a space suit at the rack')
+    : state?.radio && playing && !me?.dead
+      ? s?.kind === 'comms'
+        ? 'RADIO · STATIC (comms down)'
+        : state.radio.deaf
+          ? 'RADIO · DEAD ZONE (no signal)'
+          : state.radio.tx === state.you
+            ? 'RADIO · TRANSMITTING [G]'
+            : state.radio.tx
+              ? `RADIO · ${state.players.find(p => p.id === state!.radio!.tx)?.name ?? 'Someone'} broadcasting`
+              : `RADIO · [G] Hold to talk (${state.radio.stage === 1 ? 'Duo · noisy' : 'Crew'})`
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
@@ -518,6 +574,7 @@ addEventListener('keydown', e => {
   if (!player.controls.isLocked) return
   if (e.code === 'Tab') return e.preventDefault(), toggleMap()
   if (e.code === 'KeyT') flipVoice()
+  if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') socket.emit('radioTx', true)
   if (dock.active) {
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) leaveDock()
     return
@@ -542,6 +599,12 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
   if (e.code === 'KeyQ' && victim) socket.emit('kill', victim.id), (punch = 1)
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
+})
+addEventListener('keyup', e => {
+  if (e.code === 'KeyG' && state?.radio) socket.emit('radioTx', false)
+})
+addEventListener('blur', () => {
+  if (state?.radio?.tx === state?.you) socket.emit('radioTx', false)
 })
 
 // The space suit: its helmet's visor at the edges of your view (misting as you breathe), big gloves. The airlock doors open for it.
@@ -568,6 +631,7 @@ renderer.setAnimationLoop(t => {
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
   if (last && t - last < (!overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting' ? 30 : 10)) return
   if (last) quality.tick(t - last)
+  if (last && state?.phase === 'playing' && overlay.hidden) levels.tick(t - last)
   finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
   last = t
@@ -685,11 +749,17 @@ renderer.setAnimationLoop(t => {
   fog.color.lerp(haze, ease)
   const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
   fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
-  fog.near = 2 + fog.far * 0.4 * high
+  fog.near = Math.max(2, fog.far * world.clear) + fog.far * 0.4 * high // where it starts: the map's own (only its far end is your vision)
   if (cutscene) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle: see down to it
   const nextFar = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
   if (Math.abs(nextFar - camera.far) > 0.5) (camera.far = nextFar), camera.updateProjectionMatrix()
 
+  // The sun on the screen, for the shafts of light streaming from it (only while you're looking its way).
+  if (world.post) {
+    sunAt.copy(world.post.sun).multiplyScalar(1000).add(camera.position).project(camera)
+    finish.uniforms.sun.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5)
+    finish.uniforms.shafts.value = world.post.shafts * THREE.MathUtils.smoothstep(camera.getWorldDirection(gaze).dot(world.post.sun), 0.25, 0.8)
+  }
   updateAvatars(dt, t / 1000)
   veil(dock.active && !dock.scoping ? dock.at : undefined)
   world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
@@ -716,7 +786,7 @@ renderer.setAnimationLoop(t => {
 
 setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
 
-if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, dock, useStation, debug: () => ({ map, state }) }) // console debugging
+if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, levels, dock, useStation, debug: () => ({ map, state }) }) // console debugging
 
 // Multiplayer
 let klaxon: AudioBufferSourceNode | undefined // meltdown alarm loop
@@ -743,7 +813,7 @@ socket.on('room', r => {
   if (me) arms.suit.color.setHex(COLORS[me.color])
   document.body.classList.toggle('ghost', player.ghost)
   const s = r.sabotage?.kind
-  haze.setHex(s === 'lights' ? 0x000000 : world.sky) // lights out: the haze goes black too
+  haze.setHex(s === 'lights' ? world.mist : world.sky) // lights out: the haze goes black too (in the jungle by day, a thick fog rolls in)
   visionGoal = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.

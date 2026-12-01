@@ -161,7 +161,7 @@ export function buildWorld(id: MapId) {
     const light = new THREE.PointLight(a.color, theme.light, Math.max(a.w, a.d), 1) // range-capped: no shadows, so keep light from leaking through walls; decay 1 reaches the walls of a big room
     light.position.set(a.x + a.w / 2, a.y + (a.kind === 'cave' ? 2.4 : 2.8), a.z + a.d / 2)
     light.userData = { color: a.color, intensity: theme.light, room: a.name, lock: a.zone === 'lock' }
-    group.add(light)
+    if (!theme.shade) group.add(light) // else the theme draws it itself
     return light
   })
   // and the theme's own lamps that go out with them: any light it gave a color and intensity to go back to
@@ -175,12 +175,23 @@ export function buildWorld(id: MapId) {
   const r = Math.hypot(W, D) / 2 + 2 // the whole map, whichever way the light comes from
   Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 200 })
   s.camera.updateProjectionMatrix()
+  s.camera.layers.enableAll() // and everything on other layers (set aside past the haze, as the jungle's far trees): a redraw keeps their shadows
   s.bias = -0.0005
   s.normalBias = 0.03
   s.radius = 2.5 // soft edges: the same five taps, spread wider
   group.add(moon, moon.target)
 
-  const consoleGeo = new THREE.BoxGeometry(1.2, 1, 0.7).translate(0, 0.5, 0)
+  // A console: a cabinet on a recessed plinth, a deck with a lip round the screen, grips at the ends and vent slats
+  // front and back, all in the map's metal (one mesh, which is also what you bump into).
+  const part = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z)
+  const consoleGeo = mergeGeometries([
+    part(1, 0.1, 0.5, 0, 0, 0), // plinth
+    part(1.2, 0.8, 0.7, 0, 0.1, 0), // cabinet
+    part(1.28, 0.07, 0.78, 0, 0.9, 0), // deck
+    ...[-1, 1].flatMap(s => [part(1.1, 0.05, 0.05, 0, 0.97, s * 0.3), part(0.05, 0.05, 0.55, s * 0.575, 0.97, 0)]), // lip round the screen
+    ...[-1, 1].map(s => part(0.04, 0.05, 0.4, s * 0.63, 0.62, 0)), // grips
+    ...[-1, 1].flatMap(s => [0.3, 0.38, 0.46, 0.54].map(y => part(0.7, 0.025, 0.02, 0, y, s * 0.355))), // vents
+  ])
   // A chevron floating over a console you should use; past the fog, so you can spot it down a hall.
   const chevron = canvasTexture(64, 64, g => {
     g.fillStyle = '#fff'
@@ -191,10 +202,36 @@ export function buildWorld(id: MapId) {
     g.lineTo(32, 26)
     g.fill()
   })
-  const screenGeo = new THREE.BoxGeometry(1, 0.04, 0.5)
+  // Its screen, and a light strip round the foot of the cabinet in the same colour (both lit up for your own tasks): a
+  // readout of a grid, a trace and level bars, brightest at the frame. The strip takes the frame's colour.
+  const screenTex = canvasTexture(256, 128, g => {
+    g.fillStyle = '#8c8c8c'
+    g.fillRect(0, 0, 256, 128)
+    g.fillStyle = '#ffffff40'
+    for (let x = 24; x < 160; x += 16) g.fillRect(x, 16, 1, 96)
+    for (let y = 24; y < 112; y += 16) g.fillRect(16, y, 148, 1)
+    g.strokeStyle = '#fff'
+    g.lineWidth = 3
+    g.beginPath()
+    for (let x = 16; x <= 164; x += 4) g.lineTo(x, 64 - Math.sin(x / 9) * 22 * Math.sin(x / 41))
+    g.stroke()
+    g.fillStyle = '#fff'
+    for (let i = 0; i < 4; i++) g.fillRect(180 + i * 16, 108 - [60, 36, 76, 48][i], 10, [60, 36, 76, 48][i])
+    g.lineWidth = 8
+    g.strokeRect(4, 4, 248, 120)
+  })
+  const strip = (w: number, d: number, x: number, z: number) => {
+    const b = new THREE.BoxGeometry(w, 0.025, d).translate(x, 0.13, z)
+    b.attributes.uv.array.fill(0.012) // in the frame
+    return b
+  }
+  const screenGeo = mergeGeometries([
+    new THREE.BoxGeometry(1.05, 0.03, 0.55).translate(0, -0.035, 0), // the screen sits on the deck (it's placed 1.02 up)
+    ...[-1, 1].flatMap(s => [strip(1.21, 0.01, 0, s * 0.352), strip(0.01, 0.71, s * 0.602, 0)].map(b => b.translate(0, -1.02, 0))),
+  ])
   const addConsole = (x: number, z: number, color: number, data: object) => {
     const y = h(x, z) ?? 0
-    const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ color }))
+    const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ color, map: screenTex }))
     screen.position.set(x, y + 1.02, z)
     const body = new THREE.Mesh(consoleGeo, theme.metal)
     body.position.set(x, y, z)
@@ -208,7 +245,91 @@ export function buildWorld(id: MapId) {
     return body
   }
   // Task consoles; main.ts brightens the screens of your own unfinished tasks.
-  const consoles = m.stations.map(({ x, z }, station) => addConsole(x, z, at(x | 0, z | 0)!.color, { station }))
+  const propMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x6b4c2e, roughness: 0.85, metalness: 0.1 }) : theme.metal
+  const stoneMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x646058, roughness: 0.92, metalness: 0.05 }) : theme.metal
+  const metalMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x4d5650, roughness: 0.55, metalness: 0.55 }) : theme.metal
+  const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g)
+  const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, seg = 10) =>
+    flat(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y + h / 2, z))
+  const bx = (w: number, h: number, d: number, x: number, y: number, z: number) => flat(part(w, h, d, x, y, z))
+  const jungleProps = id === 'jungle' ? (() => {
+    const cache = new Map<string, { body: THREE.BufferGeometry; accent: THREE.BufferGeometry; mat: THREE.Material }>()
+    const make = (key: string, body: THREE.BufferGeometry[], accent: THREE.BufferGeometry[], mat: THREE.Material) =>
+      cache.set(key, { body: mergeGeometries(body)!, accent: mergeGeometries(accent)!, mat }).get(key)!
+    return (game: string) => {
+      const k = game === 'stoke' || game === 'pump' || game === 'fuel' || game === 'sluice' || game === 'chisel' || game === 'aim' || game === 'glyphs' || game === 'riddle' ? game : 'crate'
+      const hit = cache.get(k)
+      if (hit) return hit
+      if (k === 'stoke') return make(k, [
+        cyl(0.55, 0.62, 0.24, 0, 0, 0, 12),
+        cyl(0.06, 0.06, 0.7, -0.35, 0.2, 0, 6),
+        cyl(0.06, 0.06, 0.7, 0.35, 0.2, 0, 6),
+        bx(0.8, 0.06, 0.06, 0, 0.86, 0),
+        cyl(0.22, 0.16, 0.22, 0, 0.55, 0, 10),
+      ], [cyl(0.32, 0.38, 0.06, 0, 0.24, 0, 10)], stoneMat)
+      if (k === 'pump') return make(k, [
+        cyl(0.34, 0.34, 0.92, -0.18, 0, 0, 12),
+        bx(0.36, 0.48, 0.24, 0.28, 0, 0.05),
+        cyl(0.04, 0.04, 0.42, -0.18, 0.92, 0, 8),
+        bx(0.3, 0.05, 0.06, -0.05, 1.24, 0),
+      ], [bx(0.2, 0.06, 0.18, 0.28, 0.48, 0.05)], metalMat)
+      if (k === 'fuel') return make(k, [
+        bx(0.9, 0.88, 0.55, 0, 0, 0),
+        cyl(0.14, 0.16, 0.12, -0.1, 0.88, 0.06, 12),
+        bx(0.24, 0.08, 0.14, 0.25, 0.88, 0),
+      ], [cyl(0.1, 0.1, 0.04, -0.1, 0.98, 0.06, 12)], metalMat)
+      if (k === 'sluice') return make(k, [
+        bx(0.14, 1.1, 0.3, -0.42, 0, 0),
+        bx(0.14, 1.1, 0.3, 0.42, 0, 0),
+        bx(0.98, 0.12, 0.26, 0, 1.04, 0),
+        bx(0.7, 0.65, 0.12, 0, 0.1, 0),
+      ], [bx(0.54, 0.1, 0.16, 0, 0.78, 0)], propMat)
+      if (k === 'chisel') return make(k, [
+        cyl(0.45, 0.65, 0.88, 0, 0, 0, 7),
+        cyl(0.28, 0.42, 0.55, 0.32, 0, 0.15, 6),
+      ], [
+        flat(new THREE.ConeGeometry(0.1, 0.38, 5).rotateZ(-0.4).translate(-0.15, 0.95, 0.08)),
+        flat(new THREE.ConeGeometry(0.09, 0.34, 5).rotateZ(0.35).translate(0.14, 0.92, -0.05)),
+        flat(new THREE.ConeGeometry(0.08, 0.3, 5).rotateX(0.4).translate(0.02, 0.9, 0.18)),
+      ], stoneMat)
+      if (k === 'aim') return make(k, [
+        cyl(0.06, 0.08, 1.05, 0, 0, 0, 8),
+        bx(0.55, 0.06, 0.55, 0, 0.02, 0),
+        flat(new THREE.CylinderGeometry(0.07, 0.09, 0.68, 10).rotateX(Math.PI / 2 - 0.25).translate(0, 1.12, 0)),
+      ], [cyl(0.08, 0.08, 0.08, 0, 1.16, 0.28, 10)], metalMat)
+      if (k === 'glyphs') return make(k, [
+        bx(0.85, 0.2, 0.55, 0, 0, 0),
+        bx(0.65, 0.98, 0.32, 0, 0.2, 0),
+      ], [bx(0.52, 0.44, 0.34, 0, 0.62, 0)], stoneMat)
+      if (k === 'riddle') return make(k, [
+        bx(0.95, 0.72, 0.65, 0, 0, 0),
+        bx(1.02, 0.08, 0.72, 0, 0.72, 0),
+      ], [bx(0.46, 0.06, 0.34, 0, 0.8, 0)], propMat)
+      return make(k, [
+        bx(1.05, 0.76, 0.68, 0, 0, 0),
+        bx(1.12, 0.08, 0.74, 0, 0.76, 0),
+        bx(0.75, 0.2, 0.38, 0, 0.84, -0.08),
+      ], [bx(0.62, 0.08, 0.26, 0, 0.85, 0.16)], propMat)
+    }
+  })() : undefined
+  const consoles = m.stations.map(({ x, z, game }, station) => {
+    if (!jungleProps) return addConsole(x, z, at(x | 0, z | 0)!.color, { station })
+    const y = h(x, z) ?? 0
+    const p = jungleProps(game)
+    const color = at(x | 0, z | 0)!.color
+    const screen = new THREE.Mesh(p.accent, new THREE.MeshBasicMaterial({ color }))
+    screen.position.set(x, y, z)
+    const body = new THREE.Mesh(p.body, p.mat)
+    body.position.set(x, y, z)
+    const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevron, color: 0xffc43d, fog: false, depthWrite: false }))
+    marker.position.set(x, y + 2.0, z)
+    marker.scale.setScalar(0.5)
+    marker.visible = false
+    body.userData = { station, screen, color, marker, y }
+    colliders.add(body)
+    group.add(screen, marker)
+    return body
+  })
   // Sabotage fix panels; main.ts lights a panel up red while its system is down.
   const fixes = m.fixes.map(({ x, z }, fix) => addConsole(x, z, 0xff3355, { fix }))
   // The security camera monitor and the admin map table.
@@ -272,8 +393,9 @@ export function buildWorld(id: MapId) {
     for (const c of o.children) cast(c, off)
   }
   cast(group, false)
+  theme.shade?.(group, lights)
 
-  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine }
+  return { group, colliders, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, cine: theme.cine, post: theme.post, detail: theme.detail ?? (() => {}) }
 }
 
 // Free the GPU side of a world we're leaving.
@@ -282,8 +404,8 @@ export function dispose(o: THREE.Object3D) {
     if (c instanceof THREE.DirectionalLight) c.dispose() // its shadow map
     if (!(c instanceof THREE.Mesh || c instanceof THREE.Points || c instanceof THREE.LineSegments)) return
     c.geometry.dispose()
-    for (const mat of [c.material].flat() as THREE.Material[]) {
-      for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose()
+    for (const mat of [c.material, c.customDepthMaterial ?? []].flat() as THREE.Material[]) {
+      for (const v of [...Object.values(mat), ...(mat.userData.dispose ?? [])]) if (v instanceof THREE.Texture) v.dispose() // and textures only a shader reads (uniforms)
       mat.dispose()
     }
   })

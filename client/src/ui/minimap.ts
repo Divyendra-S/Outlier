@@ -498,7 +498,7 @@ function drawProps(g: SVGGElement, m: GameMap) {
   sp.append(
     svg('circle', { r: 2.3, fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.28, 'stroke-width': 0.2, 'stroke-dasharray': '0.6 0.5' }),
     svg('circle', { r: 1.45, fill: '#18202c', stroke: '#f1efe9', 'stroke-opacity': 0.9, 'stroke-width': 0.28 }),
-    svg('circle', { r: 0.48, fill: '#ff4a26' }),
+    svg('circle', { r: 0.48, fill: '#8a6bff' }),
   )
   g.append(sp)
 }

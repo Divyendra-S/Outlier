@@ -42,7 +42,7 @@ export const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, v])
 
 // Every task is done in the world, at a 3D rig on its console (client/src/rigs.ts). key, readout and keypad are the two
 // halves of a duo task (two players, two stations); riddle reads a riddle whose answer is a room, with a cache hidden in it.
-export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order' | 'aim' | 'scrub' | 'valve' | 'sample' | 'key' | 'readout' | 'keypad' | 'riddle'
+export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order' | 'aim' | 'scrub' | 'valve' | 'sample' | 'key' | 'readout' | 'keypad' | 'riddle' | 'chisel' | 'tune' | 'stoke' | 'pump' | 'fuel' | 'sluice'
 export const KEY_MS = 2000 // a duo's keys: both held this long
 export const CODE_LEN = 4 // a duo's code: this many digits, 1-9
 export const PAGE_LEN = 60 // a pager message's most characters
@@ -91,6 +91,11 @@ export interface Body {
   color: number
   cause?: Death // not a kill: caught out in a flare, or in a breached module without a suit
 }
+export interface RadioState {
+  stage: 1 | 2 // 1: duo frequency matched (noisy); 2: boosted to crew (1 random player dead-zoned)
+  tx?: string // player currently holding the one-way push-to-talk lock
+  deaf?: string // set to your id if you are the dead-zoned player who cannot hear stage 2
+}
 // Each player gets their own copy: the server leaves out what they mustn't know.
 export interface RoomState {
   code: string
@@ -116,6 +121,7 @@ export interface RoomState {
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
   duo?: DuoView // your team task, till it's done
   hunt?: Hunt // a riddle you've read, till you find its cache
+  radio?: RadioState // jungle radio channel (stage 1 duo, stage 2 crew)
   overIn?: number // game over: ms until everyone is back in the lobby (the host can go sooner)
 }
 // A team task: you and a partner at two stations. key: both hold your keys at once. code: the reader sees a code at
@@ -213,6 +219,7 @@ export interface ClientToServer {
   sabotage: (kind: Sabotage | 'doors', room?: string) => void
   fix: (panel: number | null) => void // index into the map's fixes: finished its panel; meltdown: holding it (null = let go)
   hold: (station: number | null) => void // a duo's key: holding it (null = let go)
+  radioTx: (on: boolean) => void // hold/release the one-way radio push-to-talk lock
   read: (station: number) => void // a duo's readout (see the code) or a riddle (get it, and its cache)
   enter: (station: number, code: number[]) => void // a duo's keypad
   page: (text: string, ack: (error?: string) => void) => void // a short message to your duo partner

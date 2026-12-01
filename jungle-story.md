@@ -15,7 +15,7 @@ This only changes the **jungle** map. Cyberpunk and Moon keep the normal flow.
 | Step | What players see | How long |
 |---|---|---|
 | 1. Lobby | Same as today. The jungle map card's blurb mentions the crash. | — |
-| 2. **Intro: in the air** | Host presses Start. Everyone sits in the helicopter cabin, side by side in their colours, at night over the canopy. Rotor noise, the cabin shaking a little, the jungle passing below. | ~4 s |
+| 2. **Intro: in the air** | Host presses Start. Everyone sits in the helicopter cabin, side by side in their colours, in the morning haze over the canopy. Rotor noise, the cabin shaking a little, the jungle passing below. | ~4 s |
 | 3. **Intro: the crash** | It happens by itself. **Saboteurs only:** a ~1 s close-up of their own hand pulling the fuel cutoff (the crew's camera stays on the window). Then, for everyone, an engine bang, a red warning light, the cabin spins, the camera shakes, the ground rushes up. Cut to black on impact. | ~3 s |
 | 4. **Wake up** | Fade in from black with a ringing sound. Everyone is gathered around the meeting table at the camp, exactly as a round starts today (no change to the spawn). Then the role splash: *CREW: "The chopper is wrecked. Fix it to get out."* / *SABOTEUR: "You brought it down. Make sure nobody leaves."* | ~2 s |
 | 5. **Play** | The normal game. The helicopter on the helipad is now a **wreck**, and it gets more repaired as the task bar fills. | — |
@@ -60,14 +60,14 @@ This only changes the **jungle** map. Cyberpunk and Moon keep the normal flow.
 ### 2.4 Outros
 - When `phase` becomes `over` on the jungle map, `story.ts` takes the camera:
   - **Crew wins:** the camera is set at the edge of the helipad. The surviving crew's avatars are seated in the cabin, the rotor spins up, and the helicopter climbs and flies out over the ridge. Rotor sound fades.
-  - **Saboteurs win:** a slow crane shot up from the wreck into the fog, with jungle night sounds. The saboteurs' avatars stand by the wreck.
+  - **Saboteurs win:** a slow crane shot up from the wreck into the fog, with the jungle's birdsong. The saboteurs' avatars stand by the wreck.
 - The existing win splash shows over it with the new words.
 - `END_MS` (8 s) stays as it is. The outro fits inside it.
 
 ### 2.5 Words and sound
 - New splash text in `announce()` (`client/src/main.ts`), only for the jungle.
 - New sounds in `client/src/sound.ts`, all generated like the others: rotor loop, engine bang, warning beeps, impact thud, ear ringing.
-- Lobby blurb for the jungle: *"Your chopper went down in a river valley at night. Fix it and fly out, if the saboteur lets you."*
+- Lobby blurb for the jungle: *"Your chopper went down in a misty river valley. Fix it and fly out, if the saboteur lets you."*
 - The jungle tasks stay as they are for now. Repair-themed tasks will be added later.
 
 ---

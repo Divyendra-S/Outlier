@@ -15,6 +15,10 @@ you add anything that draws, lights or runs every frame, check it against the ru
 Each frame goes: scene → your arms → bloom → finish (tone mapping, the map's colour grade, vignette, grain) → FXAA → screen,
 through one half-float buffer.
 
+The jungle is drawn the painted way (`world/painted.ts`, after Small Magic's meadow): no bloom pass. Its glow comes
+from the scene buffer's own mip levels, read in the finish, along with shafts of sunlight (`post` on its theme;
+`painted()` in `main.ts` turns the mip levels on for it only).
+
 - No multisampling: no `antialias: true` on the renderer, no `samples` on the composer's targets. On Metal a
   multisampled half-float buffer flickers black, and it was most of the frame's cost. FXAA does the edges.
 - No `OutputPass`: the finish pass already tone-maps, so adding one would tone-map twice.
@@ -22,6 +26,10 @@ through one half-float buffer.
   shader instead.
 - Only the resize handler and `adaptive()` in `post.ts` call `setPixelRatio` / `setSize`. `adaptive()` lowers the
   resolution when frames run long; resizing anywhere else flickers.
+- `detail()` in `post.ts` sets a detail level (high, medium, low). The menu's Detail button picks Auto or a fixed level
+  (`?q=high|medium|low` picks for one visit). Auto judges the first second of play, steps down if frames stay slow, and
+  tries a step up after ~20 s at a steady 60 (waiting longer each time a step up proves too much). The map's
+  `detail(level)` thins what it can do without (the jungle's grass and leaves).
 - Keep the 60 fps cap at the top of the animation loop (otherwise a 120 Hz screen draws twice as often, for twice the
   heat). Don't start a second `requestAnimationFrame` loop; hook into the existing one.
 
@@ -47,6 +55,9 @@ Every light in the scene is evaluated in the shader of every lit material.
 - For things that glow (neon, screens, lamps), use an emissive or `MeshBasicMaterial` with a `glow()` colour from
   `world/kit.ts`, and bloom makes it read as light. Add a real light only where a room needs lighting.
 - Maps have 12–19 point lights now. Don't push that much higher.
+- The jungle has none: its room lights and campfire are `lamps()` in its shaders (`paintLights()` in `world/painted.ts`,
+  `shade` on its theme), up to 16, read back from the same `PointLight` objects each frame (so `main.ts` dims and
+  flickers them as usual) but never added to the scene. A new jungle light goes in that list, not into the scene.
 
 ### Shaders and materials
 
@@ -76,8 +87,15 @@ zero-length vector.
 
 ### Geometry and draw calls
 
+- The jungle's grass (`world/grass.ts`) is placed on the GPU: a tile of seeded blades laid round the eye, heights from a
+  map baked at load. Every blade in the tile runs the vertex shader each frame, so keep its counts down; the shader
+  drops blades out of view or past their fade before the costly part.
 - Many copies of one thing: `instances()` (one draw call). Many hand-built quads in the same material: `surfaces()`
   (one mesh per material). Both are in `world/kit.ts`.
+- Copies spread over the whole map (trees, bushes): `tiled()` cuts them into tiles, so tiles off screen are skipped.
+  The jungle moves tiles past your haze to layer 1, which only the sun's shadow camera and the security cameras see
+  (their shadows survive a redraw), and shows cheap stand-ins in their place so the sky doesn't show through. Use
+  layers for this, not `visible = false`: a hidden mesh drops out of the next shadow redraw.
 - Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
 - Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group
   (textures, materials, render targets) has to be disposed on a map change too.

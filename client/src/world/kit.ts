@@ -23,6 +23,8 @@ export interface Kit extends Omit<Grid, 'W' | 'D'> {
 }
 export interface Theme {
   sky: number // fog, and the backdrop's horizon
+  mist?: number // the haze with the lights out (black if not given)
+  clear?: number // how much of your vision is clear before the haze starts thickening (0: it starts at 2 m)
   backdrop: THREE.Texture // the sky past the fog (equirect, or a cube map: skybox): skyline, mountains
   moon: { color: number; intensity: number; dir: [number, number, number] } // the one shadow-casting light
   floor: (a: Area) => THREE.Material // UVs are in metres
@@ -35,6 +37,13 @@ export interface Theme {
   light: number // room light intensity
   relief?: (x: number, z: number) => number // m added to the ground at a grid corner where no area is: hills and craters (0 next to any area)
   update?: (t: number, eye: THREE.Vector3, look: THREE.Vector3, suited: boolean) => void // animation, every frame: where you are and look, whether you're in a space suit
+  // The theme lights its rooms in its own shaders (painted.ts lamps()): world.ts hands it the finished world and the
+  // room lights, and doesn't add those to the scene. main.ts still dims and flickers them; the theme reads them back.
+  shade?: (group: THREE.Group, lights: THREE.PointLight[]) => void
+  // A painted map's after-pass (main.ts, post.ts): glow from the frame's own mip levels instead of bloom, and shafts of
+  // light from the sun (a unit vector toward it), each this strong.
+  post?: { glow: number; shafts: number; sun: THREE.Vector3 }
+  detail?: (level: number) => void // how much to draw that the map can do without: 0 all of it, 1, 2 the least (main.ts redraws the shadows after)
   wreck?: Wreck // a story map's helicopter
   cine?: { ship: THREE.Mesh[]; sky: THREE.Object3D; pad: [number, number]; ground: THREE.Material; earth: THREE.Vector3 } // the moon: what the ejection's launch shot reuses (launch.ts); earth: which way it hangs
 }
@@ -204,4 +213,29 @@ export function instances(geo: THREE.BufferGeometry, mat: THREE.Material, list: 
     if (c) mesh.setColorAt(i, c)
   })
   return mesh
+}
+// The same, cut into square tiles `size` m on a side, one draw call each: a tile off screen is skipped (one mesh over a
+// whole map is always drawn, every copy of it, wherever you look). With `far`, each tile also gets a cheap stand-in of
+// the same copies (userData.far), casting no shadow, for the theme to show instead when the tile is lost in the haze
+// (in `farMat`, if the copies' own material wouldn't do for it).
+export function tiled(geo: THREE.BufferGeometry, mat: THREE.Material, list: Parameters<typeof instances>[2], size = 16, far?: THREE.BufferGeometry, farMat = mat) {
+  const tiles = new Map<string, typeof list>()
+  for (const it of list) {
+    const k = `${Math.floor(it.p.x / size)},${Math.floor(it.p.z / size)}`
+    ;(tiles.get(k) ?? tiles.set(k, []).get(k)!).push(it)
+  }
+  const group = new THREE.Group()
+  for (const part of tiles.values()) {
+    const mesh = instances(geo, mat, part)
+    mesh.computeBoundingSphere()
+    group.add(mesh)
+    if (!far) continue
+    const stand = instances(far, farMat, part)
+    stand.computeBoundingSphere()
+    stand.userData.noShadow = true
+    stand.layers.set(2) // seen by nothing until the theme says so
+    mesh.userData.far = stand
+    group.add(stand)
+  }
+  return group
 }
