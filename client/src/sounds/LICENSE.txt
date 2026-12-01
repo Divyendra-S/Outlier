@@ -1,0 +1,10 @@
+engineCircular_000.ogg is from Kenney's "Sci-fi Sounds" pack (1.0, 11-10-2020), https://kenney.nl/assets/sci-fi-sounds,
+unchanged. Downloaded 2026-12-02. The helicopter's turbine, under its rotor (sound.ts).
+
+The pack's licence file says:
+
+	License: (Creative Commons Zero, CC0)
+	http://creativecommons.org/publicdomain/zero/1.0/
+
+	This content is free to use in personal, educational and commercial projects.
+	Support us by crediting Kenney or www.kenney.nl (this is not mandatory)

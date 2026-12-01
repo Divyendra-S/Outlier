@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import type { MapId } from '../../shared/maps'
 
-// Every sound is synthesized here at load: no audio files. Positional ones use the listener on the camera.
+// Every sound is synthesized here at load, but one: the helicopter's turbine, from sounds/ (LICENSE.txt). Positional ones
+// use the listener on the camera.
 export const listener = new THREE.AudioListener()
 const ctx = listener.context
 export const audioCtx = ctx
@@ -115,9 +116,10 @@ const SOUNDS = {
     return t => (1.1 * body(t) + 0.25 * sin(hz, t)) * Math.min(1, t / 0.01) * Math.exp(-t * 24)
   }),
   hiss: make(1.4, t => 0.3 * hissy() * Math.min(1, t * 12) * Math.exp(-t * 2.2) + 0.12 * sin(880, t) * Math.exp(-t * 30)), // seals, valves: a suit on, an airlock
-  // The story's helicopter (story.ts): the rotor's thwop five times a second over the turbine's whine (loops, 1 s), the
-  // fuel cutoff's click, the engine dying with a bang, the warning beeps (loops), hitting the trees, and your ears ringing.
-  rotor: make(1, t => 0.9 * chop(t) * Math.exp(-((t * 5) % 1) * 7) + 0.2 * sin(45, t) * Math.exp(-((t * 5) % 1) * 4) + 0.015 * sin(1800, t) + 0.01 * sin(2700, t)),
+  // The story's helicopter (story.ts): the rotor's thwop five times a second (loops, 1 s; only till Kenney's turbine is
+  // in, see engine()), the fuel cutoff's click, the engine dying with a bang, the warning beeps (loops), hitting the
+  // trees, and your ears ringing.
+  rotor: make(1, t => 0.9 * chop(t) * Math.exp(-((t * 5) % 1) * 7) + 0.2 * sin(45, t) * Math.exp(-((t * 5) % 1) * 4)),
   cutoff: make(0.2, t => 0.5 * noise() * Math.exp(-t * 150) + 0.15 * sin(1400, t) * Math.exp(-t * 40)),
   bang: make(2, t => 0.7 * noise() * Math.exp(-t * 14) + 0.5 * Math.sin(sweep(140, 2, t)) * Math.exp(-t * 2) + 3 * crash(t) * Math.exp(-t * 1.5)),
   warn: make(1, t => ((t * 2) % 1 < 0.3 ? 0.12 * square(2 * Math.PI * 1100 * t) : 0)),
@@ -363,11 +365,26 @@ function pad(to: AudioNode) {
   }
 }
 
+// The helicopter in flight: Kenney's engine loop (sounds/LICENSE.txt), fetched at load. Its last 50 ms are faded into
+// its first, so the loop has no click. It replaces the synthesized rotor, which is heard only till it's in (or if it
+// fails).
+let turbine: AudioBuffer | undefined
+fetch(new URL('./sounds/engineCircular_000.ogg', import.meta.url))
+  .then(r => r.arrayBuffer())
+  .then(a => ctx.decodeAudioData(a))
+  .then(b => {
+    const d = b.getChannelData(0), f = Math.round(0.05 * b.sampleRate), n = d.length - f
+    turbine = ctx.createBuffer(1, n, b.sampleRate)
+    const o = turbine.getChannelData(0)
+    for (let i = 0; i < n; i++) o[i] = i < f ? d[i] * Math.sqrt(i / f) + d[n + i] * Math.sqrt(1 - i / f) : d[i]
+  })
+  .catch(e => console.warn('turbine:', e))
+
 // A loop whose pitch and volume the caller rides: the helicopter's rotor spinning up or dying.
 export function engine(s: Sound, volume: number, pitch = 1) {
   if (ctx.state !== 'running') return
   const gain = new GainNode(ctx, { gain: volume })
-  const b: AudioBuffer | AudioBuffer[] = SOUNDS[s]
+  const b: AudioBuffer | AudioBuffer[] = s === 'rotor' && turbine ? turbine : SOUNDS[s]
   const src = new AudioBufferSourceNode(ctx, { buffer: Array.isArray(b) ? b[0] : b, loop: true, playbackRate: pitch })
   src.connect(gain).connect(sfxBus)
   src.start()
