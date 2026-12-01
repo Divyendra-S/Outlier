@@ -320,7 +320,7 @@ document.addEventListener('pointerlockerror', () => (overlay.hidden = !!relockin
 // and without a click at all if it was the player who let go (Esc while locked): so try now, again once that's
 // passed, and till then "Click to continue" and a click anywhere on the game takes it.
 let relocking = 0 // when we started waiting for the mouse back, 0 if we're not
-const ingame = () => state?.phase === 'playing' && !busy() && !replayOpen()
+const ingame = () => (state?.phase === 'playing' || state?.phase === 'lobby') && !busy() && !replayOpen()
 function relock() {
   relocking = ingame() ? performance.now() : 0
   player.controls.lock()
