@@ -158,6 +158,8 @@ const staticBed = () => {
   return hiss
 }
 let jammed = false // comms down: static only
+let radioStage = 0 // 1: duo noisy, 2: boosted clearer
+let lastTx: string | undefined
 // Twenty times a second: who's talking on the radio (a level gate, held open through the gaps between words).
 setInterval(() => {
   let live = 0
@@ -177,7 +179,7 @@ setInterval(() => {
     if (open !== r.open) (r.open = open), play('click', undefined, jammed ? 0.5 : 0.3)
     if (open) live++
   }
-  if (hiss || live) staticBed().gain.setTargetAtTime(live ? (jammed ? 0.35 : 0.04) : 0, ctx.currentTime, 0.05)
+  if (hiss || live) staticBed().gain.setTargetAtTime(live ? (jammed ? 0.35 : radioStage === 1 ? 0.14 : 0.04) : 0, ctx.currentTime, 0.05)
 }, 50)
 
 // Signals are handled one at a time per peer, in order: a candidate must not land before its offer.
@@ -229,11 +231,18 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
   const out = vacuum(x, z)
   const others = new Map(seen().map(p => [p.id, p]))
   jammed = r.sabotage?.kind === 'comms'
+  const rad = r.phase === 'playing' ? r.radio : undefined
+  radioStage = rad?.stage ?? 0
+  if (rad?.tx !== lastTx) {
+    if (rad && !rad.deaf && (rad.tx || lastTx)) play('click', undefined, 0.35)
+    lastTx = rad?.tx
+  }
+  const onJungleRadio = !!rad && !me?.dead && !rad.deaf
   for (const [id, p] of peers) {
     const them = r.players.find(o => o.id === id)
     const o = others.get(id)
-    // On the radio: in play, both of you suited and alive (the living only ever see the living: never a ghost's radio).
-    p.on = !!mic && r.phase === 'playing' && suit && !me?.dead && !!o?.suit && !o.ghost
+    // On the radio: in play, suited on the Moon, or whoever holds the Jungle one-way radio TX lock.
+    p.on = !!mic && r.phase === 'playing' && !me?.dead && !o?.ghost && ((suit && !!o?.suit) || (onJungleRadio && rad!.tx === id))
     const near = o && !out && !vacuum(o.x, o.z) ? Math.max(0, 1 - Math.hypot(o.x - x, o.z - z) / RANGE) : 0 // no air, no sound
     p.audio.volume =
       !mic ? 0

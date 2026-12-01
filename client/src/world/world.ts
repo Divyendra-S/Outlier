@@ -245,7 +245,91 @@ export function buildWorld(id: MapId) {
     return body
   }
   // Task consoles; main.ts brightens the screens of your own unfinished tasks.
-  const consoles = m.stations.map(({ x, z }, station) => addConsole(x, z, at(x | 0, z | 0)!.color, { station }))
+  const propMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x6b4c2e, roughness: 0.85, metalness: 0.1 }) : theme.metal
+  const stoneMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x646058, roughness: 0.92, metalness: 0.05 }) : theme.metal
+  const metalMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x4d5650, roughness: 0.55, metalness: 0.55 }) : theme.metal
+  const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g)
+  const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, seg = 10) =>
+    flat(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y + h / 2, z))
+  const bx = (w: number, h: number, d: number, x: number, y: number, z: number) => flat(part(w, h, d, x, y, z))
+  const jungleProps = id === 'jungle' ? (() => {
+    const cache = new Map<string, { body: THREE.BufferGeometry; accent: THREE.BufferGeometry; mat: THREE.Material }>()
+    const make = (key: string, body: THREE.BufferGeometry[], accent: THREE.BufferGeometry[], mat: THREE.Material) =>
+      cache.set(key, { body: mergeGeometries(body)!, accent: mergeGeometries(accent)!, mat }).get(key)!
+    return (game: string) => {
+      const k = game === 'stoke' || game === 'pump' || game === 'fuel' || game === 'sluice' || game === 'chisel' || game === 'aim' || game === 'glyphs' || game === 'riddle' ? game : 'crate'
+      const hit = cache.get(k)
+      if (hit) return hit
+      if (k === 'stoke') return make(k, [
+        cyl(0.55, 0.62, 0.24, 0, 0, 0, 12),
+        cyl(0.06, 0.06, 0.7, -0.35, 0.2, 0, 6),
+        cyl(0.06, 0.06, 0.7, 0.35, 0.2, 0, 6),
+        bx(0.8, 0.06, 0.06, 0, 0.86, 0),
+        cyl(0.22, 0.16, 0.22, 0, 0.55, 0, 10),
+      ], [cyl(0.32, 0.38, 0.06, 0, 0.24, 0, 10)], stoneMat)
+      if (k === 'pump') return make(k, [
+        cyl(0.34, 0.34, 0.92, -0.18, 0, 0, 12),
+        bx(0.36, 0.48, 0.24, 0.28, 0, 0.05),
+        cyl(0.04, 0.04, 0.42, -0.18, 0.92, 0, 8),
+        bx(0.3, 0.05, 0.06, -0.05, 1.24, 0),
+      ], [bx(0.2, 0.06, 0.18, 0.28, 0.48, 0.05)], metalMat)
+      if (k === 'fuel') return make(k, [
+        bx(0.9, 0.88, 0.55, 0, 0, 0),
+        cyl(0.14, 0.16, 0.12, -0.1, 0.88, 0.06, 12),
+        bx(0.24, 0.08, 0.14, 0.25, 0.88, 0),
+      ], [cyl(0.1, 0.1, 0.04, -0.1, 0.98, 0.06, 12)], metalMat)
+      if (k === 'sluice') return make(k, [
+        bx(0.14, 1.1, 0.3, -0.42, 0, 0),
+        bx(0.14, 1.1, 0.3, 0.42, 0, 0),
+        bx(0.98, 0.12, 0.26, 0, 1.04, 0),
+        bx(0.7, 0.65, 0.12, 0, 0.1, 0),
+      ], [bx(0.54, 0.1, 0.16, 0, 0.78, 0)], propMat)
+      if (k === 'chisel') return make(k, [
+        cyl(0.45, 0.65, 0.88, 0, 0, 0, 7),
+        cyl(0.28, 0.42, 0.55, 0.32, 0, 0.15, 6),
+      ], [
+        flat(new THREE.ConeGeometry(0.1, 0.38, 5).rotateZ(-0.4).translate(-0.15, 0.95, 0.08)),
+        flat(new THREE.ConeGeometry(0.09, 0.34, 5).rotateZ(0.35).translate(0.14, 0.92, -0.05)),
+        flat(new THREE.ConeGeometry(0.08, 0.3, 5).rotateX(0.4).translate(0.02, 0.9, 0.18)),
+      ], stoneMat)
+      if (k === 'aim') return make(k, [
+        cyl(0.06, 0.08, 1.05, 0, 0, 0, 8),
+        bx(0.55, 0.06, 0.55, 0, 0.02, 0),
+        flat(new THREE.CylinderGeometry(0.07, 0.09, 0.68, 10).rotateX(Math.PI / 2 - 0.25).translate(0, 1.12, 0)),
+      ], [cyl(0.08, 0.08, 0.08, 0, 1.16, 0.28, 10)], metalMat)
+      if (k === 'glyphs') return make(k, [
+        bx(0.85, 0.2, 0.55, 0, 0, 0),
+        bx(0.65, 0.98, 0.32, 0, 0.2, 0),
+      ], [bx(0.52, 0.44, 0.34, 0, 0.62, 0)], stoneMat)
+      if (k === 'riddle') return make(k, [
+        bx(0.95, 0.72, 0.65, 0, 0, 0),
+        bx(1.02, 0.08, 0.72, 0, 0.72, 0),
+      ], [bx(0.46, 0.06, 0.34, 0, 0.8, 0)], propMat)
+      return make(k, [
+        bx(1.05, 0.76, 0.68, 0, 0, 0),
+        bx(1.12, 0.08, 0.74, 0, 0.76, 0),
+        bx(0.75, 0.2, 0.38, 0, 0.84, -0.08),
+      ], [bx(0.62, 0.08, 0.26, 0, 0.85, 0.16)], propMat)
+    }
+  })() : undefined
+  const consoles = m.stations.map(({ x, z, game }, station) => {
+    if (!jungleProps) return addConsole(x, z, at(x | 0, z | 0)!.color, { station })
+    const y = h(x, z) ?? 0
+    const p = jungleProps(game)
+    const color = at(x | 0, z | 0)!.color
+    const screen = new THREE.Mesh(p.accent, new THREE.MeshBasicMaterial({ color }))
+    screen.position.set(x, y, z)
+    const body = new THREE.Mesh(p.body, p.mat)
+    body.position.set(x, y, z)
+    const marker = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevron, color: 0xffc43d, fog: false, depthWrite: false }))
+    marker.position.set(x, y + 2.0, z)
+    marker.scale.setScalar(0.5)
+    marker.visible = false
+    body.userData = { station, screen, color, marker, y }
+    colliders.add(body)
+    group.add(screen, marker)
+    return body
+  })
   // Sabotage fix panels; main.ts lights a panel up red while its system is down.
   const fixes = m.fixes.map(({ x, z }, fix) => addConsole(x, z, 0xff3355, { fix }))
   // The security camera monitor and the admin map table.

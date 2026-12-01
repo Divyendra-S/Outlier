@@ -390,6 +390,16 @@ function aim() {
     : rack ? `[E] ${suited ? 'Hang up your space suit' : 'Put on a space suit'}`
     : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? `up to ${map.lift?.to ?? 'the sky deck'}` : 'down'}`
     : shut ? (lockout() ? 'Outer doors sealed: airlock lockout' : 'Vacuum outside: put on a space suit at the rack')
+    : state?.radio && playing && !me?.dead
+      ? s?.kind === 'comms'
+        ? 'RADIO · STATIC (comms down)'
+        : state.radio.deaf
+          ? 'RADIO · DEAD ZONE (no signal)'
+          : state.radio.tx === state.you
+            ? 'RADIO · TRANSMITTING [G]'
+            : state.radio.tx
+              ? `RADIO · ${state.players.find(p => p.id === state!.radio!.tx)?.name ?? 'Someone'} broadcasting`
+              : `RADIO · [G] Hold to talk (${state.radio.stage === 1 ? 'Duo · noisy' : 'Crew'})`
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
@@ -564,6 +574,7 @@ addEventListener('keydown', e => {
   if (!player.controls.isLocked) return
   if (e.code === 'Tab') return e.preventDefault(), toggleMap()
   if (e.code === 'KeyT') flipVoice()
+  if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') socket.emit('radioTx', true)
   if (dock.active) {
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) leaveDock()
     return
@@ -588,6 +599,12 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
   if (e.code === 'KeyQ' && victim) socket.emit('kill', victim.id), (punch = 1)
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
+})
+addEventListener('keyup', e => {
+  if (e.code === 'KeyG' && state?.radio) socket.emit('radioTx', false)
+})
+addEventListener('blur', () => {
+  if (state?.radio?.tx === state?.you) socket.emit('radioTx', false)
 })
 
 // The space suit: its helmet's visor at the edges of your view (misting as you breathe), big gloves. The airlock doors open for it.
