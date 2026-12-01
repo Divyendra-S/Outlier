@@ -1037,7 +1037,11 @@ const keypad: Make = (c, done) => {
     })
   }, () => {
     const d = c.duo()
-    return d && !d.read && !d.solo ? `Waiting for ${c.name(d.partner)} to read the code: [Y] page them` : '[Click] the digits, then OK'
+    return d && !d.read && !d.solo
+      ? `Waiting for ${c.name(d.partner)} to read the code: [Y] page them`
+      : c.map === 'jungle' && c.title === 'Tune the boat radio'
+        ? '[Click] digits, then OK · opens noisy 2-way radio'
+        : '[Click] the digits, then OK'
   })
 }
 
@@ -1075,4 +1079,358 @@ const riddle: Make = (c, done) => {
   }, () => (was ? 'Solve it, then go and find what it hides ([WASD] to leave)' : ''))
 }
 
-export const RIGS: Record<Minigame, Make> = { wires, swipe, hold, simon, switches, glyphs, order, aim, scrub, valve, sample, key, readout, keypad, riddle }
+// ---- Chisel: chip the glowing crystals out of the rock face --------------------------------------------------------
+const chisel: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const rock = k.mesh(new THREE.BoxGeometry(0.74, 0.36, 0.02), k.std(0x3a322c, { roughness: 0.95 }), 0, -0.04, 0.01)
+  group.add(rock)
+  const spots = [[-0.22, 0.04], [-0.07, -0.1], [0.09, 0.03], [0.23, -0.09]] as const
+  const order = shuffle([0, 1, 2, 3])
+  const mats = spots.map(() => k.std(0x66ccff, { emissive: 0x3399ff, emissiveIntensity: 0.15, roughness: 0.2, metalness: 0.1 }))
+  const shards = spots.map(([x, y], i) => {
+    const m = k.mesh(new THREE.ConeGeometry(0.055, 0.14, 5).rotateX(Math.PI / 2), mats[i], x, y, 0.05)
+    m.rotation.z = i * 1.1
+    m.userData.idx = i
+    group.add(m)
+    parts.push(m)
+    return m
+  })
+  const scr = k.screen(0.7, 0.07, 0, 0.175, 700)
+  group.add(scr.mesh)
+  let step = 0, t = 0, bad = 0, won = false, was = ''
+  return rig(k, group, parts, (dt, inp) => {
+    t += dt
+    bad = Math.max(0, bad - dt)
+    const target = order[step]
+    for (let i = 0; i < shards.length; i++) {
+      const active = i === target && !won
+      mats[i].emissiveIntensity = active ? 0.55 + 0.45 * Math.sin(t * 7) : 0.08
+      const s = shards[i].visible ? (active ? 1.08 + 0.06 * Math.sin(t * 7) : 1) : 0
+      shards[i].scale.setScalar(s)
+    }
+    if (inp.pressed && !won) {
+      if (inp.part?.userData.idx === target) {
+        shards[target].visible = false
+        step++
+        c.sound('ratchet')
+        if (step >= order.length) (won = true), setTimeout(done, 450)
+      } else if (inp.part) {
+        bad = 0.5
+        c.sound('buzz')
+      }
+    }
+    const key = `${step}|${bad > 0}|${won}`
+    if (key === was) return
+    was = key
+    scr.draw((g, w, h) => {
+      g.fillStyle = bad > 0 ? '#3a0610' : k.pal.bg
+      g.fillRect(0, 0, w, h)
+      write(g, won ? 'CRYSTAL HARVESTED' : bad > 0 ? 'WRONG FRACTURE' : `CHIP THE GLOWING CRYSTAL (${step}/${order.length})`, w / 2, h / 2, h * 0.46, won ? k.pal.ok : bad > 0 ? k.pal.bad : k.pal.ink, { max: w * 0.92 })
+    })
+  }, () => '[Click] the glowing crystal to chip it loose')
+}
+
+// ---- Tune: turn the frequency and gain dials to match the rescue waveform ------------------------------------------
+const tune: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const makeKnob = (y: number, label: string) => {
+    const g = new THREE.Group()
+    g.position.set(-0.24, y, 0.025)
+    const cap = k.mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.035, 24).rotateX(Math.PI / 2), k.std(0xb8863a, { metalness: 0.6, roughness: 0.35 }))
+    const mark = k.mesh(new THREE.BoxGeometry(0.01, 0.04, 0.012), k.flat(0x111111), 0, 0.022, 0.018)
+    const hit = k.mesh(new THREE.CircleGeometry(0.07, 20), k.flat(0, { transparent: true, opacity: 0, depthWrite: false }), 0, 0, 0.02)
+    hit.userData.still = true
+    g.add(cap, mark, hit)
+    group.add(g)
+    parts.push(hit)
+    const tag = k.screen(0.14, 0.036, -0.24, y - 0.075, 220)
+    tag.draw((ctx, w, h) => {
+      ctx.fillStyle = k.pal.bg
+      ctx.fillRect(0, 0, w, h)
+      write(ctx, label, w / 2, h / 2, h * 0.65, k.pal.ink)
+    })
+    group.add(tag.mesh)
+    return { g, hit }
+  }
+  const fKnob = makeKnob(0.09, 'FREQ')
+  const aKnob = makeKnob(-0.08, 'GAIN')
+  const scr = k.screen(0.46, 0.36, 0.13, -0.01, 640)
+  group.add(scr.mesh)
+  const tf = 1.6 + Math.random() * 2.4, ta = 0.45 + Math.random() * 0.4
+  let freq = 1 + Math.random() * 3, amp = 0.25 + Math.random() * 0.65
+  while (Math.abs(freq - tf) < 0.6) freq = 1 + Math.random() * 3
+  let lock = 0, t = 0, won = false, active: 'f' | 'a' | undefined
+  const r: Rig = rig(k, group, parts, (dt, inp) => {
+    t += dt
+    if (inp.pressed) active = inp.part === fKnob.hit ? 'f' : inp.part === aKnob.hit ? 'a' : undefined
+    if (!inp.down) active = undefined
+    r.grab = !!active
+    if (active === 'f') freq = clamp(freq + (inp.dx - inp.dy) * 0.008, 1, 4.5)
+    if (active === 'a') amp = clamp(amp + (inp.dx - inp.dy) * 0.003, 0.2, 0.95)
+    fKnob.g.rotation.z = -(freq - 1) * 1.1
+    aKnob.g.rotation.z = -(amp - 0.2) * 3.2
+    const aligned = Math.abs(freq - tf) < 0.28 && Math.abs(amp - ta) < 0.1
+    if (!won) lock = aligned ? Math.min(1, lock + dt / 0.9) : Math.max(0, lock - dt * 0.6)
+    if (lock >= 1 && !won) (won = true), c.sound('ratchet'), setTimeout(done, 400)
+    scr.draw((g, w, h) => {
+      g.fillStyle = k.pal.bg
+      g.fillRect(0, 0, w, h)
+      const cy = h * 0.48
+      g.setLineDash([8, 6])
+      g.strokeStyle = k.pal.dim
+      g.lineWidth = 3
+      g.beginPath()
+      for (let x = 20; x <= w - 20; x += 6) {
+        const u = ((x - 20) / (w - 40)) * Math.PI * 2
+        const y = cy - Math.sin(u * tf + t * 2) * ta * h * 0.3
+        x === 20 ? g.moveTo(x, y) : g.lineTo(x, y)
+      }
+      g.stroke()
+      g.setLineDash([])
+      g.strokeStyle = aligned || won ? k.pal.ok : k.pal.warn
+      g.lineWidth = 4
+      g.beginPath()
+      for (let x = 20; x <= w - 20; x += 6) {
+        const u = ((x - 20) / (w - 40)) * Math.PI * 2
+        const y = cy - Math.sin(u * freq + t * 2) * amp * h * 0.3
+        x === 20 ? g.moveTo(x, y) : g.lineTo(x, y)
+      }
+      g.stroke()
+      g.fillStyle = '#ffffff1c'
+      g.fillRect(24, h * 0.84, w - 48, 14)
+      g.fillStyle = aligned || won ? k.pal.ok : k.pal.ink
+      g.fillRect(24, h * 0.84, (w - 48) * lock, 14)
+      write(g, won ? 'SIGNAL LOCKED' : aligned ? 'HOLD STEADY…' : 'MATCH RESCUE WAVEFORM', w / 2, h * 0.1, h * 0.08, won || aligned ? k.pal.ok : k.pal.ink)
+    })
+  }, () => (c.map === 'jungle' ? '[Drag] FREQ & GAIN · boosts radio to all (1 random player misses it)' : '[Drag] FREQ and GAIN knobs until the waves match'))
+  return r
+}
+
+// ---- Stoke: pump the bellows to keep the flame in the green band -----------------------------------------------------
+const stoke: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const bellows = k.mesh(new THREE.BoxGeometry(0.18, 0.22, 0.05), k.std(0x8a4824, { roughness: 0.7 }), -0.22, -0.02, 0.025)
+  group.add(bellows)
+  parts.push(bellows)
+  const f1 = k.mesh(new THREE.ConeGeometry(0.08, 0.18, 7), k.flat(0xff5518), 0.02, -0.06, 0.03)
+  const f2 = k.mesh(new THREE.ConeGeometry(0.05, 0.13, 7), k.flat(0xffcc33), 0.02, -0.07, 0.05)
+  group.add(k.mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.04, 12).rotateX(Math.PI / 2), k.std(0x3a2a1d), 0.02, -0.14, 0.015), f1, f2)
+  const scr = k.screen(0.24, 0.36, 0.24, -0.01, 400)
+  group.add(scr.mesh)
+  let heat = 0.22, fill = 0, squash = 0, t = 0, won = false
+  return rig(k, group, parts, (dt, inp) => {
+    t += dt
+    squash = Math.max(0, squash - dt * 5)
+    if (inp.pressed && inp.part === bellows && !won) {
+      heat = Math.min(1, heat + 0.17)
+      squash = 1
+      c.sound('click')
+    }
+    heat = Math.max(0, heat - dt * 0.16)
+    const ok = heat >= 0.5 && heat <= 0.85
+    const hot = heat > 0.85
+    if (!won) fill = ok ? Math.min(1, fill + dt / 2.8) : Math.max(0, fill - dt * 0.12)
+    if (fill >= 1 && !won) (won = true), c.sound('ratchet'), setTimeout(done, 400)
+    bellows.scale.z = 1 - squash * 0.45
+    const pulse = 0.92 + 0.1 * Math.sin(t * 14)
+    f1.scale.set(0.4 + heat * 0.8, (0.3 + heat * 1.1) * pulse, 0.5)
+    f2.scale.set(0.35 + heat * 0.75, (0.25 + heat * 1.1) * pulse, 0.5)
+    scr.draw((g, w, h) => {
+      g.fillStyle = k.pal.bg
+      g.fillRect(0, 0, w, h)
+      const bx = w * 0.24, bw = w * 0.2, by = h * 0.16, bh = h * 0.72
+      g.fillStyle = '#ffffff18'
+      g.fillRect(bx, by, bw, bh)
+      g.fillStyle = '#3dff9a40'
+      g.fillRect(bx, by + bh * (1 - 0.85), bw, bh * 0.35)
+      g.fillStyle = hot ? k.pal.bad : ok ? k.pal.ok : k.pal.warn
+      g.fillRect(bx, by + bh * (1 - heat), bw, bh * heat)
+      const px = w * 0.62
+      g.fillStyle = '#ffffff18'
+      g.fillRect(px, by, bw, bh)
+      g.fillStyle = k.pal.ok
+      g.fillRect(px, by + bh * (1 - fill), bw, bh * fill)
+      write(g, won ? 'LIT!' : hot ? 'TOO HOT' : ok ? 'GOOD' : 'PUMP', w / 2, h * 0.08, h * 0.085, hot ? k.pal.bad : ok || won ? k.pal.ok : k.pal.ink)
+    })
+  }, () => '[Click] the bellows to keep heat in the green band')
+}
+
+// ---- Pump: stroke the drum hand-pump handle up and down to fill the jerrycan ---------------------------------------
+const pump: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const drum = k.mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.28, 16), k.std(0x3a5440, { roughness: 0.6 }), -0.22, -0.05, 0.04)
+  const lever = new THREE.Group()
+  lever.position.set(-0.22, 0.08, 0.06)
+  const rod = k.mesh(new THREE.BoxGeometry(0.025, 0.2, 0.025), k.std(0x555555, { metalness: 0.6 }), 0, 0.08, 0)
+  const grip = k.mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 12).rotateZ(Math.PI / 2), k.std(0xc83828), 0, 0.18, 0.01)
+  const hit = k.mesh(new THREE.PlaneGeometry(0.24, 0.34), k.flat(0, { transparent: true, opacity: 0, depthWrite: false }), 0, 0.08, 0.03)
+  hit.userData.still = true
+  lever.add(rod, grip, hit)
+  group.add(drum, lever)
+  parts.push(hit)
+  const scr = k.screen(0.38, 0.36, 0.16, -0.01, 600)
+  group.add(scr.mesh)
+  let pos = 0.9, armed = true, fill = 0, spill = 0, settle = 0, won = false, was = ''
+  const r: Rig = rig(k, group, parts, (dt, inp) => {
+    spill = Math.max(0, spill - dt)
+    if (inp.pressed && inp.part === hit && !won) r.grab = true
+    if (!inp.down) r.grab = false
+    if (r.grab) pos = clamp(pos - inp.dy * 0.0045, 0, 1)
+    if (pos > 0.78) armed = true
+    if (armed && pos < 0.18 && !won) {
+      armed = false
+      fill += 0.22
+      if (fill > 0.94) {
+        fill = 0.62
+        spill = 0.8
+        c.sound('buzz')
+      } else {
+        c.sound('ratchet')
+      }
+    }
+    lever.rotation.x = 0.45 - pos * 0.85
+    const inBand = fill >= 0.78 && fill <= 0.94
+    settle = inBand && !r.grab && !won ? settle + dt : 0
+    if (settle > 0.35 && !won) (won = true), c.sound('click'), setTimeout(done, 400)
+    const key = `${Math.round(fill * 50)}|${spill > 0}|${inBand}|${won}`
+    if (key === was) return
+    was = key
+    scr.draw((g, w, h) => {
+      g.fillStyle = spill > 0 ? '#3a0610' : k.pal.bg
+      g.fillRect(0, 0, w, h)
+      const bx = w * 0.34, bw = w * 0.32, by = h * 0.18, bh = h * 0.68
+      g.fillStyle = '#ffffff18'
+      g.fillRect(bx, by, bw, bh)
+      g.fillStyle = '#3dff9a45'
+      g.fillRect(bx, by + bh * (1 - 0.94), bw, bh * 0.16)
+      g.fillStyle = '#ff335540'
+      g.fillRect(bx, by, bw, bh * 0.06)
+      g.fillStyle = spill > 0 ? k.pal.bad : inBand || won ? k.pal.ok : k.pal.warn
+      g.fillRect(bx, by + bh * (1 - fill), bw, bh * fill)
+      write(g, won ? 'CANISTER FULL' : spill > 0 ? 'OVERFLOW!' : inBand ? 'STOP — FULL!' : 'STROKE HANDLE DOWN', w / 2, h * 0.09, h * 0.075, won || inBand ? k.pal.ok : spill > 0 ? k.pal.bad : k.pal.ink)
+    })
+  }, () => '[Drag] pump handle up & down to fill to the green mark')
+  return r
+}
+
+// ---- Fuel: seat the nozzle, then squeeze the trigger and release in the green FULL zone ----------------------------
+const fuel: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const port = k.mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.04, 16).rotateX(Math.PI / 2), k.std(0x444444, { metalness: 0.6 }), -0.05, -0.04, 0.02)
+  const capHole = k.mesh(new THREE.CircleGeometry(0.045, 16), k.flat(0x111111), -0.05, -0.04, 0.042)
+  const nozzle = new THREE.Group()
+  nozzle.position.set(-0.26, -0.08, 0.05)
+  const body = k.mesh(new THREE.BoxGeometry(0.07, 0.14, 0.05), k.std(0xc83828), 0, 0, 0)
+  const spout = k.mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.1, 10), k.std(0x888888, { metalness: 0.7 }), 0, 0.1, 0)
+  const trigger = k.mesh(new THREE.BoxGeometry(0.025, 0.07, 0.03), k.std(0x222222), 0.035, -0.01, 0.01)
+  nozzle.add(body, spout, trigger)
+  group.add(port, capHole, nozzle)
+  parts.push(body, spout, trigger)
+  const scr = k.screen(0.32, 0.36, 0.2, -0.01, 520)
+  group.add(scr.mesh)
+  let seated = false, level = 0, spill = 0, won = false, was = ''
+  return rig(k, group, parts, (dt, inp) => {
+    spill = Math.max(0, spill - dt)
+    if (!seated && inp.pressed && inp.part) {
+      seated = true
+      nozzle.position.set(-0.05, -0.11, 0.06)
+      c.sound('click')
+    } else if (seated && !won) {
+      const squeezing = inp.down && !!inp.part
+      trigger.position.x = squeezing ? 0.02 : 0.035
+      if (squeezing) {
+        level += dt * 0.44
+        if (level > 0.93) {
+          level = 0.55
+          spill = 0.8
+          c.sound('buzz')
+        }
+      } else if (inp.released && level >= 0.75 && level <= 0.93) {
+        won = true
+        c.sound('ratchet')
+        setTimeout(done, 400)
+      }
+    }
+    const inBand = level >= 0.75 && level <= 0.93
+    const key = `${seated}|${Math.round(level * 60)}|${spill > 0}|${won}`
+    if (key === was) return
+    was = key
+    scr.draw((g, w, h) => {
+      g.fillStyle = spill > 0 ? '#3a0610' : k.pal.bg
+      g.fillRect(0, 0, w, h)
+      const bx = w * 0.34, bw = w * 0.32, by = h * 0.18, bh = h * 0.68
+      g.fillStyle = '#ffffff18'
+      g.fillRect(bx, by, bw, bh)
+      g.fillStyle = '#3dff9a45'
+      g.fillRect(bx, by + bh * (1 - 0.93), bw, bh * 0.18)
+      g.fillStyle = '#ff335540'
+      g.fillRect(bx, by, bw, bh * 0.07)
+      g.fillStyle = spill > 0 ? k.pal.bad : inBand || won ? k.pal.ok : k.pal.warn
+      g.fillRect(bx, by + bh * (1 - level), bw, bh * level)
+      write(g, won ? 'TANK FULL' : !seated ? 'INSERT NOZZLE' : spill > 0 ? 'SPILLED!' : inBand ? 'RELEASE NOW!' : 'SQUEEZE TRIGGER', w / 2, h * 0.09, h * 0.08, won || inBand ? k.pal.ok : spill > 0 ? k.pal.bad : k.pal.ink)
+    })
+  }, () => (seated ? 'Hold [Click] on nozzle to fill, release in green' : '[Click] the red nozzle to insert it'))
+}
+
+// ---- Sluice: knock out the 3 locking pegs, then drag the wooden gate up ---------------------------------------------
+const sluice: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const frame = k.mesh(new THREE.BoxGeometry(0.46, 0.38, 0.02), k.std(0x3a2a1a), -0.12, -0.02, 0.01)
+  const gate = new THREE.Group()
+  gate.position.set(-0.12, -0.08, 0.03)
+  const board = k.mesh(new THREE.BoxGeometry(0.36, 0.22, 0.025), k.std(0x6e4b2a, { roughness: 0.85 }))
+  const handle = k.mesh(new THREE.BoxGeometry(0.18, 0.035, 0.045), k.std(0xb8863a, { metalness: 0.4 }), 0, 0.06, 0.025)
+  const dragHit = k.mesh(new THREE.PlaneGeometry(0.36, 0.22), k.flat(0, { transparent: true, opacity: 0, depthWrite: false }), 0, 0, 0.05)
+  dragHit.userData.still = true
+  gate.add(board, handle, dragHit)
+  group.add(frame, gate)
+  parts.push(dragHit)
+  const pegs = [-0.11, 0, 0.11].map((x, i) => {
+    const p = k.mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.07, 10).rotateX(Math.PI / 2), k.std(0xd8a84a), -0.12 + x, -0.14, 0.05)
+    p.userData.peg = i
+    group.add(p)
+    parts.push(p)
+    return p
+  })
+  const scr = k.screen(0.24, 0.36, 0.24, -0.01, 420)
+  group.add(scr.mesh)
+  let cleared = 0, lift = 0, won = false, was = ''
+  const r: Rig = rig(k, group, parts, (dt, inp) => {
+    void dt
+    if (inp.pressed && inp.part?.userData.peg !== undefined && !won) {
+      inp.part.visible = false
+      cleared++
+      c.sound('click')
+    }
+    const unlocked = cleared >= pegs.length
+    if (unlocked && inp.pressed && inp.part === dragHit && !won) r.grab = true
+    if (!inp.down) r.grab = false
+    if (r.grab && unlocked && !won) {
+      lift = clamp(lift - inp.dy * 0.004, 0, 1)
+      if (lift >= 0.92) {
+        lift = 1
+        won = true
+        r.grab = false
+        c.sound('ratchet')
+        setTimeout(done, 400)
+      }
+    }
+    gate.position.y = -0.08 + lift * 0.16
+    const key = `${cleared}|${Math.round(lift * 40)}|${won}`
+    if (key === was) return
+    was = key
+    scr.draw((g, w, h) => {
+      g.fillStyle = k.pal.bg
+      g.fillRect(0, 0, w, h)
+      const bx = w * 0.38, bw = w * 0.24, by = h * 0.2, bh = h * 0.66
+      g.fillStyle = '#ffffff18'
+      g.fillRect(bx, by, bw, bh)
+      g.fillStyle = won ? k.pal.ok : k.pal.ink
+      g.fillRect(bx, by + bh * (1 - lift), bw, bh * lift)
+      write(g, won ? 'SLUICE OPEN' : unlocked ? 'DRAG GATE UP' : `PULL PEGS (${cleared}/3)`, w / 2, h * 0.1, h * 0.085, won ? k.pal.ok : unlocked ? k.pal.warn : k.pal.ink)
+    })
+  }, () => (cleared < 3 ? '[Click] the 3 locking pegs to remove them' : '[Drag] the wooden gate upward'))
+  return r
+}
+
+export const RIGS: Record<Minigame, Make> = { wires, swipe, hold, simon, switches, glyphs, order, aim, scrub, valve, sample, key, readout, keypad, riddle, chisel, tune, stoke, pump, fuel, sluice }

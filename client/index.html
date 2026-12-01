@@ -178,7 +178,16 @@
       .act.sab.on { border-color: var(--bad); box-shadow: inset 0 -3px var(--bad); }
       .act b { position: absolute; inset: 0; display: grid; place-content: center; background: #000000b3; color: var(--ink); font: 800 34px var(--display); }
       .act b:empty { display: none; }
-      #alert { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); padding: 9px 16px; border-radius: 2px; background: #1a0508e6; border: 1px solid var(--bad); color: #ffd6dc; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; text-align: center; pointer-events: none; }
+      #alert { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); padding: 9px 16px; border-radius: 2px; background: #1a0508e6; border: 1px solid var(--bad); color: #ffd6dc; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; text-align: center; pointer-events: none; }
+      #compass { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); width: 320px; height: 44px; pointer-events: none; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+      #compass::before { content: ""; position: absolute; left: 50%; top: 0; transform: translateX(-50%); border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid var(--warn); z-index: 2; }
+      #compass-track { position: absolute; top: 6px; left: 0; height: 22px; display: flex; align-items: flex-end; will-change: transform; }
+      .c-mark { flex: 0 0 24px; width: 24px; position: relative; display: flex; justify-content: center; }
+      .c-tick { width: 1px; height: 5px; background: rgba(255,255,255,0.28); }
+      .c-tick.major { height: 8px; background: rgba(255,255,255,0.6); }
+      .c-lbl { position: absolute; bottom: 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: rgba(255,255,255,0.78); text-shadow: 0 1px 3px #000; white-space: nowrap; }
+      .c-lbl.card { color: var(--warn); font-size: 12px; }
+      #compass-deg { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: var(--ink); background: rgba(10,12,16,0.72); border: 1px solid rgba(255,255,255,0.14); padding: 0 6px; border-radius: 2px; line-height: 15px; font-variant-numeric: tabular-nums; }
       body.alarm::before { content: ''; position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 180px #ff3355bb; }
       @media (prefers-reduced-motion: no-preference) { body.alarm::before { animation: alarm 1s ease-in-out infinite alternate; } }
       @keyframes alarm { from { opacity: 0.3; } }
@@ -209,7 +218,7 @@
       #cinema { position: fixed; inset: 0; display: none; pointer-events: none; border-block: 9vh solid #000; }
       #cinema small { position: absolute; right: 16px; bottom: calc(12px - 9vh); color: var(--dim); font-size: 11px; letter-spacing: 0.06em; }
       body.cinema #cinema { display: block; }
-      body.cinema :is(#hud, #map, #actions, #prompt, #crosshair, #alert) { visibility: hidden; }
+      body.cinema :is(#hud, #map, #actions, #prompt, #crosshair, #alert, #compass) { visibility: hidden; }
       #fade { position: fixed; inset: 0; pointer-events: none; background: #000; opacity: 0; }
       @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
@@ -234,7 +243,7 @@
       #cams.off div::before { content: 'No signal · comms down'; color: var(--dim); animation: none; }
       #game:has(.admin) { width: auto; height: auto; }
       #game svg.admin { position: static; width: min(72vw, 120vh, 760px); height: auto; }
-      body:has(#cams:not([hidden])) :is(#hud, #map, #actions, #prompt, #crosshair) { visibility: hidden; }
+      body:has(#cams:not([hidden])) :is(#hud, #map, #actions, #prompt, #crosshair, #compass) { visibility: hidden; }
       .admin text { font: 800 2.4px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #fff; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000a; stroke-width: 0.5px; }
       .admin g circle { fill: var(--ok); stroke: #000; stroke-width: 0.3px; }
 
@@ -343,6 +352,7 @@
       <div class="act sab" id="a-sab"><kbd>F</kbd>Sabotage<b></b></div>
       <div class="act sab" id="a-kill"><kbd>Q</kbd>Kill<b></b></div>
     </div>
+    <div id="compass" hidden><div id="compass-track"></div><div id="compass-deg">0°</div></div>
     <div id="alert" hidden></div>
     <div id="scope" aria-hidden="true"><div id="scope-ring"></div><div id="scope-meter"><span id="scope-label"></span><progress id="scope-signal" max="1" value="0" aria-label="Signal"></progress><progress id="scope-lock" max="1" value="0" aria-label="Lock"></progress></div></div>
     <div id="pager" class="panel" hidden>

@@ -36,6 +36,7 @@ import { bootPrints } from './world/prints'
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 
 const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' }) // the screen only gets a full-screen copy: its own multisampling would be wasted
+renderer.domElement.addEventListener('webglcontextrestored', () => void load(mapId))
 renderer.setSize(innerWidth, innerHeight)
 renderer.toneMapping = THREE.ACESFilmicToneMapping // film-like highlights: neon blooms to white instead of clipping
 renderer.toneMappingExposure = 1.6
@@ -283,6 +284,26 @@ const showPrompt = (text: string) => {
   prompt.hidden = !text
 }
 const alertBox = $('alert')
+const compassTrack = $('compass-track')
+const compassDeg = $('compass-deg')
+const CARD: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }
+for (let a = -180; a <= 540; a += 15) {
+  const d = ((a % 360) + 360) % 360
+  const m = document.createElement('div')
+  m.className = 'c-mark'
+  const lbl = CARD[d] ?? (d % 30 === 0 ? String(d) : '')
+  if (lbl) {
+    const s = document.createElement('span')
+    s.className = CARD[d] ? 'c-lbl card' : 'c-lbl'
+    s.textContent = lbl
+    m.appendChild(s)
+  }
+  const t = document.createElement('div')
+  t.className = d % 45 === 0 ? 'c-tick major' : 'c-tick'
+  m.appendChild(t)
+  compassTrack.appendChild(m)
+}
+let lastDeg = -1, lastHalf = -1
 $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0)))
 player.controls.addEventListener('unlock', () => {
@@ -391,6 +412,16 @@ function aim() {
     : rack ? `[E] ${suited ? 'Hang up your space suit' : 'Put on a space suit'}`
     : ride ? `[E] Lift ${ride[1][1] > ride[0][1] ? `up to ${map.lift?.to ?? 'the sky deck'}` : 'down'}`
     : shut ? (lockout() ? 'Outer doors sealed: airlock lockout' : 'Vacuum outside: put on a space suit at the rack')
+    : state?.radio && playing && !me?.dead
+      ? s?.kind === 'comms'
+        ? 'RADIO · STATIC (comms down)'
+        : state.radio.deaf
+          ? 'RADIO · DEAD ZONE (no signal)'
+          : state.radio.tx === state.you
+            ? 'RADIO · TRANSMITTING [G]'
+            : state.radio.tx
+              ? `RADIO · ${state.players.find(p => p.id === state!.radio!.tx)?.name ?? 'Someone'} broadcasting`
+              : `RADIO · [G] Hold to talk (${state.radio.stage === 1 ? 'Duo · noisy' : 'Crew'})`
     : '',
   )
   crosshair.classList.toggle('kill', !!victim)
@@ -565,6 +596,7 @@ addEventListener('keydown', e => {
   if (!player.controls.isLocked) return
   if (e.code === 'Tab') return e.preventDefault(), toggleMap()
   if (e.code === 'KeyT') flipVoice()
+  if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') socket.emit('radioTx', true)
   if (dock.active) {
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) leaveDock()
     return
@@ -589,6 +621,12 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
   if (e.code === 'KeyQ' && victim) socket.emit('kill', victim.id), (punch = 1)
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
+})
+addEventListener('keyup', e => {
+  if (e.code === 'KeyG' && state?.radio) socket.emit('radioTx', false)
+})
+addEventListener('blur', () => {
+  if (state?.radio?.tx === state?.you) socket.emit('radioTx', false)
 })
 
 // The space suit: its helmet's visor at the edges of your view (misting as you breathe), big gloves. The airlock doors open for it.
@@ -740,13 +778,28 @@ renderer.setAnimationLoop(t => {
 
   // The sun on the screen, for the shafts of light streaming from it (only while you're looking its way).
   if (world.post) {
-    sunAt.copy(world.post.sun).multiplyScalar(1000).add(camera.position).project(camera)
-    finish.uniforms.sun.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5)
-    finish.uniforms.shafts.value = world.post.shafts * THREE.MathUtils.smoothstep(camera.getWorldDirection(gaze).dot(world.post.sun), 0.25, 0.8)
+    const sunDot = camera.getWorldDirection(gaze).dot(world.post.sun)
+    const strength = world.post.shafts * THREE.MathUtils.smoothstep(sunDot, 0.25, 0.8)
+    if (strength > 0.001) {
+      sunAt.copy(world.post.sun).multiplyScalar(1000).add(camera.position).project(camera)
+      if (Number.isFinite(sunAt.x) && Number.isFinite(sunAt.y)) {
+        finish.uniforms.sun.value.set(sunAt.x * 0.5 + 0.5, sunAt.y * 0.5 + 0.5)
+        finish.uniforms.shafts.value = strength
+      } else {
+        finish.uniforms.shafts.value = 0
+      }
+    } else {
+      finish.uniforms.shafts.value = 0
+    }
   }
   updateAvatars(dt, t / 1000)
   veil(dock.active && !dock.scoping ? dock.at : undefined)
   world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
+  const rawDeg = (((Math.atan2(gaze.x, -gaze.z) * 180) / Math.PI) + 360) % 360
+  const half = Math.round(rawDeg * 2)
+  if (half !== lastHalf) (lastHalf = half), (compassTrack.style.transform = `translateX(${(-140 - rawDeg * 1.6).toFixed(1)}px)`)
+  const whole = Math.round(rawDeg) % 360
+  if (whole !== lastDeg) (lastDeg = whole), (compassDeg.textContent = `${whole}°`)
   aim()
   // Voted out on the Moon: everyone watches the ship launch with them aboard, in its own little scene.
   const ej = mapId === 'moon' && state?.phase === 'meeting' && world.cine ? ejection() : undefined

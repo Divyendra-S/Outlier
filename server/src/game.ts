@@ -124,6 +124,7 @@ export class Room {
   clues: ClueClip[] = []
   duos: Duo[] = []
   keys = new Map<string, { i: number; at: number }>() // duo keys being held: player -> station, since when
+  radio?: { stage: 1 | 2; peers: string[]; deaf?: string; tx?: string } // jungle radio channel
   fxs: { station: number; by: string }[] = [] // visual tasks the crew just finished, for everyone to see (index.ts drains it)
 
   constructor(
@@ -241,7 +242,8 @@ export class Room {
     }
     this.phase = 'playing'
     const ids = shuffle([...this.players.keys()])
-    this.saboteurs = new Set(ids.slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
+    const pool = ids.filter(id => !this.players.get(id)?.bot)
+    this.saboteurs = new Set((pool.length ? pool : ids).slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
     // Deal the first station of chains only: one chain each if the map has any, a duo half if you're paired, single
     // tasks for the rest. Pairs: each saboteur with a crewmate (so they have to choose: help, or be noticed not helping),
@@ -254,6 +256,7 @@ export class Room {
     const multi = heads.filter(i => links[i].steps > 1)
     const single = heads.filter(i => links[i].steps === 1)
     this.duos = []
+    this.radio = undefined
     if (pairs.length) {
       const crew = ids.filter(id => !this.saboteurs.has(id))
       const two: [string, string][] = []
@@ -337,6 +340,7 @@ export class Room {
     if (this.dist(p, found ?? this.m.spawn) > RANGE) return 'Too far'
     if (body === null) p.button = false
     this.keys.clear()
+    if (this.radio) this.radio.tx = undefined
     this.record(now)
     this.recordClue(now, true)
     this.clues = this.buildClues(now)
@@ -505,6 +509,7 @@ export class Room {
     p.todo.delete(i)
     if (s.next !== undefined) p.todo.add(this.m.stations.findIndex(o => o.name === s.next))
     if (s.visual && p.alive && !this.saboteurs.has(id)) this.fxs.push({ station: i, by: id })
+    if (this.map === 'jungle' && s.game === 'tune') this.boostRadio()
     return true
   }
 
@@ -587,6 +592,25 @@ export class Room {
     const pool = inner.length ? inner : any
     return pool[(Math.random() * pool.length) | 0]
   }
+  private boostRadio() {
+    const living = [...this.players.values()].filter(p => p.alive).map(p => p.id)
+    const deaf = living.length > 1 ? living[(Math.random() * living.length) | 0] : undefined
+    this.radio = { stage: 2, peers: this.radio?.peers ?? [], deaf, tx: this.radio?.tx }
+  }
+  radioTx(id: string, on: boolean): boolean {
+    const r = this.radio
+    const p = this.players.get(id)
+    if (this.phase !== 'playing' || !r || !p?.alive || this.broken?.kind === 'comms') return false
+    if (r.stage === 1 && !r.peers.includes(id)) return false
+    if (on) {
+      if (r.tx) return false
+      r.tx = id
+      return true
+    }
+    if (r.tx !== id) return false
+    r.tx = undefined
+    return true
+  }
   // A duo's keypad: the code once its reader has seen it (or with the reader gone). A wrong one is counted, and both
   // keypad and readout show it. Returns true if anything changed.
   enter(id: string, i: number, code: unknown, now: number): boolean {
@@ -596,8 +620,12 @@ export class Room {
     if (!Array.isArray(code) || code.length !== CODE_LEN || this.dist(p, this.m.stations[i]) > RANGE) return false
     if (!d.read && !this.gone(d.a)) return false // nothing sent to this keypad yet
     p.enterAt = now
-    if (code.every((c, k) => c === d.code[k])) this.finish(d)
-    else d.wrong++
+    if (code.every((c, k) => c === d.code[k])) {
+      this.finish(d)
+      if (this.map === 'jungle' && this.m.stations[i].name === 'Tune the boat radio' && !this.radio) {
+        this.radio = { stage: 1, peers: [d.a, d.b] }
+      }
+    } else d.wrong++
     return true
   }
   // The pager: a line to your duo partner. The living only (a ghost's page would tell them who's dead); not with comms down.
@@ -688,6 +716,7 @@ export class Room {
     this.clues = []
     this.lastClueAt = 0
     this.duos = []
+    this.radio = undefined
     this.keys.clear()
     this.fxs = []
     for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined })
@@ -794,6 +823,10 @@ export class Room {
       clues: this.phase === 'meeting' ? this.clues : undefined,
       duo: this.phase === 'playing' ? this.duoView(viewer) : undefined,
       hunt: this.phase === 'playing' ? me?.hunt : undefined,
+      radio:
+        this.phase === 'playing' && this.radio && (this.radio.stage === 2 || this.radio.peers.includes(viewer))
+          ? { stage: this.radio.stage, ...(this.radio.tx && { tx: this.radio.tx }), ...(this.radio.deaf === viewer && { deaf: viewer }) }
+          : undefined,
       ...(over && { overIn: Math.max(0, this.overAt - now) }),
     }
   }

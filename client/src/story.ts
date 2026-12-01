@@ -126,11 +126,11 @@ function cabin(players: PlayerInfo[], you: string, style: MapId) {
 // Free a set's GPU side. Characters share their geometry with every other character: that stays.
 function scrap(set: THREE.Object3D, crew: Character[]) {
   set.removeFromParent()
-  const shared = new Set<THREE.BufferGeometry>()
-  for (const c of crew) c.group.traverse(o => o instanceof THREE.Mesh && shared.add(o.geometry))
+  const shared = new Set<THREE.Object3D>()
+  for (const c of crew) c.group.traverse(o => shared.add(o))
   set.traverse(o => {
-    if (!(o instanceof THREE.Mesh)) return
-    if (!shared.has(o.geometry)) o.geometry.dispose()
+    if (!(o instanceof THREE.Mesh) || shared.has(o)) return
+    o.geometry.dispose()
     for (const v of Object.values(o.material)) if (v instanceof THREE.Texture) v.dispose()
     o.material.dispose()
   })

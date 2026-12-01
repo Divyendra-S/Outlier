@@ -71,7 +71,7 @@ export function finishPass(exposure: number) {
       frost: { value: 0 }, // frost growing in from the visor's rim (the ice mine's shadow), 0..1
       frostMap: { value: frostTexture() },
       aspect: { value: 1 },
-      grain: { value: 0.1 },
+      grain: { value: 0.035 },
       darkness: { value: 1.25 },
       aberration: { value: 0.005 },
       saturation: { value: 1 },
@@ -146,7 +146,10 @@ export function finishPass(exposure: number) {
         // pattern (interleaved gradient noise): no banding, and unlike a fresh random start each frame, no shimmer.
         if (shafts > 0.0) {
           float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          vec2 dv = (sun - vUv) / 24.0, p = vUv + dv * jitter;
+          vec2 toSun = sun - vUv;
+          float len = length(toSun);
+          vec2 dv = (len > 1e-4 ? toSun / len * min(len, 1.4) : vec2(0.0)) / 24.0;
+          vec2 p = vUv + dv * jitter;
           vec3 s = vec3(0.0);
           float fall = 1.0;
           for (int i = 0; i < 24; i++) {
@@ -156,6 +159,7 @@ export function finishPass(exposure: number) {
           }
           c += s * (shafts / 24.0) * vec3(1.0, 0.9, 0.72);
         }
+        if (!(all(greaterThanEqual(c, vec3(0.0))) && all(lessThanEqual(c, vec3(65000.0))))) c = vec3(0.0);
         c = sRGBTransferOETF(vec4(ACESFilmicToneMapping(max(c, 0.0)), 1.0)).rgb;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(vec3(l), c, saturation);
@@ -165,7 +169,7 @@ export function finishPass(exposure: number) {
         c = mix(c, vec3(0.62, 0.66, 0.7) + c * 0.25, veil * 0.55); // breath on the glass
         c = mix(c, vec3(0.8, 0.88, 0.96), ice * 0.75); // frost
         c = mix(c, vec3(1.0 - darkness), r2); // vignette
-        c += c * clamp(0.1 + rand(fract(vUv + time)), 0.0, 1.0) * grain; // grain
+        c = clamp(c + (rand(fract(vUv + time)) - 0.5) * grain * (1.0 - smoothstep(0.55, 0.95, l)), 0.0, 1.0); // subtle grain, clean sky
         fragColor = vec4(c, 1.0);
       }`,
     depthTest: false,
