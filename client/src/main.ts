@@ -26,7 +26,7 @@ import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
-import { adminMap, closeMap, mapMarks, mapOpen, mapYou, showMap, toggleMap } from './ui/minimap'
+import { adminMap, closeMap, mapMarks, mapOpen, mapVent, mapYou, showMap, toggleMap } from './ui/minimap'
 import { updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
 import { hash, useRenderer } from './world/kit'
@@ -357,6 +357,20 @@ let report: string | undefined // a body I can report
 let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
 let vent = -1 // the vent I'm standing on (saboteurs)
+let pick: number | undefined // in a vent: the vent picked on the map to travel to
+// In a vent, Tab steps round the map's vents (clockwise from the north), shown on the big map; Space goes there.
+function pickVent(step: number) {
+  const hiding = state?.vent
+  if (hiding === undefined) return
+  const { W, D } = grid(map)
+  const ring = map.vents.map((_, i) => i).sort((a, b) => turn(map.vents[a]) - turn(map.vents[b]))
+  function turn(v: { x: number; z: number }) {
+    return (Math.atan2(v.x - W / 2, -(v.z - D / 2)) + 2 * Math.PI) % (2 * Math.PI)
+  }
+  pick = ring[(ring.indexOf(pick ?? hiding) + step + ring.length) % ring.length]
+  if (!mapOpen()) toggleMap()
+  mapVent(map.vents[hiding], map.vents[pick])
+}
 let screen: 'cams' | 'admin' | undefined // a monitor
 let ride: number[][] | undefined // the lift, and where it would carry me
 let rack = false // a rack of space suits
@@ -400,7 +414,7 @@ function aim() {
     relocking && !player.controls.isLocked ? 'Click to continue'
     : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
-    : hiding !== undefined ? `${map.vents[hiding].room} vent · [A/D] Next vent · [V] Climb out`
+    : hiding !== undefined ? (pick !== undefined && pick !== hiding ? `[Space] Go to ${map.vents[pick].room} · [Tab] Next room · [V] Climb out` : `${map.vents[hiding].room} vent · [Tab] Pick a room · [V] Climb out`)
     : victim ? `[Q] Kill ${victim.name}`
     : report ? '[R] Report body'
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
@@ -594,7 +608,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (e.target instanceof HTMLInputElement) return
   if (!player.controls.isLocked) return
-  if (e.code === 'Tab') return e.preventDefault(), toggleMap()
+  if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? pickVent(e.shiftKey ? -1 : 1) : toggleMap()
   if (e.code === 'KeyT') flipVoice()
   if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') socket.emit('radioTx', true)
   if (dock.active) {
@@ -604,10 +618,7 @@ addEventListener('keydown', e => {
   const hiding = state?.vent
   if (hiding !== undefined) {
     if (e.code === 'KeyV') socket.emit('vent', null)
-    if (e.code === 'KeyA' || e.code === 'KeyD') {
-      const ring = map.vents.flatMap((v, i) => (v.group === map.vents[hiding].group ? [i] : []))
-      socket.emit('vent', ring[(ring.indexOf(hiding) + (e.code === 'KeyD' ? 1 : ring.length - 1)) % ring.length])
-    }
+    if (e.code === 'Space' && pick !== undefined && pick !== hiding) socket.emit('vent', pick)
     return
   }
   if (e.code === 'KeyV' && vent >= 0) socket.emit('vent', vent)
@@ -893,6 +904,14 @@ socket.on('room', r => {
   if (s !== was && s === 'breach') play('alarm')
   if (was && !s && r.phase === 'playing') play('task') // fixed
   if ((r.doors && !old?.doors) || (old && r.vent !== old.vent)) play('clank') // doors slam; your vent lid
+  if (r.vent !== old?.vent) {
+    // Into a vent: the big map opens to pick where to go. Out of one: it closes.
+    if (r.vent !== undefined && old?.vent === undefined && !mapOpen()) toggleMap()
+    if (r.vent === undefined && old?.vent !== undefined) closeMap()
+    pick = r.vent
+    mapVent(r.vent === undefined ? undefined : map.vents[r.vent], r.vent === undefined ? undefined : map.vents[r.vent])
+    document.body.classList.toggle('venting', r.vent !== undefined)
+  }
   if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s) dock.active ? leaveDock() : taskOpen() && resume() // someone else fixed it
   if (r.phase !== prev) announce(r, prev)
 })

@@ -463,7 +463,7 @@ function drawProps(g: SVGGElement, m: GameMap) {
   }
 
   for (const v of m.vents) {
-    const vg = svg('g', { transform: `translate(${v.x} ${v.z})`, opacity: 0.6 })
+    const vg = svg('g', { transform: `translate(${v.x} ${v.z})`, opacity: 0.6, class: 'vent' })
     vg.append(
       svg('rect', { x: -0.6, y: -0.6, width: 1.2, height: 1.2, rx: 0.15, fill: '#080b10', stroke: '#9aa8bd', 'stroke-width': 0.16 }),
       svg('line', { x1: -0.35, y1: -0.2, x2: 0.35, y2: -0.2, stroke: '#9aa8bd', 'stroke-width': 0.14 }),
@@ -560,12 +560,18 @@ export function showMap(m: GameMap) {
   }
   s.append(camsLayer)
 
+  labels.clear()
   for (const a of mainRects(m)) {
     const t = svg('text', { x: a.x + a.w / 2, y: a.z + a.d / 2 })
     t.textContent = a.name
+    labels.set(a.name, t)
     s.append(t)
   }
 
+  // The vent you'd travel to (saboteurs in a vent): a ring round it and a line from the one you're in.
+  pick = svg('g', { class: 'pick' })
+  pick.append(svg('line', { 'stroke-dasharray': '0.8 0.6' }), svg('circle', { r: 2.4 }), svg('circle', { r: 1.1, class: 'dot' }))
+  pick.style.display = 'none'
   marks = svg('g')
   you = svg('g')
   // You: an arrow the way you face, in a soft pulsing halo. Drawn bigger on the corner minimap (the whole base in 256 px:
@@ -573,9 +579,27 @@ export function showMap(m: GameMap) {
   me = svg('g')
   me.append(svg('circle', { cx: 0, cy: 0, r: 2.2, class: 'halo' }), svg('path', { d: 'M0,-1.8 L1.35,1.35 L0,0.6 L-1.35,1.35 Z', class: 'you' }))
   you.append(svg('path', { d: 'M0,0 L-3.2,-6.5 A7,7 0 0,1 3.2,-6.5 Z', fill: `url(#mm-fov-${id})`, class: 'fov' }), me)
-  s.append(marks, you)
-  box.replaceChildren(s)
+  s.append(marks, pick, you)
+  // The map is drawn north up (north is -z, as on the compass at the top of the screen)
+  const compass = (['N', 'E', 'S', 'W'] as const).map(d => Object.assign(document.createElement('span'), { className: `cmp ${d}`, textContent: d }))
+  box.replaceChildren(s, ...compass)
   meScale = ''
+  picked = undefined
+}
+const labels = new Map<string, SVGTextElement>()
+let pick: SVGGElement
+let picked: SVGTextElement | undefined
+// Saboteurs picking a vent to travel to: from the vent they're in, to the one picked (none: stop showing it)
+export function mapVent(from?: { x: number; z: number }, to?: { x: number; z: number; room: string }) {
+  mapEl.classList.toggle('venting', !!from)
+  picked?.classList.remove('picked')
+  picked = to && labels.get(to.room)
+  picked?.classList.add('picked')
+  pick.style.display = from && to ? '' : 'none'
+  if (!from || !to) return
+  pick.firstElementChild!.setAttribute('x1', String(from.x)), pick.firstElementChild!.setAttribute('y1', String(from.z))
+  pick.firstElementChild!.setAttribute('x2', String(to.x)), pick.firstElementChild!.setAttribute('y2', String(to.z))
+  for (const c of pick.querySelectorAll('circle')) c.setAttribute('cx', String(to.x)), c.setAttribute('cy', String(to.z))
 }
 let me: SVGGElement
 let meScale = ''

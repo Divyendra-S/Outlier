@@ -157,7 +157,23 @@
       #map { position: fixed; right: 16px; top: 16px; width: 256px; padding: 8px 10px 8px; pointer-events: none; }
       .map-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 1px 6px; }
       #map-name { color: var(--accent); font-weight: 600; }
-      #map-plan { border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; background: #05070b; }
+      #map-plan { position: relative; border: 1px solid var(--rule); border-radius: 2px; overflow: hidden; background: #05070b; }
+      #map .cmp { position: absolute; font: 800 10px var(--display); color: #f1efe9b3; text-shadow: 0 0 3px #000, 0 1px 2px #000; line-height: 1; }
+      #map .cmp.N { top: 3px; left: 50%; transform: translateX(-50%); color: var(--warn); }
+      #map .cmp.N::before { content: ''; display: block; margin: 0 auto 1px; width: 0; border: 3px solid transparent; border-bottom: 5px solid var(--warn); border-top: 0; }
+      #map .cmp.S { bottom: 3px; left: 50%; transform: translateX(-50%); }
+      #map .cmp.E { right: 4px; top: 50%; transform: translateY(-50%); }
+      #map .cmp.W { left: 4px; top: 50%; transform: translateY(-50%); }
+      #map.big .cmp { font-size: 14px; }
+      #map.venting .vent { opacity: 1; }
+      #map .pick line { stroke: var(--bad); stroke-width: 0.3px; }
+      #map .pick circle { fill: none; stroke: var(--bad); stroke-width: 0.4px; }
+      #map .pick .dot { fill: var(--bad); stroke: none; }
+      @media (prefers-reduced-motion: no-preference) { #map .pick circle:not(.dot) { animation: ring 1s ease-out infinite; transform-box: fill-box; transform-origin: center; } }
+      @keyframes ring { from { transform: scale(0.6); opacity: 1; } to { transform: scale(1.4); opacity: 0.2; } }
+      #map text.picked, #map.big text.picked { fill: var(--bad); font-size: 2.4px; }
+      body.venting #prompt { top: auto; bottom: 20px; z-index: 1; } /* over the big map, in place of its key */
+      #map.venting p { visibility: hidden; }
       #map svg { display: block; width: 100%; height: auto; }
       #map text { font: 700 2.0px var(--display); letter-spacing: 0.06em; text-transform: uppercase; fill: #f1efe9eb; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #05070be6; stroke-width: 0.65px; }
       #map .you { fill: #fff; stroke: #05070b; stroke-width: 0.45px; }

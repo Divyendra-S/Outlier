@@ -278,7 +278,7 @@ export function stepBots(r: Room, now: number): Effects {
     // In a vent: one hop along it, then climb out.
     if (p.vent !== undefined) {
       if (now < b.busy) continue
-      const ring = m.vents.flatMap((v, i) => (v.group === m.vents[p.vent!].group && i !== p.vent ? [i] : []))
+      const ring = m.vents.flatMap((_, i) => (i !== p.vent ? [i] : []))
       if (!b.hopped && ring.length) r.vent(p.id, ring[(Math.random() * ring.length) | 0]), (b.hopped = true), (b.busy = now + rand(800, 1600))
       else r.vent(p.id, null), (b.hopped = false), done()
       fx.sync = fx.snap = true
