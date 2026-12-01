@@ -12,7 +12,7 @@ you add anything that draws, lights or runs every frame, check it against the ru
 
 ### The frame (`client/src/main.ts`, `client/src/post.ts`)
 
-Each frame goes: scene → your arms → bloom → finish (tone mapping, the map's colour grade, vignette, grain) → FXAA → screen,
+Each frame goes: scene → what you carry → bloom → finish (tone mapping, the map's colour grade, vignette, grain) → FXAA → screen,
 through one half-float buffer.
 
 The jungle is drawn the painted way (`world/painted.ts`, after Small Magic's meadow): no bloom pass. Its glow comes

@@ -367,6 +367,7 @@ export function hands() {
   const display = new THREE.PlaneGeometry(0.06, 0.052).rotateY(Math.PI).translate(0, -0.465, -0.0935) // facing -z: up, toward you
   const group = new THREE.Group()
   const fists: THREE.Mesh[] = []
+  const skin: THREE.Mesh[] = [] // the arms themselves, not what's in the hand
   const arms = [-1, 1].map(side => {
     // the glove's own frame: its centre at the origin, so it can grow (a space suit's) without leaving the wrist
     const mitt = mergeGeometries([
@@ -379,6 +380,7 @@ export function hands() {
     fists.push(fist)
     const a = new THREE.Group().add(new THREE.Mesh(sleeve, suit), fist)
     if (side < 0) a.add(new THREE.Mesh(housing, suit), new THREE.Mesh(display, screen))
+    skin.push(...(a.children as THREE.Mesh[]))
     a.rotation.set(1.85, 0, side * -0.06) // from below the screen edge, reaching ahead
     group.add(a)
     return a
@@ -388,6 +390,9 @@ export function hands() {
     glove.color.setHex(on ? 0xe8eaee : 0x262a33)
     for (const f of fists) f.scale.setScalar(on ? 1.35 : 1)
   }
+  // Out of sight while you play (only what you carry shows, where your hand would be); a cutscene shows them.
+  const shown = (on: boolean) => skin.forEach(m => (m.visible = on))
+  shown(false)
   if (dressed) look(...dressed) // made after the map was: dress them for it now
-  return { group, arms, suit, gloves, light, mats: [suit, glove, screen], carry: holder(arms[1], new THREE.Vector3(0, -0.6, -0.11)) }
+  return { group, arms, suit, gloves, shown, light, mats: [suit, glove, screen], carry: holder(arms[1], new THREE.Vector3(0, -0.6, -0.11)) }
 }

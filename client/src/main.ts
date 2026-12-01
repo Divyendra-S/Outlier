@@ -9,10 +9,10 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, SKINS, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
-import { figureSkins, onFigure, person } from './figures'
-import { avatarTargets, bodyTargets, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
+import { figureSkins, onFigure, person, want } from './figures'
+import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
 import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
@@ -92,7 +92,7 @@ camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
 const dock = new Dock(scene, camera, player.controls) // at a console, working its rig
 
-// The frame: the world and your arms into an HDR buffer, bloom off the bright parts, then the finish (tone mapping, the
+// The frame: the world and what you carry into an HDR buffer, bloom off the bright parts, then the finish (tone mapping, the
 // map's grade, vignette, grain), and last FXAA to the screen for smooth edges. No multisampling: on Metal a multisampled
 // half-float buffer flickered black, and it was most of the frame's cost.
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 0 }))
@@ -246,11 +246,14 @@ onFigure(skin => {
 })
 load('cyberpunk')
 
-// Your own forearms, drawn after the world over a cleared depth buffer so they never sink into walls.
+// What you carry, drawn after the world over a cleared depth buffer so it never sinks into walls. Your forearms are
+// hidden but for the saboteur's glimpse in the crash story; built here all the same (compiled now, shown then).
 const arms = hands()
 handsScene.add(arms.group, arms.light)
 renderer.setRenderTarget(composer.readBuffer)
-renderer.compileAsync(handsScene, camera).catch(() => {})
+arms.shown(true)
+renderer.compileAsync(handsScene, camera).catch(() => {}) // gathers what to build at once: they can hide again
+arms.shown(false)
 renderer.setRenderTarget(null)
 let punch = 0 // 1 right after a kill, eases back to 0
 let reach = 0 // 1 while pressing at a console
@@ -357,8 +360,11 @@ const camsBox = $('cams')
 const busy = () => taskOpen() || !!watching
 const secsTo = (t: number) => Math.max(0, Math.ceil((t - performance.now()) / 1000))
 
-// Aim: the nearest wall, console, player or body under the crosshair, within reach.
+// Aim: the nearest wall, console, player or body under the crosshair, within reach. A kill needs no aim: the nearest
+// crewmate within kill range, all round you, with no wall between you.
 const ray = new THREE.Raycaster(undefined, undefined, 0, REACH)
+const sight = new THREE.Raycaster()
+const toThem = new THREE.Vector3(), toward = new THREE.Vector3()
 const CENTER = new THREE.Vector2()
 let station: number | undefined // one of my unfinished tasks
 let found: number | undefined // a riddle's cache, under the crosshair
@@ -426,15 +432,26 @@ function aim() {
   ray.setFromCamera(CENTER, camera)
   const targets = [...world.colliders.children, ...avatarTargets(), ...bodyTargets()]
   if (cache) targets.push(cache.pick)
-  const hit = player.controls.isLocked && !dock.active ? ray.intersectObjects(targets, true)[0] : undefined
+  const free = player.controls.isLocked && !dock.active
+  const hit = free ? ray.intersectObjects(targets, true)[0] : undefined
   const data = hit && hit.distance <= REACH ? hit.object.userData : {} // panels, bodies, the button: within reach
-  const target = hit && hit.distance <= killRange ? state?.players.find(p => p.id === hit.object.userData.id) : undefined
   const killIn = Math.ceil((killReadyAt - performance.now()) / 1000)
   const playing = state?.phase === 'playing'
   const living = playing && !me?.dead && performance.now() >= introEnd
+  const prey = (id: string, at: THREE.Vector3) => {
+    const p = state?.players.find(o => o.id === id)
+    if (!p || p.dead || p.saboteur) return false
+    toThem.set(at.x, at.y + 1, at.z).sub(camera.position) // to their chest
+    sight.set(camera.position, toward.copy(toThem).normalize())
+    sight.far = toThem.length()
+    return !sight.intersectObjects(world.colliders.children, true).length
+  }
+  const killer = free && living && me?.saboteur && killIn <= 0
+  const targetId = killer ? nearest(camera.position.x, camera.position.z, killRange, prey) : undefined
+  const target = targetId ? state?.players.find(p => p.id === targetId) : undefined
   station = playing && todo.has(data.station) && state?.hunt?.station !== data.station ? data.station : undefined
   found = playing && cache && hit?.object === cache.pick ? cache.station : undefined
-  victim = living && me?.saboteur && killIn <= 0 && target && !target.saboteur ? target : undefined
+  victim = target
   report = living ? data.body : undefined
   button = living && !!data.button
   const s = state?.sabotage
@@ -935,6 +952,8 @@ socket.on('room', r => {
   renderHud(r, me)
   renderMeeting(r)
   syncAvatars(scene, r.players, r.map, r.you)
+  // Bots pick their figures as the round starts, when the crash begins: have them all in by then
+  if (r.phase === 'lobby' && MAPS[r.map].story && r.settings.bots) for (let s = 0; s < SKINS.length; s++) want(s)
   for (const b of syncBodies(scene, r.bodies, r.map)) if (Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 10) play('kill', b), hit() // killer, victim, witnesses
   player.ghost = !!me?.dead
   player.speed = r.settings.speed

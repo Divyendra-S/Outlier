@@ -2,9 +2,9 @@ import * as THREE from 'three'
 import type { MapId } from '../../shared/maps'
 import { COLORS, INTRO_MS, type PlayerInfo } from '../../shared/types'
 import { STRIDE, pose, type Character, type hands } from './character'
-import { person } from './figures'
+import { hasFigure, person } from './figures'
 import { engine, play } from './sound'
-import { canvasTexture, type Wreck } from './world/kit'
+import { canvasTexture, chopper, glow, type Wreck } from './world/kit'
 
 // The crash story, on a map with `story` (the jungle). Every round opens in a helicopter over the jungle in the morning haze; it
 // goes down by itself, and everyone wakes up at the camp's table. Only the saboteur sees, a second before the engine
@@ -56,49 +56,32 @@ const sitDown = (c: Character) => {
 }
 const facing = (dx: number, dz: number) => Math.atan2(-dx, -dz) // a character's yaw to face this way (they face -z)
 
-// The cabin set, flying high over the map. Floor at y 0, nose to -z, 5.6 m long and 2.6 wide. Open doors both sides
-// at the front, so from your seat you see down into the jungle; five seats down each side behind them, facing across.
-const SEATS = Array.from({ length: 10 }, (_, i) => ({ x: i % 2 ? 1 : -1, z: -0.6 + Math.floor(i / 2) * 0.78 }))
+// The cabin set, flying high over the map: the helicopter on the jungle's pad, twice the size so everyone fits. Floor at
+// y 0, nose to -z, the cockpit walled off at z -2.6. Its sides are open: a door at the front of each, and over the
+// benches the whole way back, so from your seat you see down into the jungle. Five seats down each side, facing across.
+const S = 2 // the pad's helicopter's size, times this
+const SEATS = Array.from({ length: 10 }, (_, i) => ({ x: i % 2 ? 1.05 : -1.05, z: -1.2 + Math.floor(i / 2) * 0.78 }))
+// Where the fuselage is open, in the set's metres: off the floor at the doors, over the people's shoulders behind them.
+const doorway = (x: number, y: number, z: number) => Math.abs(x) > 0.6 && y < 2.15 && z > -2.5 && ((y > 0.05 && z < -1.5) || (y > 1.15 && z < 2.4))
 function cabin(players: PlayerInfo[], you: string, style: MapId) {
   const set = new THREE.Group()
   const paint = new THREE.MeshStandardMaterial({ color: 0x4a5a3a, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide })
-  const metal = new THREE.MeshStandardMaterial({ color: 0x3a403c, roughness: 0.5, metalness: 0.6 })
+  const metal = new THREE.MeshStandardMaterial({ color: 0x55605a, roughness: 0.5, metalness: 0.6 })
   const seat = new THREE.MeshStandardMaterial({ color: 0x5a4a32, roughness: 0.9 })
-  const glass = new THREE.MeshStandardMaterial({ color: 0x8aa8b8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.55 })
+  const glass = new THREE.MeshStandardMaterial({ color: 0x8aa8b8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.6 })
   const add = (mat: THREE.Material, geo: THREE.BufferGeometry, parent: THREE.Object3D = set) => {
     const m = new THREE.Mesh(geo, mat)
     parent.add(m)
     return m
   }
-  add(metal, box(2.6, 0.08, 5.2, 0, -0.04, 0.2)) // floor
-  add(paint, box(2.5, 0.08, 4.6, 0, 1.99, 0.2)) // roof
-  add(paint, box(2.6, 2, 0.08, 0, 1, -2.5)) // the cockpit bulkhead
-  add(paint, box(2.5, 2, 0.08, 0, 1, 2.5)) // back wall
-  for (const sx of [-1, 1]) {
-    add(paint, box(0.08, 1, 3.2, sx * 1.3, 0.5, 0.9)) // side wall, open above
-    for (const z of [-2.5, -1, 0.9, 2.5]) add(metal, box(0.08, 2, 0.08, sx * 1.3, 1, z)) // posts, the door frames
-    add(seat, box(0.5, 0.45, 3.4, sx * 1, 0.225, 0.95)) // bench
-    add(paint, box(0.08, 0.5, 0.08, sx * 0.9, -0.35, -0.9)) // front skid strut
-    add(paint, box(0.08, 0.5, 0.08, sx * 0.9, -0.35, 1.2)) // rear skid strut
-    add(metal, box(0.1, 0.1, 4.6, sx * 0.9, -0.6, 0.1)) // skids
-  }
-  // Exterior: rounded fuselage nose, canopy, fairing, tapered tail boom, fin, and running lights matching the Helipad chopper.
-  add(paint, new THREE.SphereGeometry(1, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).scale(1.38, 1.12, 1.9).translate(0, 0.98, -2.45)) // nose
-  add(glass, new THREE.SphereGeometry(0.95, 14, 8, 0, Math.PI * 2, Math.PI * 0.12, Math.PI * 0.34).rotateX(-Math.PI / 2).scale(1.32, 1.08, 1.85).translate(0, 1.05, -2.45)) // canopy
-  add(paint, new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1.38, 1.12, 1.7).translate(0, 0.98, 2.45)) // rear cone
-  add(paint, new THREE.CylinderGeometry(0.28, 1.15, 1.4, 12).scale(1.1, 1, 2.2).translate(0, 1.85, 0.1)) // engine fairing
-  add(paint, new THREE.CylinderGeometry(0.2, 0.48, 5.4, 10).rotateX(Math.PI / 2).translate(0, 1.35, 5.4)) // tail boom
-  add(paint, box(0.1, 1.7, 0.95, 0, 2.1, 7.8)) // tail fin
-  add(new THREE.MeshBasicMaterial({ color: 0xff2020 }), new THREE.SphereGeometry(0.1, 8, 6).translate(-1.42, 0.95, 0.2))
-  add(new THREE.MeshBasicMaterial({ color: 0x20ff40 }), new THREE.SphereGeometry(0.1, 8, 6).translate(1.42, 0.95, 0.2))
-  add(new THREE.MeshBasicMaterial({ color: 0xffffff }), new THREE.SphereGeometry(0.1, 8, 6).translate(0, 2.95, 7.9))
-  add(metal, new THREE.CylinderGeometry(0.12, 0.12, 0.45, 10).translate(0, 2.35, 0))
-  const rotor = new THREE.Group()
-  rotor.position.y = 2.58
-  set.add(rotor)
-  for (let i = 0; i < 4; i++) add(metal, new THREE.BoxGeometry(5.2, 0.05, 0.28).translate(2.6, 0, 0).rotateY(0.4 + (i * Math.PI) / 2), rotor)
+  const { body, rotor } = chopper({ paint, metal, glass, glow: c => new THREE.MeshBasicMaterial({ color: glow(c, 1.8) }) }, p => doorway(S * p.x, S * p.y + 1, S * p.z))
+  body.scale.setScalar(S)
+  body.position.y = 1 // the fuselage's middle, a metre over the floor
+  set.add(body)
+  add(metal, new THREE.CylinderGeometry(1, 1, 0.08, 32).scale(1.41, 1, 3.32).translate(0, -0.04, 0)) // floor, out to the hull
+  for (const sx of [-1, 1]) add(seat, box(0.5, 0.45, 3.7, sx * 1.05, 0.225, 0.35)) // bench
   // The red warning lamp on the roof, and the fuel cutoff on the bulkhead: a red lever on a striped plate.
-  const lamp = add(new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1010).multiplyScalar(3) }), box(0.18, 0.06, 0.18, 0, 1.93, -0.5))
+  const lamp = add(new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1010).multiplyScalar(3) }), box(0.18, 0.06, 0.18, 0, 2.66, -1))
   lamp.visible = false
   const plate = canvasTexture(128, 128, g => {
     g.fillStyle = '#d8b020'
@@ -111,25 +94,39 @@ function cabin(players: PlayerInfo[], you: string, style: MapId) {
     g.textAlign = 'center'
     g.fillText('FUEL CUTOFF', 64, 32) // over the lever
   })
-  add(new THREE.MeshStandardMaterial({ map: plate, roughness: 0.7 }), box(0.5, 0.5, 0.03, 0.62, 1.15, -2.44))
+  add(new THREE.MeshStandardMaterial({ map: plate, roughness: 0.7 }), box(0.5, 0.5, 0.03, 0.62, 1.15, -2.58))
   const lever = new THREE.Group()
-  lever.position.set(0.62, 0.96, -2.4)
+  lever.position.set(0.62, 0.96, -2.55)
   set.add(lever)
   const red = new THREE.MeshStandardMaterial({ color: 0xd01818, roughness: 0.4, emissive: 0x400000 })
   add(metal, box(0.035, 0.22, 0.035, 0, 0.11, 0), lever)
   add(red, new THREE.CylinderGeometry(0.03, 0.03, 0.16, 8).rotateZ(Math.PI / 2).translate(0, 0.22, 0), lever)
-  // Everyone else in their seats, in seat order (the same for everyone).
-  const crew = players.flatMap((p, i) => {
-    if (p.id === you || i >= SEATS.length) return []
+  // Everyone else in their seats, in seat order (the same for everyone), as the figure they picked.
+  const sit = (p: PlayerInfo, i: number) => {
     const c = person(style, COLORS[p.color], {}, p.skin)
     sitDown(c)
     c.group.position.set(SEATS[i].x, -0.32, SEATS[i].z)
     c.group.rotation.y = facing(-SEATS[i].x, 0)
     set.add(c.group)
-    return [c]
-  })
+    return c
+  }
+  const aboard = players.flatMap((p, i) => (p.id === you || i >= SEATS.length ? [] : [{ p, i }]))
+  const crew = aboard.map(({ p, i }) => sit(p, i))
+  // One whose figure is still on its way sits in as the crew till it's in.
+  let late = aboard.flatMap(({ p }, k) => (hasFigure(p.skin ?? 0) ? [] : [k]))
+  const arrive = () => {
+    if (!late.length) return
+    late = late.filter(k => {
+      const { p, i } = aboard[k]
+      if (!hasFigure(p.skin ?? 0)) return true
+      set.remove(crew[k].group)
+      for (const m of crew[k].mats) m.dispose()
+      crew[k] = sit(p, i)
+      return false
+    })
+  }
   const mine = SEATS[Math.max(0, players.findIndex(p => p.id === you))] ?? SEATS[0]
-  return { set, rotor, lamp, lever, crew, mine }
+  return { set, rotor, lamp, lever, crew, arrive, mine }
 }
 
 // Free a set's GPU side. Characters share their geometry with every other character: that stays.
@@ -162,7 +159,7 @@ export function intro(o: {
   wake: () => void
   done: () => void
 }) {
-  const { set, rotor, lamp, lever, crew, mine } = cabin(o.players, o.you, o.style)
+  const { set, rotor, lamp, lever, crew, arrive, mine } = cabin(o.players, o.you, o.style)
   o.scene.add(set)
   // From the south-east over the valley toward the helipad, at 44 m; it goes down past the waterfall.
   const from = V(95, 44, 80)
@@ -170,7 +167,7 @@ export function intro(o: {
   const heading = facing(dir.x, dir.z)
   const cam = o.camera
   const eye = V(mine.x * 0.95, 1.25, mine.z)
-  const across = V(-mine.x * 1.4, 0.2, -2.2) // the open door on the far side, and the jungle under it
+  const across = V(-mine.x * 1.5, 0.3, -2) // the open door on the far side, and the jungle under it
   const look = new THREE.Vector3()
   const hand = V(0.12, -0.15, -0.65) // where your right fist is in front of the camera, reaching out: the lever's handle goes there
   const q = new THREE.Quaternion()
@@ -186,6 +183,7 @@ export function intro(o: {
   }
   const glimpse = (on: boolean) => {
     o.arms.group.visible = on
+    o.arms.shown(on)
     o.arms.arms[0].visible = !on
   }
   fade(0)
@@ -227,13 +225,13 @@ export function intro(o: {
       const shake = u ? 0.02 + 0.08 * Math.min(1, u) : 0.006
       if (s < A) {
         // Outside, flying alongside: the helicopter over the canopy, everyone in it.
-        cam.position.copy(set.localToWorld(look.set(6, 4, 3 - s)))
+        cam.position.copy(set.localToWorld(look.set(11, 6.5, 6 - 1.5 * s)))
         cam.lookAt(set.localToWorld(look.set(0, 0.2, -0.5)))
       } else if (o.saboteur && s >= GLIMPSE && s < BANG) {
         // The saboteur's glimpse: close on the fuel cutoff, your own hand on the lever, pulling it.
         q.setFromEuler(new THREE.Euler(-0.2, heading, 0, 'YXZ'))
         cam.quaternion.copy(q)
-        cam.position.copy(set.localToWorld(look.set(0.62, 1.18, -2.4))).sub(hand.clone().applyQuaternion(q))
+        cam.position.copy(set.localToWorld(look.set(0.62, 1.18, -2.55))).sub(hand.clone().applyQuaternion(q))
         o.arms.group.position.copy(cam.position)
         o.arms.group.quaternion.copy(cam.quaternion)
         o.arms.arms[1].position.set(0.12, -0.32, -0.05)
@@ -246,6 +244,7 @@ export function intro(o: {
       glimpse(o.saboteur && s >= GLIMPSE && s < BANG)
       cam.position.x += (Math.random() - 0.5) * shake
       cam.position.y += (Math.random() - 0.5) * shake
+      arrive()
       for (const [i, c] of crew.entries()) c.arms[i % 2].rotation.x = 0.55 + (u ? Math.sin(s * 9 + i) * 0.6 : 0) // grabbing for something
       return true
     },

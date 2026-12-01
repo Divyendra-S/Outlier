@@ -55,9 +55,9 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
   const ids = new Set(players.map(p => p.id))
   for (const [id, a] of avatars) if (!ids.has(id) || a.style !== style) scene.remove(a.c.group), avatars.delete(id)
   for (const p of players) {
+    want(p.skin) // yours too: you're in the ending
     if (p.id === you) continue
     let a = avatars.get(p.id)
-    want(p.skin)
     const skin = hasFigure(p.skin ?? 0) ? (p.skin ?? 0) : 0 // the crew till their figure has arrived
     if (!a || a.skin !== skin) {
       const data = { id: p.id } // for aiming (kills)
@@ -85,6 +85,16 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
 // Where the people you can see are (the server only sends you those): for voice and the admin map. suit: in a space
 // suit, so on the radio.
 export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(([id, a]) => ({ id, x: a.x, z: a.z, suit: a.suit, ghost: a.ghost }))
+// The nearest person drawn within r of a point that `ok` lets through (a kill: anyone close enough, whichever way you face).
+export function nearest(x: number, z: number, r: number, ok: (id: string, at: THREE.Vector3) => boolean) {
+  let best: string | undefined
+  for (const [id, a] of avatars) {
+    const at = a.c.group.position
+    const d = Math.hypot(at.x - x, at.z - z)
+    if (a.c.group.visible && d <= r && ok(id, at)) (r = d), (best = id)
+  }
+  return best
+}
 export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
 
 // Bodies fall where the kill happened and lie there until the next meeting.
