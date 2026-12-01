@@ -3,7 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { mainRects, type Area } from '../../../shared/maps'
 import { nature } from '../sound'
 import { meadow } from './grass'
-import { CAVE_H, box, canvasTexture, cyl, floorMat, glow, instances, paint, rand, skybox, slats, solids, tiled, type Kit, type Theme } from './kit'
+import { CAVE_H, box, canvasTexture, chopper, cyl, floorMat, glow, heliBoom, heliFuselage, instances, paint, rand, skybox, slats, solids, tiled, type Kit, type Theme } from './kit'
 import { dabCrown, dabMaterial, paintLights } from './painted'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
@@ -718,41 +718,20 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
       g.fillStyle = '#e8e4d8'
       g.fillRect(78, 64, 24, 128), g.fillRect(154, 64, 24, 128), g.fillRect(78, 116, 100, 24)
     })
-    const fuselage = () => new THREE.SphereGeometry(1, 16, 12).scale(0.85, 0.9, 2)
-    const boom = () => new THREE.CylinderGeometry(0.12, 0.25, 3, 8).rotateX(Math.PI / 2)
     const hull = solids(h)
     const solid = hull.at(x, z, [1, 0])
     const unseen = new THREE.MeshBasicMaterial()
-    solid(unseen, fuselage(), 0, 1.15), solid(unseen, boom(), 0, 1.35, 3.2), solid(unseen, box(0.06, 1, 0.6), 0, 1.2, 4.6)
+    solid(unseen, heliFuselage(), 0, 1.15), solid(unseen, heliBoom(), 0, 1.35, 3.2), solid(unseen, box(0.06, 1, 0.6), 0, 1.2, 4.6)
     for (const sx of [-0.7, 0.7]) solid(unseen, box(0.08, 0.08, 3), sx, 0.05, 0)
     for (const mesh of hull.meshes()) (mesh.visible = false), colliders.add(mesh)
 
     const heli = new THREE.Group()
     heli.rotation.order = 'YXZ' // turned, then pitched (nose down, flying off)
-    const body = new THREE.Group() // pivots round the fuselage's middle, to tip over
+    const glass = new THREE.MeshStandardMaterial({ color: 0x8aa8b8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.6 })
+    const { body, part, blade, rotor, blades, cabin, running } = chopper({ ...M, glass }) // pivots round the fuselage's middle, to tip over
     body.position.y = 1.15
     heli.add(body)
     group.add(heli)
-    const part = (mat: THREE.Material, geo: THREE.BufferGeometry, px = 0, py = 0, pz = 0, parent: THREE.Object3D = body) => {
-      const mesh = new THREE.Mesh(geo, mat)
-      mesh.position.set(px, py, pz)
-      parent.add(mesh)
-      return mesh
-    }
-    const glass = new THREE.MeshStandardMaterial({ color: 0x8aa8b8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.6 })
-    part(M.paint, fuselage())
-    part(glass, new THREE.SphereGeometry(0.7, 12, 8).scale(0.9, 0.7, 0.8), 0, 0.2, -1.3) // canopy
-    part(M.paint, boom(), 0, 0.2, 3.2)
-    part(M.paint, box(0.06, 1, 0.6), 0, 0.05, 4.6)
-    for (const sx of [-0.7, 0.7]) part(M.metal, box(0.08, 0.08, 3), sx, -1.1, 0), part(M.metal, box(0.06, 0.35, 0.06), sx, -1.05, 0)
-    part(M.metal, cyl(0.08, 0.35), 0, 0.9)
-    const cabin = part(M.glow(0xffe0a0), new THREE.SphereGeometry(0.12, 8, 6), 0, 0.15, -1.2) // its light, through the canopy
-    const running = [part(M.glow(0xff2020), new THREE.SphereGeometry(0.07, 6, 4), -0.86, 0, 0), part(M.glow(0x20ff40), new THREE.SphereGeometry(0.07, 6, 4), 0.86, 0, 0), part(M.glow(0xffffff), new THREE.SphereGeometry(0.07, 6, 4), 0, 0.6, 4.6)]
-    const rotor = new THREE.Group() // over everyone's heads
-    rotor.position.set(0, 1.23, 0)
-    body.add(rotor)
-    const blade = (length: number) => box(length, 0.04, 0.22).translate(length / 2, 0, 0)
-    const blades = [0, 1, 2, 3].map(i => part(M.metal, blade(3.5).rotateY(0.4 + (i * Math.PI) / 2), 0, 0, 0, rotor))
     // the blades it lost, snapped off and lying on the pad
     const debris = ([[2.6, -1.4, 0.3], [-2.3, 1.8, 1.2], [1.4, 3.1, -0.6]] as const).map(([dx, dz, turn]) => part(M.metal, blade(2.2).rotateZ(0.04).rotateY(turn), dx, 0.04, dz, heli))
     // Smoke from the engine behind the mast (dark, against the bright haze), and sparks.
