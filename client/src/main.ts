@@ -403,7 +403,7 @@ function doneChoosing() {
 }
 // The vent in the room at a point on the map (or the nearest, a few metres off)
 function ventNear(p: { x: number; z: number }) {
-  const room = map.areas.find(a => a.name && a.name !== 'Hall' && !a.path && !a.kind && p.x >= a.x && p.x <= a.x + a.w && p.z >= a.z && p.z <= a.z + a.d)
+  const room = map.areas.find(a => a.name && a.name !== 'Hall' && !a.path && (!a.kind || a.kind === 'cave') && p.x >= a.x && p.x <= a.x + a.w && p.z >= a.z && p.z <= a.z + a.d)
   const there = room ? map.vents.findIndex(v => v.room === room.name) : -1
   if (there >= 0) return there
   let best: number | undefined, near = 5
