@@ -317,32 +317,34 @@ export const MAPS: Record<MapId, GameMap> = {
       outside(rect('Solar Farm', 0xffd070, 6, 6, 24, 20)),
       outside(oval('Observatory', 0x8a9aff, 98, 22, 8, 6.5, 3)),
       outside(oval('Ice Mine', 0x6ae0ff, 108, 94, 9, 7, -5)), // down in the crater, where the sun never reaches
+      // The tunnels' ends are set so no lone wall cell is left jutting into the corner where a tunnel meets its room:
+      // you'd snag on it walking in along the wall (the odd half metres).
       tube(1.5, [[60, 34.5], [60, 39]]), // airlock N - comms
       tube(1.5, [[60, 47], [60, 54.5]]), // comms - hub
       tube(1.5, [[60, 69.5], [60, 82.5]]), // hub - greenhouse, the long tunnel
-      tube(1.4, [[51.5, 59.5], [41.5, 52.5]]), // hub - polaris
-      tube(1.5, [[30, 48], [20.5, 48]]), // polaris - airlock W
+      tube(1.4, [[52, 59.5], [41.5, 52.5]]), // hub - polaris
+      tube(1.5, [[30.5, 48], [20.5, 48]]), // polaris - airlock W
       tube(1.4, [[32.5, 54.5], [25.5, 63.5]]), // polaris - terra
-      tube(1.4, [[25.5, 72.5], [33.5, 81.5]]), // terra - nova
+      tube(1.4, [[25.5, 72.5], [33.5, 82]]), // terra - nova
       tube(1.5, [[44, 87], [50.5, 88]]), // nova - greenhouse
       tube(1.5, [[69, 60], [78.5, 57]]), // hub - biolab
       tube(1.4, [[66, 42], [80.5, 40]]), // comms - medbay
       tube(1.5, [[86, 44], [86, 52.5]]), // medbay - biolab
       tube(1.5, [[91.5, 57], [104.5, 57]]), // biolab - airlock E
       tube(1.4, [[90.5, 61.5], [94.5, 70.5]]), // biolab - quantum lab
-      tube(1.4, [[94.5, 81], [88.5, 87]]), // quantum lab - reactor
+      tube(1.4, [[95, 81.5], [88.5, 86.5]]), // quantum lab - reactor
       tube(1.5, [[69.5, 90], [76.5, 90]]), // greenhouse - reactor
       track(1.5, [[60, 25], [60, 29.5]]), // launch pad - airlock N
       track(1.5, [[29.5, 15], [43, 15]]), // launch pad - solar farm
       track(1.5, [[18, 25.5], [18, 44.5]]), // solar farm - airlock W
       track(1.5, [[77, 15, 0], [84, 17.5, 1.5], [90.5, 20, 3]]), // launch pad - observatory, up the mesa
-      track(1.5, [[101, 28, 3], [105, 40, 1], [107.5, 54.5, 0]]), // observatory - airlock E, down off it
+      track(1.5, [[101, 27.5, 3], [105, 40, 1], [107.5, 54.5, 0]]), // observatory - airlock E, down off it
       track(1.5, [[108, 59.5, 0], [112.5, 72, 0], [111.5, 80, -2.5], [108.5, 88, -5]]), // airlock E - ice mine, down into the crater
       land(oval('', 0, 98, 22, 12.5, 10, 3)), // the observatory's mesa
     ],
     stations: [
       { room: 'Hub', name: 'Sync the mission clock', game: 'order', x: 65, z: 66.5 },
-      { room: 'Comms', name: 'Read the launch code', game: 'readout', x: 63, z: 40.4, duo: 'Enter the launch code' },
+      { room: 'Comms', name: 'Read the launch code', game: 'readout', x: 62.5, z: 40.4, duo: 'Enter the launch code' }, // clear of the corner: the walk behind it, out of the airlock tunnel, isn't a dead end
       { room: 'Comms', name: 'Confirm the Earth link', game: 'simon', x: 58.2, z: 43 },
       { room: 'Comms', name: 'Upload the star charts to Earth', game: 'wires', x: 61.8, z: 43 },
       { room: 'Polaris Dorm', name: "Read the old astronaut's journal", game: 'riddle', x: 36, z: 45.8 },
@@ -406,7 +408,7 @@ export const MAPS: Record<MapId, GameMap> = {
     ],
     sabotages: ['lights', 'comms', 'meltdown', 'flare', 'breach'],
     screens: [
-      { kind: 'cams', room: 'Comms', x: 57, z: 40.4 },
+      { kind: 'cams', room: 'Comms', x: 57.5, z: 40.4 }, // clear of the corner, as the launch code's
       { kind: 'admin', room: 'Hub', x: 55, z: 66.5 },
     ],
     cams: [

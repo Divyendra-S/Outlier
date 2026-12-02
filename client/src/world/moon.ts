@@ -703,7 +703,13 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       for (const [x, y, z] of [[-0.3, 0, 0], [0.3, 0, 0], [0, 0.26, 0], ...(r > 0.5 ? [[0, 0, -0.5]] : [])]) put(bag, new THREE.CapsuleGeometry(0.17, 0.42, 3, 8).rotateZ(Math.PI / 2).scale(1, 0.75, 1).translate(0, 0.13, 0), x, y, z + 0.1)
     },
   }
+  // Kept clear of the tunnel mouths: a locker or a rack beside one narrows it to a corner you snag on, walking in.
+  const mouth = (x: number, z: number) => {
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (at(Math.floor(x) + dx, Math.floor(z) + dz)?.name === 'Hall') return true
+    return false
+  }
   for (const { x, z, area, wall } of spots) {
+    if (mouth(x, z)) continue
     const kit = ROOMS[area.name]?.kit ?? ['cargo']
     if (kit.length) KIT[kit[(rng() * kit.length) | 0]](props.at(x, z, wall), rng(), decor.at(x, z, wall))
   }
@@ -750,7 +756,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
         const [x0, z0] = along(Math.min(...cells)), [x1, z1] = along(Math.max(...cells) + 1)
         const span = Math.hypot(x1 - x0, z1 - z0), x = (x0 + x1) / 2, z = (z0 + z1) / 2
         const turn = dx ? Math.PI / 2 : 0
-        for (const s of [-1, 1]) solid(steel, box(0.3, WALL_H, 0.4).rotateY(turn).translate(x + tx * s * (span / 2 + 0.15), y, z + tz * s * (span / 2 + 0.15)))
+        for (const s of [-1, 1]) put(steel, box(0.3, WALL_H, 0.4).rotateY(turn).translate(x + tx * s * (span / 2 + 0.15), y, z + tz * s * (span / 2 + 0.15))) // the jambs: not solid, or sliding along the wall you'd catch on them (the seal is what shuts the doorway)
         put(steel, new THREE.BoxGeometry(span + 0.9, 0.35, 0.42).rotateY(turn).translate(x, y + WALL_H - 0.17, z))
         const leaf = (s: number) => {
           const d = new THREE.Mesh(new THREE.BoxGeometry(span / 2, WALL_H - 0.4, 0.1).rotateY(turn), doorMat)
