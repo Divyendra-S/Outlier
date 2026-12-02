@@ -246,14 +246,16 @@ export function buildWorld(id: MapId) {
     return body
   }
   // Task consoles; main.ts brightens the screens of your own unfinished tasks.
-  const propMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x6b4c2e, roughness: 0.85, metalness: 0.1 }) : theme.metal
-  const stoneMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x646058, roughness: 0.92, metalness: 0.05 }) : theme.metal
-  const metalMat = id === 'jungle' ? new THREE.MeshStandardMaterial({ color: 0x4d5650, roughness: 0.55, metalness: 0.55 }) : theme.metal
+  // The jungle and the town have props for their tasks (a pump, a sluice, a fire pit...), not consoles.
+  const themed = id === 'jungle' || id === 'town'
+  const propMat = themed ? new THREE.MeshStandardMaterial({ color: 0x6b4c2e, roughness: 0.85, metalness: 0.1 }) : theme.metal
+  const stoneMat = themed ? new THREE.MeshStandardMaterial({ color: id === 'town' ? 0xa89e88 : 0x646058, roughness: 0.92, metalness: 0.05 }) : theme.metal // the town's limestone
+  const metalMat = themed ? new THREE.MeshStandardMaterial({ color: 0x4d5650, roughness: 0.55, metalness: 0.55 }) : theme.metal
   const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g)
   const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, seg = 10) =>
     flat(new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y + h / 2, z))
   const bx = (w: number, h: number, d: number, x: number, y: number, z: number) => flat(part(w, h, d, x, y, z))
-  const jungleProps = id === 'jungle' ? (() => {
+  const props = themed ? (() => {
     const cache = new Map<string, { body: THREE.BufferGeometry; accent: THREE.BufferGeometry; mat: THREE.Material }>()
     const make = (key: string, body: THREE.BufferGeometry[], accent: THREE.BufferGeometry[], mat: THREE.Material) =>
       cache.set(key, { body: mergeGeometries(body)!, accent: mergeGeometries(accent)!, mat }).get(key)!
@@ -314,9 +316,9 @@ export function buildWorld(id: MapId) {
     }
   })() : undefined
   const consoles = m.stations.map(({ x, z, game }, station) => {
-    if (!jungleProps) return addConsole(x, z, at(x | 0, z | 0)!.color, { station })
+    if (!props) return addConsole(x, z, at(x | 0, z | 0)!.color, { station })
     const y = h(x, z) ?? 0
-    const p = jungleProps(game)
+    const p = props(game)
     const color = at(x | 0, z | 0)!.color
     const screen = new THREE.Mesh(p.accent, new THREE.MeshBasicMaterial({ color }))
     screen.position.set(x, y, z)

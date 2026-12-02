@@ -51,13 +51,19 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('compass').hidden = $('map').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the map too
   if (!me) return
   const role = $('role')
-  role.textContent = (me.saboteur ? 'SABOTEUR' : 'CREW') + (me.dead ? ' · GHOST' : '')
+  const shielding = r.players.find(p => p.id === r.shield)?.name
+  const power = me.role === 'sheriff' && r.shot ? ' · SHOT SPENT' : shielding ? ` · SHIELDING ${shielding}` : r.shield === '' ? ' · SHIELD SPENT' : r.examined ? ' · CLUE USED' : ''
+  role.textContent = (me.saboteur ? 'SABOTEUR' : (me.role?.toUpperCase() ?? 'CREW')) + (me.dead ? ' · GHOST' : power)
   role.className = me.saboteur ? 'sab' : ''
   ;($('bar') as HTMLProgressElement).value = r.taskBar
   $('tasks-title').textContent = me.saboteur ? 'Fake tasks (blend in)' : 'Tasks'
   const list = r.sabotage?.kind === 'comms' ? [li('Comms down: task list offline')] : r.tasks.length ? r.tasks.map(i => task(r, me, i)) : [li('All done ✓')]
+  if (r.clue) list.unshift(li(Object.assign(document.createElement('b'), { textContent: 'Clue' }), r.clue.join(' or '), small('one looked like the killer', 'duo'))) // the detective's last reading
   $('tasks').replaceChildren(...list)
-  $('a-kill').hidden = $('a-vent').hidden = !me.saboteur || !!me.dead
+  $('a-vent').hidden = !me.saboteur || !!me.dead
+  $('a-kill').hidden = !(me.saboteur || me.role) || !!me.dead
+  $('a-kill').classList.toggle('sab', !!me.saboteur) // the sheriff and the medic use Q too
+  $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : me.role === 'medic' ? 'Shield' : me.role === 'detective' ? 'Examine' : 'Kill'
   $('a-sab').hidden = !me.saboteur
   $('a-report').hidden = !!me.dead
 }

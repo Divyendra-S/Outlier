@@ -280,7 +280,7 @@
       #task { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; gap: 10px; justify-items: center; padding: 20px 26px; }
       #task h2 { margin: 0; font: 800 28px var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
       #task small { color: var(--dim); font-size: 11px; }
-      #game { position: relative; width: 380px; height: 260px; display: grid; place-content: center; justify-items: center; gap: 12px; user-select: none; }
+      #game { position: relative; width: 380px; min-height: 260px; display: grid; place-content: center; justify-items: center; gap: 12px; user-select: none; }
       #game svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       #game progress { width: 300px; height: 14px; }
       #game p { margin: 0; color: #c4c2c9; font-size: 12px; text-align: center; }
@@ -304,7 +304,13 @@
       /* Replay, after a round */
       body.cine #crosshair, body.cine #visor, body.cine #prompt { display: none !important; }
       #replay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax #000000b0; width: min(1180px, 96vw); max-height: 94vh; box-sizing: border-box; display: grid; grid-template-rows: auto 1fr auto auto; gap: 12px; padding: 18px 22px; }
-      .r-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+      .r-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 16px; }
+      .r-awards { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+      .r-awards li { display: grid; gap: 2px; padding: 6px 12px 7px; border: 1px solid var(--rule); border-left: 2px solid var(--accent); }
+      .r-awards b { font: 800 11px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+      .r-awards span { font: 700 16px var(--display); }
+      .r-awards small { font-size: 10px; color: var(--dim); }
+      #replay:has(.r-awards li) .r-map svg { max-height: 51vh; } /* the awards take the room */
       .r-head h2 { margin: 0; font: 800 30px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; }
       .r-body { display: grid; grid-template-columns: 1fr 280px; gap: 18px; min-height: 0; }
       .r-map svg { display: block; width: 100%; height: auto; max-height: 62vh; }
@@ -312,7 +318,8 @@
       .replay-plan circle.dead { fill-opacity: 0.25; stroke-dasharray: 0.5 0.4; }
       .replay-plan circle.vent { stroke: #fff; stroke-dasharray: 0.6 0.4; fill-opacity: 0.5; }
       .replay-plan .mark path { stroke-width: 0.55; stroke-linecap: round; }
-      .replay-plan .kill path { stroke: var(--bad); }
+      .replay-plan .kill path, .replay-plan .shoot path { stroke: var(--bad); }
+      .replay-plan .shield path { stroke: var(--ok); }
       .replay-plan .death path { stroke: var(--warn); }
       .replay-plan .vent circle { fill: none; stroke: #fff; stroke-width: 0.35; stroke-dasharray: 0.6 0.5; }
       .r-side { display: grid; grid-template-rows: auto 1fr; gap: 12px; min-height: 0; }
@@ -320,20 +327,23 @@
       .r-players li { display: grid; grid-template-columns: 5px 1fr auto; align-items: center; gap: 8px; height: 22px; font: 700 15px var(--display); letter-spacing: 0.02em; }
       .r-players li i { height: 13px; background: var(--c); }
       .r-players li small { font: 600 9px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--bad); }
+      .r-players li:not(.sab) small { color: var(--accent); }
       .r-players li.dead { opacity: 0.4; text-decoration: line-through; }
       .r-events { overflow-y: auto; max-height: 46vh; border-top: 1px solid var(--rule); padding-top: 6px; }
       .r-events button { display: grid; grid-template-columns: 38px 1fr; gap: 6px; width: 100%; padding: 4px 6px; border: 0; background: none; text-align: left; font-size: 11px; color: var(--dim); }
       .r-events li.past button { color: var(--ink); }
       .r-events li[data-now] button { background: #ffffff10; }
       .r-events b { font-weight: 500; color: var(--dim); }
-      .r-events .kill, .r-events .death { box-shadow: inset 2px 0 var(--bad); }
+      .r-events .kill, .r-events .death, .r-events .shoot { box-shadow: inset 2px 0 var(--bad); }
+      .r-events .shield { box-shadow: inset 2px 0 var(--ok); }
       .r-events .meeting, .r-events .eject { box-shadow: inset 2px 0 var(--warn); }
       .r-bar { display: grid; grid-template-columns: 70px 1fr auto auto; align-items: center; gap: 12px; }
       .r-track { position: relative; padding-top: 12px; }
       .r-track input { width: 100%; margin: 0; padding: 0; border: 0; accent-color: var(--accent); }
       .r-ticks { position: absolute; left: 7px; right: 7px; top: 0; height: 10px; }
       .r-ticks button { position: absolute; top: 0; width: 3px; height: 10px; margin-left: -1px; padding: 0; border: 0; border-radius: 0; background: var(--dim); }
-      .r-ticks .kill, .r-ticks .death { background: var(--bad); }
+      .r-ticks .kill, .r-ticks .death, .r-ticks .shoot { background: var(--bad); }
+      .r-ticks .shield { background: var(--ok); }
       .r-ticks .meeting, .r-ticks .eject { background: var(--warn); }
       .r-ticks .sabotage { background: #ff8a3d; }
       .r-ticks .fix { background: var(--ok); }
@@ -404,7 +414,7 @@
       <div class="act" id="a-report"><kbd>R</kbd>Report</div>
       <div class="act sab" id="a-vent"><kbd>V</kbd>Vent</div>
       <div class="act sab" id="a-sab"><kbd>F</kbd>Sabotage<b></b></div>
-      <div class="act sab" id="a-kill"><kbd>Q</kbd>Kill<b></b></div>
+      <div class="act sab" id="a-kill"><kbd>Q</kbd><span>Kill</span><b></b></div>
     </div>
     <div id="compass" hidden><div id="compass-track"></div><div id="compass-deg">0°</div></div>
     <div id="alert" hidden></div>
@@ -514,7 +524,7 @@
         <p id="error" role="alert"></p>
         <footer class="keys">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Shift</kbd> run</span><span><kbd>E</kbd> use</span><span><kbd>R</kbd> report</span>
-          <span><kbd>Q</kbd> kill</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
+          <span><kbd>Q</kbd> kill (sheriff: shoot, medic: shield, detective: examine a body)</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
         </footer>
       </div>
     </div>

@@ -379,8 +379,8 @@ function carve(g: CanvasRenderingContext2D, w: number, d: string[], stone: strin
 }
 const glyphs: Make = (c, done) => {
   const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
-  const stone = c.map === 'jungle' ? '#8a7a5c' : c.map === 'desert' ? '#b0905e' : c.map === 'moon' ? '#6a6e78' : '#3a3f4c'
-  const groove = c.map === 'jungle' ? '#2a1c0c' : c.map === 'desert' ? '#3a2610' : '#0a0c10'
+  const stone = c.map === 'jungle' ? '#8a7a5c' : c.map === 'desert' ? '#b0905e' : c.map === 'moon' ? '#6a6e78' : c.map === 'town' ? '#b4ab94' : '#3a3f4c'
+  const groove = c.map === 'jungle' ? '#2a1c0c' : c.map === 'desert' ? '#3a2610' : c.map === 'town' ? '#3a3024' : '#0a0c10'
   const tile = (size: number, x: number, y: number) => {
     const s = k.screen(size, size, x, y, 192)
     const m = k.mesh(new THREE.BoxGeometry(size + 0.012, size + 0.012, 0.03), k.std(0x3a3328, { emissiveIntensity: 0.1 }), x, y, 0.015)
@@ -727,6 +727,7 @@ const valve: Make = (c, done) => {
 const scrub: Make = (c, done) => {
   const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
   const PW = 0.74, PH = 0.36
+  const potatoes = /potato/i.test(c.title)
   const under = k.screen(PW, PH, 0, -0.005, 512)
   under.draw((g, w, h) => {
     if (c.map === 'moon' && /sample/i.test(c.title)) {
@@ -734,6 +735,32 @@ const scrub: Make = (c, done) => {
       g.fillStyle = '#8f8c86'
       g.fillRect(0, 0, w, h)
       for (let i = 0; i < 900; i++) (g.fillStyle = Math.random() < 0.2 ? '#e8ecf2' : `rgba(40,38,34,${Math.random() * 0.4})`), g.fillRect(Math.random() * w, Math.random() * h, 3, 3)
+      return
+    }
+    if (c.map === 'town' && potatoes) {
+      // a bed of dark soil, potatoes in it
+      g.fillStyle = '#4a3422'
+      g.fillRect(0, 0, w, h)
+      for (let i = 0; i < 700; i++) (g.fillStyle = `rgba(20,12,6,${Math.random() * 0.4})`), g.fillRect(Math.random() * w, Math.random() * h, 3, 3)
+      for (let i = 0; i < 12; i++) {
+        const x = w * (0.1 + (i % 6) * 0.16 + (Math.random() - 0.5) * 0.04), y = h * (0.3 + ((i / 6) | 0) * 0.42 + (Math.random() - 0.5) * 0.1), a = Math.random() * 3
+        for (const [dx, dy, k, col] of [[0, 0, 1, '#8a6436'], [-0.006, -0.012, 0.72, '#b48a52'], [-0.01, -0.02, 0.4, '#cba268']] as const) {
+          g.fillStyle = col
+          g.beginPath()
+          g.ellipse(x + dx * w, y + dy * h, w * 0.058 * k, h * 0.085 * k, a, 0, Math.PI * 2)
+          g.fill()
+        }
+        g.fillStyle = '#5a3e20' // eyes
+        for (let e = 0; e < 3; e++) g.fillRect(x + (Math.random() - 0.5) * w * 0.07, y + (Math.random() - 0.5) * h * 0.1, 3, 3)
+      }
+      return
+    }
+    if (c.map === 'town') {
+      // a headstone: pale limestone, the names cut in it
+      g.fillStyle = '#c8c0ac'
+      g.fillRect(0, 0, w, h)
+      for (let i = 0; i < 900; i++) (g.fillStyle = `rgba(80,70,56,${Math.random() * 0.18})`), g.fillRect(Math.random() * w, Math.random() * h, 3, 3)
+      ;['IN LOVING MEMORY OF', 'AGNES & THOMAS HALE', 'OF THIS PARISH', '1802 · 1871'].forEach((t, i) => write(g, t, w / 2, h * (0.2 + i * 0.2), h * (i === 1 ? 0.13 : 0.09), '#4a4034', { font: 'Georgia, serif' }))
       return
     }
     // a solar cell or a sight glass: deep blue, silver lines, a sheen
@@ -753,7 +780,7 @@ const scrub: Make = (c, done) => {
   const d = dust.g
   ;(dust.mesh.material as THREE.MeshBasicMaterial).transparent = true
   dust.mesh.position.z = 0.004
-  const grime = c.map === 'jungle' ? ['#5a5a3a', '42,46,24', '120,120,80'] : c.map === 'cyberpunk' ? ['#3a3530', '20,18,16', '90,80,70'] : c.map === 'desert' ? ['#b89868', '120,90,50', '226,200,150'] : ['#8a8478', '60,56,50', '170,164,150']
+  const grime = c.map === 'jungle' ? ['#5a5a3a', '42,46,24', '120,120,80'] : c.map === 'cyberpunk' ? ['#3a3530', '20,18,16', '90,80,70'] : c.map === 'desert' ? ['#b89868', '120,90,50', '226,200,150'] : c.map === 'town' ? (potatoes ? ['#3a2a1c', '30,20,12', '96,70,46'] : ['#4a5a2a', '36,52,18', '120,140,60']) : ['#8a8478', '60,56,50', '170,164,150']
   dust.draw((g, w, h) => {
     g.fillStyle = grime[0]
     g.fillRect(0, 0, w, h)
@@ -786,9 +813,9 @@ const scrub: Make = (c, done) => {
     let left = 0, n = 0
     for (let i = 3; i < a.length; i += 4 * 37) (n += 1), (left += a[i] > 60 ? 1 : 0)
     clean = 1 - left / n
-    s.show(`${Math.round(clean * 100)}% CLEAN`, '', clean > 0.95 ? k.pal.ok : k.pal.ink)
-    if (clean > 0.95) (won = true), s.show('CLEAN', '', k.pal.ok), setTimeout(done, 450)
-  }, () => 'Hold [Click] and sweep the crosshair over it to wipe the grime off')
+    s.show(`${Math.round(clean * 100)}% ${potatoes ? 'DUG' : 'CLEAN'}`, '', clean > 0.95 ? k.pal.ok : k.pal.ink)
+    if (clean > 0.95) (won = true), s.show(potatoes ? 'ALL DUG UP' : 'CLEAN', '', k.pal.ok), setTimeout(done, 450)
+  }, () => `Hold [Click] and sweep the crosshair over it to ${potatoes ? 'dig the soil away' : c.map === 'town' ? 'scrub the moss off' : 'wipe the grime off'}`)
 }
 
 // ---- Aim: look through the scope and hold the crosshair on something real in the sky --------------------------------
@@ -833,6 +860,23 @@ function target(c: Ctx, k: Kit): { obj?: THREE.Object3D; label: string; dir: (t:
       g.userData.flap = (t: number) => (blink.visible = Math.sin(t * 7) > 0)
       move = t => at(az0 + t * 0.04, 0.34 + Math.sin(t * 0.3) * 0.04)
     }
+  } else if (c.map === 'town') {
+    // a hot-air balloon: a striped envelope, a wicker basket, its burner flaring; drifting low over the valley
+    label = 'the balloon'
+    const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 4 })
+    const cg = cv.getContext('2d')!
+    for (let i = 0; i < 8; i++) (cg.fillStyle = i % 2 ? '#f2e6c8' : '#d8462a'), cg.fillRect(i * 8, 0, 8, 4)
+    const stripes = k.keep(new THREE.CanvasTexture(cv))
+    stripes.colorSpace = THREE.SRGBColorSpace
+    g.add(k.mesh(new THREE.SphereGeometry(2, 16, 12).scale(1, 1.2, 1), k.flat(0xffffff, { map: stripes, fog: false })))
+    g.add(k.mesh(new THREE.ConeGeometry(1.2, 1.4, 16, 1, true).rotateX(Math.PI), k.flat(0xd8462a, { fog: false, side: THREE.DoubleSide }), 0, -2.4, 0))
+    g.add(k.mesh(new THREE.BoxGeometry(0.8, 0.6, 0.8), k.flat(0x7a5a32, { fog: false }), 0, -3.7, 0))
+    const burner = glow(0xffa040, 0.9)
+    burner.position.y = -3.2
+    g.add(burner)
+    g.userData.flap = (t: number) => burner.scale.setScalar(Math.sin(t * 2.3) > 0.6 ? 1.6 : 0.6)
+    g.scale.setScalar(1.5)
+    move = t => at(az0 + t * 0.01, 0.2 + el * 0.25 + Math.sin(t * 0.3) * 0.02)
   } else if (c.map === 'moon' && /telescope/i.test(c.title)) {
     label = 'the comet'
     g.add(glow(0xe8f4ff, 2.4))
@@ -967,6 +1011,7 @@ const readout: Make = (c, done) => {
   const scr = k.screen(0.74, 0.4, 0, -0.025, 900)
   group.add(scr.mesh)
   c.read()
+  const slate = c.map === 'town' // chalked on a slate, not sent
   let t = 0, won = false, was = ''
   return rig(k, group, [], dt => {
     t += dt
@@ -983,10 +1028,10 @@ const readout: Make = (c, done) => {
       g.fillRect(0, 0, w, h)
       for (let y = 0; y < h; y += 4) (g.fillStyle = '#ffffff06'), g.fillRect(0, y, w, 1) // scanlines
       if (gone) return write(g, 'CODE ACCEPTED', w / 2, h / 2, h * 0.14, k.pal.ok, { font: DISPLAY, weight: 800 })
-      write(g, 'TRANSMISSION', w / 2, h * 0.11, h * 0.07, k.pal.dim)
-      if (!code) write(g, 'DECRYPTING' + '.'.repeat(Math.floor(t * 3) % 4), w / 2, h * 0.42, h * 0.11, k.pal.warn)
+      write(g, slate ? 'CHALKED ON THE SLATE' : 'TRANSMISSION', w / 2, h * 0.11, h * 0.07, k.pal.dim)
+      if (!code) write(g, (slate ? 'READING' : 'DECRYPTING') + '.'.repeat(Math.floor(t * 3) % 4), w / 2, h * 0.42, h * 0.11, k.pal.warn)
       else write(g, code, w / 2, h * 0.42, h * 0.3, k.pal.ink, { font: DISPLAY, weight: 800 })
-      const tell = d!.solo ? `${name} is gone: the code went through on its own` : `Tell ${name}: their keypad is in ${c.room(d!.other)}`
+      const tell = d!.solo ? `${name} is gone: the code went through on its own` : `Tell ${name}: their ${slate ? 'lock' : 'keypad'} is in ${c.room(d!.other)}`
       write(g, tell, w / 2, h * 0.73, h * 0.055, k.pal.ink, { max: w * 0.92 })
       if (d!.wrong) write(g, `⚠ A WRONG CODE WAS ENTERED ×${d!.wrong}`, w / 2, h * 0.87, h * 0.06, k.pal.bad, { max: w * 0.92 })
       else write(g, 'talk, or press [Y] to page them', w / 2, h * 0.87, h * 0.05, k.pal.dim)
@@ -1065,7 +1110,7 @@ const riddle: Make = (c, done) => {
   const scr = k.screen(0.74, 0.42, 0, -0.025, 900)
   group.add(scr.mesh)
   if (!c.hunt()) c.read()
-  const paper = c.map === 'jungle'
+  const paper = c.map === 'jungle' || c.map === 'town'
   let was: string | undefined
   return rig(k, group, [], () => {
     const h0 = c.hunt()
@@ -1213,7 +1258,7 @@ const tune: Make = (c, done) => {
       g.fillRect(24, h * 0.84, w - 48, 14)
       g.fillStyle = aligned || won ? k.pal.ok : k.pal.ink
       g.fillRect(24, h * 0.84, (w - 48) * lock, 14)
-      write(g, won ? 'SIGNAL LOCKED' : aligned ? 'HOLD STEADY…' : 'MATCH RESCUE WAVEFORM', w / 2, h * 0.1, h * 0.08, won || aligned ? k.pal.ok : k.pal.ink)
+      write(g, won ? 'SIGNAL LOCKED' : aligned ? 'HOLD STEADY…' : c.map === 'town' ? 'FIND THE BROADCAST' : 'MATCH RESCUE WAVEFORM', w / 2, h * 0.1, h * 0.08, won || aligned ? k.pal.ok : k.pal.ink)
     })
   }, () => (c.map === 'jungle' ? '[Drag] FREQ & GAIN · boosts radio to all (1 random player misses it)' : '[Drag] FREQ and GAIN knobs until the waves match'))
   return r
@@ -1440,7 +1485,7 @@ const sluice: Make = (c, done) => {
       g.fillRect(bx, by, bw, bh)
       g.fillStyle = won ? k.pal.ok : k.pal.ink
       g.fillRect(bx, by + bh * (1 - lift), bw, bh * lift)
-      write(g, won ? 'SLUICE OPEN' : unlocked ? 'DRAG GATE UP' : `PULL PEGS (${cleared}/3)`, w / 2, h * 0.1, h * 0.085, won ? k.pal.ok : unlocked ? k.pal.warn : k.pal.ink)
+      write(g, won ? 'SLUICE OPEN' : unlocked ? 'DRAG GATE UP' : `PULL PEGS (${cleared}/3)`, w / 2, h * 0.1, h * 0.085, won ? k.pal.ok : unlocked ? k.pal.warn : k.pal.ink, { max: w * 0.92 })
     })
   }, () => (cleared < 3 ? '[Click] the 3 locking pegs to remove them' : '[Drag] the wooden gate upward'))
   return r

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -849,4 +849,148 @@ test('visual tasks: seen by everyone when a living crewmate does one; never when
   P(crew[1]).alive = false
   assert.ok(r.task(crew[1], i))
   assert.equal(r.fxs.length, 1, 'ghosts are unseen')
+})
+
+test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the sheriff their life', () => {
+  for (const hit of [true, false]) {
+    const { r, sab, crew } = game(5)
+    const P = (id: string) => r.players.get(id)!
+    const sheriff = crew.find(id => P(id).role === 'sheriff')!
+    const other = crew.find(id => !P(id).role)!
+    assert.ok(sheriff && crew.some(id => P(id).role === 'medic'), 'a sheriff and a medic, both crew')
+    assert.equal(r.state(sheriff, 0).players.find(p => p.id === sheriff)!.role, 'sheriff')
+    assert.ok(!r.state(sab, 0).players.some(p => p.role), 'nobody else learns the roles')
+    Object.assign(P(sheriff), { x: 10, z: 10 })
+    Object.assign(P(other), { x: 11, z: 10 })
+    Object.assign(P(sab), { x: 10, z: 11 })
+    const target = hit ? sab : other
+    assert.equal(r.shoot(other, sab, 20_000), 'Not a sheriff with a shot')
+    assert.equal(r.shoot(sheriff, target, 5000), 'Not ready')
+    assert.equal(r.shoot(sheriff, target, 20_000), undefined)
+    assert.deepEqual([P(sab).alive, P(other).alive, P(sheriff).alive], hit ? [false, true, true] : [true, true, false])
+    assert.deepEqual(r.deaths, [hit ? { id: sab, cause: 'shot', by: sheriff } : { id: sheriff, cause: 'misfire', by: other }])
+    assert.equal(r.shoot(sheriff, other, 30_000), 'Not a sheriff with a shot', 'one shot')
+    if (!hit) continue
+    assert.ok(r.checkWin(20_000))
+    assert.equal(r.winner, 'crew')
+    const rp = r.replay!
+    assert.equal(rp.players.find(p => p.id === sheriff)!.role, 'sheriff')
+    assert.equal(rp.players.find(p => p.id === other)!.tasks, 0)
+    assert.equal(rp.players.find(p => p.id === sab)!.tasks, undefined, "a saboteur's tasks are fake")
+    assert.deepEqual(rp.events.map(e => [e.kind, e.what]), [['shoot', 'hit']])
+  }
+})
+
+test('medic: a shield stops one kill (the kill is spent) and all three hear of it; a new one after each meeting', () => {
+  const { r, sab, crew } = game(5)
+  const P = (id: string) => r.players.get(id)!
+  const medic = crew.find(id => P(id).role === 'medic')!
+  const target = crew.find(id => !P(id).role)!
+  Object.assign(P(medic), { x: 10, z: 10 })
+  Object.assign(P(target), { x: 11, z: 10 })
+  Object.assign(P(sab), { x: 10, z: 11 })
+  assert.equal(r.protect(medic, medic, 20_000), false, 'not yourself')
+  assert.equal(r.protect(target, medic, 20_000), false, 'the medic only')
+  assert.ok(r.protect(medic, target, 20_000))
+  assert.equal(r.protect(medic, sab, 20_000), false, 'one at a time')
+  assert.equal(r.state(medic, 20_000).shield, target)
+  assert.equal(r.kill(sab, target, 20_000), 'Shielded')
+  assert.ok(P(target).alive)
+  assert.deepEqual(r.notes.map(([to]) => to), [target, medic, sab])
+  assert.equal(r.state(medic, 20_000).shield, '', 'spent')
+  assert.equal(r.kill(sab, target, 21_000), 'Kill not ready', 'the kill is spent too')
+  assert.equal(r.kill(sab, target, 20_000 + KILL_COOLDOWN), undefined, 'no shield left')
+  Object.assign(P(medic), SPAWN)
+  r.callMeeting(medic, null, 50_000)
+  assert.equal(r.state(medic, 50_000).shield, undefined, 'ready again')
+})
+
+test('disguise: a saboteur looks like someone else to everyone else for a while, and not past a meeting', () => {
+  const { r, sab, crew } = game(5)
+  const [a, b] = crew
+  const P = (id: string) => r.players.get(id)!
+  const seen = (by: string) => r.state(by, 0).players.find(p => p.id === sab)!
+  assert.equal(r.sabotage(sab, 'disguise', a, 5000), false, "a sabotage's cooldown")
+  assert.equal(r.sabotage(a, 'disguise', b, 20_000), false, 'crew cannot')
+  assert.equal(r.sabotage(sab, 'disguise', sab, 20_000), false, 'not as yourself')
+  assert.ok(r.sabotage(sab, 'disguise', a, 20_000))
+  assert.deepEqual([seen(b).name, seen(b).color], [P(a).name, P(a).color])
+  assert.equal(seen(sab).name, P(sab).name, 'you know who you are')
+  assert.deepEqual(r.state(sab, 21_000).disguise, { as: a, endIn: DISGUISE_MS - 1000 })
+  assert.equal(r.tick(20_000 + DISGUISE_MS - 1), false)
+  assert.ok(r.tick(20_000 + DISGUISE_MS))
+  assert.equal(seen(b).name, P(sab).name, 'worn off')
+  assert.ok(r.sabotage(sab, 'disguise', a, 20_000 + SAB_COOLDOWN))
+  Object.assign(P(b), SPAWN)
+  r.callMeeting(b, null, 20_000 + SAB_COOLDOWN)
+  assert.equal(seen(b).name, P(sab).name, 'off at a meeting')
+})
+
+test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in time, or the saboteurs win', () => {
+  const g = game(5)
+  assert.equal(g.r.sabotage(g.sab, 'flood', undefined, 20_000), false, 'not on a map without sluices')
+  assert.ok(g.r.sabotage(g.sab, 'lights', undefined, 20_000), 'but ready to sabotage')
+  const r = new Room('ABCD', 1)
+  for (let i = 0; i < 5; i++) r.join(`p${i}`, `P${i}`, 0)
+  r.setMap('p0', 'town')
+  r.start('p0', 0)
+  const sab = [...r.saboteurs][0]
+  const a = [...r.players.keys()].find(id => id !== sab)!
+  const fixes = MAPS.town.fixes
+  const [s1, s2] = fixes.flatMap((f, i) => (f.kind === 'flood' ? [i] : []))
+  const at = (i: number) => Object.assign(r.players.get(a)!, { x: fixes[i].x, z: fixes[i].z })
+  assert.ok(r.sabotage(sab, 'flood', undefined, 20_000))
+  assert.deepEqual(r.state(a, 20_000).sabotage, { kind: 'flood', endIn: MELTDOWN_MS, done: [] })
+  assert.equal(r.fix(a, s1), false, 'not standing at it')
+  at(s1)
+  assert.ok(r.fix(a, s1))
+  assert.equal(r.fix(a, s1), false, 'already open')
+  assert.deepEqual(r.state(a, 20_000).sabotage!.done, [s1])
+  at(s2)
+  assert.ok(r.fix(a, s2))
+  assert.equal(r.broken, undefined, 'both open: the valley is safe')
+  assert.ok(r.sabotage(sab, 'flood', undefined, 100_000))
+  at(s1)
+  r.fix(a, s1)
+  assert.equal(r.tick(100_000 + MELTDOWN_MS - 1), false)
+  assert.ok(r.tick(100_000 + MELTDOWN_MS))
+  assert.ok(r.checkWin(100_000 + MELTDOWN_MS))
+  assert.equal(r.winner, 'saboteurs')
+})
+
+test('detective: a fresh body gives 2 names (3 from 6 players), the killer\'s look among them; once between meetings', () => {
+  for (const [n, names] of [[5, 2], [6, 3]]) {
+    const { r, sab, crew } = game(n)
+    const P = (id: string) => r.players.get(id)!
+    const det = crew.find(id => P(id).role === 'detective')!
+    const [a, b] = crew.filter(id => !P(id).role)
+    for (const id of r.players.keys()) Object.assign(P(id), { x: 10, z: 10 })
+    r.kill(sab, a, 20_000)
+    assert.equal(r.examine(b, a, 20_000), false, 'the detective only')
+    assert.ok(r.examine(det, a, 20_000 + TRAIL_MS))
+    const clue = r.state(det, 0).clue!
+    assert.equal(clue.length, names)
+    assert.ok(clue.includes(P(sab).name) && !clue.includes(P(det).name) && !clue.includes(P(a).name), 'the killer, never you or the body')
+    assert.equal(r.notes.at(-1)![1], 'CLUE')
+    assert.equal(r.examine(det, a, 20_000 + TRAIL_MS), false, 'once between meetings')
+    Object.assign(P(det), SPAWN)
+    r.callMeeting(det, null, 60_000)
+    assert.equal(r.state(det, 0).examined, undefined, 'a fresh reading after the meeting')
+  }
+})
+
+test('detective: a cold body reads nothing (and keeps the reading); a disguise fools it', () => {
+  const { r, sab, crew } = game(5)
+  const P = (id: string) => r.players.get(id)!
+  const det = crew.find(id => P(id).role === 'detective')!
+  const [a, b, c] = crew.filter(id => id !== det)
+  for (const id of r.players.keys()) Object.assign(P(id), { x: 10, z: 10 })
+  r.kill(sab, a, 20_000)
+  assert.equal(r.examine(det, a, 20_001 + TRAIL_MS), false)
+  assert.equal(r.notes.at(-1)![1], 'COLD TRAIL')
+  assert.ok(!r.state(det, 0).examined, 'not used up')
+  r.sabotage(sab, 'disguise', b, 20_000 + KILL_COOLDOWN)
+  r.kill(sab, c, 20_000 + KILL_COOLDOWN)
+  assert.ok(r.examine(det, c, 20_000 + KILL_COOLDOWN))
+  assert.ok(r.state(det, 0).clue!.includes(P(b).name), 'whose look the killer wore')
 })

@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
@@ -356,7 +356,8 @@ let me: PlayerInfo | undefined
 let todo = new Set<number>()
 let killReadyAt = 0
 let sabReadyAt = 0
-let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach
+let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach, flood
+let disguiseEnd = 0 // a saboteur's disguise wears off
 let doorsAt = 0
 let introEnd = 0 // a story map's opening cutscene: nobody walks till then (skipped or not, or rejoined during it)
 let fixOpen: number | undefined // the fix panel on screen
@@ -374,8 +375,9 @@ const toThem = new THREE.Vector3(), toward = new THREE.Vector3()
 const CENTER = new THREE.Vector2()
 let station: number | undefined // one of my unfinished tasks
 let found: number | undefined // a riddle's cache, under the crosshair
-let victim: PlayerInfo | undefined // someone I can kill right now
+let victim: PlayerInfo | undefined // someone I can kill right now (the sheriff: shoot; the medic: shield)
 let report: string | undefined // a body I can report
+let examine = false // the detective, at that body, with a reading left
 let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
 let vent = -1 // the vent I'm standing on (saboteurs)
@@ -446,23 +448,25 @@ function aim() {
   const living = playing && !me?.dead && performance.now() >= introEnd
   const prey = (id: string, at: THREE.Vector3) => {
     const p = state?.players.find(o => o.id === id)
-    if (!p || p.dead || p.saboteur) return false
+    if (!p || p.dead || (me?.saboteur && p.saboteur)) return false
     toThem.set(at.x, at.y + 1, at.z).sub(camera.position) // to their chest
     sight.set(camera.position, toward.copy(toThem).normalize())
     sight.far = toThem.length()
     return !sight.intersectObjects(world.colliders.children, true).length
   }
-  const killer = free && living && me?.saboteur && killIn <= 0
+  const role = me?.role
+  const killer = free && living && ((me?.saboteur && killIn <= 0) || (role === 'sheriff' && !state?.shot && killIn <= 0) || (role === 'medic' && state?.shield === undefined))
   const targetId = killer ? nearest(camera.position.x, camera.position.z, killRange, prey) : undefined
   const target = targetId ? state?.players.find(p => p.id === targetId) : undefined
   station = playing && todo.has(data.station) && state?.hunt?.station !== data.station ? data.station : undefined
   found = playing && cache && hit?.object === cache.pick ? cache.station : undefined
   victim = target
   report = living ? data.body : undefined
+  examine = !!report && role === 'detective' && !state?.examined
   button = living && !!data.button
   const s = state?.sabotage
-  fix = living && data.fix !== undefined && fixes(map.fixes[data.fix]) ? data.fix : undefined
-  const critical = s?.kind === 'meltdown' || s?.kind === 'flare' || s?.kind === 'breach'
+  fix = living && data.fix !== undefined && fixes(map.fixes[data.fix], data.fix) ? data.fix : undefined
+  const critical = s?.endIn !== undefined // a timed one
   screen = state && state.phase !== 'meeting' ? data.watch : undefined
   ride = data.lift && state?.phase !== 'meeting' && !player.lift.length ? liftRide() : undefined
   rack = !!data.suit && !player.ghost && state?.phase !== 'meeting'
@@ -476,10 +480,10 @@ function aim() {
     : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
     : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : pick !== undefined ? `Click: go to ${map.vents[pick].room} · [V] Climb out` : 'Click a room to go there · [V] Climb out')
-    : victim ? `[Q] Kill ${victim.name}`
-    : report ? '[R] Report body'
+    : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : role === 'medic' ? 'Shield' : 'Kill'} ${victim.name}`
+    : report ? (examine ? '[R] Report body · [Q] Examine it' : '[R] Report body')
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
-    : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : 'meltdown'}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
+    : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : s.kind}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
     : vent >= 0 ? '[V] Vent'
     : found !== undefined ? '[E] Take what the riddle hid'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
@@ -501,7 +505,7 @@ function aim() {
                 : `RADIO · [G] Hold to talk (${state.radio.stage === 1 ? 'Duo · noisy' : 'Crew'}) · say "OVER" at end`
     : '',
   )
-  crosshair.classList.toggle('kill', !!victim)
+  crosshair.classList.toggle('kill', !!victim && role !== 'medic')
   crosshair.classList.toggle('over', dock.over)
   const sc = dock.rig?.scope?.()
   if (sc) {
@@ -514,7 +518,7 @@ function aim() {
   act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
   act('a-voice', voiceOn())
   act('a-report', !!report)
-  act('a-kill', !!victim, killIn)
+  act('a-kill', !!victim || examine, role === 'medic' || role === 'detective' ? 0 : killIn)
   act('a-vent', vent >= 0 || hiding !== undefined)
   act('a-sab', playing && sabIn <= 0, sabIn)
 
@@ -527,15 +531,17 @@ function aim() {
     s?.kind === 'meltdown' && `MELTDOWN in ${secsTo(sabEndAt)}s: hold both ${where('meltdown')} panels at once (${s.held}/2)`,
     s?.kind === 'flare' && `SOLAR FLARE in ${secsTo(sabEndAt)}s: get inside, or into an airlock`,
     s?.kind === 'breach' && `HULL BREACH in ${s.room}: patch it in ${secsTo(sabEndAt)}s, or get out (a space suit protects you)`,
+    s?.kind === 'flood' && `FLOOD in ${secsTo(sabEndAt)}s: open the sluices at the ${map.fixes.filter(f => f.kind === 'flood').map(f => f.room).join(' and the ')} (${s.done?.length ?? 0}/2)`,
+    state?.disguise && `Disguised as ${state.players.find(p => p.id === state!.disguise!.as)?.name} (${secsTo(disguiseEnd)}s)`,
     d && (d.room === AIRLOCKS ? `Airlocks sealed (${secsTo(doorsAt)}s)` : `${d.room} doors locked (${secsTo(doorsAt)}s)`),
   ].filter(Boolean).join(' · '))
   alertBox.hidden = !playing || !alertBox.textContent
 }
 
-// A fix panel for what's broken right now (a breach: that module's panel).
-const fixes = (f: (typeof map.fixes)[number]) => {
+// A fix panel for what's broken right now (a breach: that module's panel; a flood: the sluices not yet opened).
+const fixes = (f: (typeof map.fixes)[number], i: number) => {
   const s = state?.sabotage
-  return f.kind === s?.kind && (!s.room || f.room === s.room)
+  return f.kind === s?.kind && (!s.room || f.room === s.room) && !s.done?.includes(i)
 }
 const lockout = () => state?.phase === 'playing' && state.doors?.room === AIRLOCKS
 
@@ -625,10 +631,10 @@ function leaveDock() {
 function openSabotage() {
   const wait = secsTo(sabReadyAt)
   const s = state?.sabotage
-  const pick = (text: string, kind: Sabotage | 'doors', room?: string) =>
+  const pick = (text: string, kind: Sabotage | 'doors' | 'disguise', room?: string) =>
     el('button', {
       textContent: text,
-      disabled: wait > 0 || (kind !== 'doors' && !!s) || (kind === 'flare' && lockout()) || (room === AIRLOCKS && s?.kind === 'flare'),
+      disabled: wait > 0 || (kind !== 'doors' && kind !== 'disguise' && !!s) || (kind === 'flare' && lockout()) || (room === AIRLOCKS && s?.kind === 'flare'),
       onclick: () => (socket.emit('sabotage', kind, room), resume()),
     })
   const row = (...kids: Node[]) => {
@@ -637,13 +643,15 @@ function openSabotage() {
     return d
   }
   const has = (k: Sabotage) => map.sabotages.includes(k)
-  const systems: [Sabotage, string][] = [['lights', 'Lights out'], ['meltdown', `${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`], ['comms', 'Comms down'], ['flare', 'Solar flare']]
+  const systems: [Sabotage, string][] = [['lights', 'Lights out'], ['meltdown', `${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`], ['comms', 'Comms down'], ['flare', 'Solar flare'], ['flood', 'Flood the valley']]
   const breach = breachRooms(map)
+  const others = me?.dead ? [] : state!.players.filter(p => !p.dead && p.id !== state!.you) // a ghost wears nobody's look
   openTask(wait > 0 ? `Sabotage (ready in ${wait}s)` : 'Sabotage', [
     row(...systems.filter(([k]) => has(k)).map(([k, label]) => pick(label, k))),
     ...(breach.length ? [el('p', { textContent: 'Hull breach: a module loses its air (unsuited, get out or patch it)' }), row(...breach.map(r => pick(r, 'breach', r)))] : []),
     el('p', { textContent: `Lock a room's doors for ${DOORS_MS / 1000}s` + (hasAirlocks(map) ? `, or every airlock for ${LOCKOUT_MS / 1000}s` : '') }),
     row(...roomsOf(map).map(r => pick(r, 'doors', r)), ...(hasAirlocks(map) ? [pick('All airlocks', 'doors', AIRLOCKS)] : [])),
+    ...(others.length ? [el('p', { textContent: `Disguise: look like someone else for ${DISGUISE_MS / 1000}s (on the cameras too)` }), row(...others.map(p => pick(p.name, 'disguise', p.id)))] : []),
   ])
   player.controls.unlock()
 }
@@ -734,7 +742,11 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && ride) player.ride(ride)
   else if (e.code === 'KeyE' && found !== undefined) socket.emit('task', found), play('task'), hide()
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
-  if (e.code === 'KeyQ' && victim) socket.emit('kill', victim.id), (punch = 1)
+  if (e.code === 'KeyQ' && examine && report) socket.emit('examine', report)
+  if (e.code === 'KeyQ' && victim) {
+    if (me?.role === 'medic') socket.emit('shield', victim.id), play('click')
+    else socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
+  }
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
 })
 addEventListener('keyup', e => {
@@ -952,6 +964,7 @@ socket.on('room', r => {
   killReadyAt = performance.now() + r.killIn
   sabReadyAt = performance.now() + r.sabIn
   sabEndAt = performance.now() + (r.sabotage?.endIn ?? 0)
+  disguiseEnd = performance.now() + (r.disguise?.endIn ?? 0)
   doorsAt = performance.now() + (r.doors?.endIn ?? 0)
   introEnd = performance.now() + r.introIn
   renderRoom(r)
@@ -973,7 +986,7 @@ socket.on('room', r => {
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing' && r.hunt?.station !== i // a read riddle: its answer's the way
   for (const c of world.consoles) lit(c, hint(c.userData.station)), (c.userData.marker.visible = hint(c.userData.station))
-  for (const c of world.fixes) lit(c, fixes(map.fixes[c.userData.fix]), 3), (c.userData.marker.visible = fixes(map.fixes[c.userData.fix]))
+  for (const c of world.fixes) lit(c, fixes(map.fixes[c.userData.fix], c.userData.fix), 3), (c.userData.marker.visible = fixes(map.fixes[c.userData.fix], c.userData.fix))
   mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(fixes))
   const leak = r.phase === 'playing' && s === 'breach' ? r.sabotage?.room : undefined
   for (const [room, mesh] of world.doors) mesh.visible = r.doors?.room === room || leak === room
@@ -984,7 +997,7 @@ socket.on('room', r => {
   const h = r.phase === 'playing' ? r.hunt : undefined
   if (!h || cache?.station !== h.station) hide()
   if (h && !cache) {
-    cache = Object.assign(cacheObject(mapId === 'jungle' ? 0xffc060 : mapId === 'cyberpunk' ? 0xff40e0 : mapId === 'desert' ? 0xffd070 : 0x9fe0ff), { station: h.station })
+    cache = Object.assign(cacheObject(mapId === 'jungle' || mapId === 'town' ? 0xffc060 : mapId === 'cyberpunk' ? 0xff40e0 : mapId === 'desert' ? 0xffd070 : 0x9fe0ff), { station: h.station })
     cache.group.position.set(h.x, (grid(map).h(h.x, h.z) ?? 0) + 1.1, h.z)
     scene.add(cache.group)
   }
@@ -1000,7 +1013,7 @@ socket.on('room', r => {
   else if (!storyOn()) world.wreck?.repair(r.winner === 'crew' ? 3 : 0)
   if (world.wreck) shadowsChanged() // its parts come and go
   document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
-  const alarm = r.phase === 'playing' && (s === 'meltdown' || s === 'flare' || s === 'breach')
+  const alarm = r.phase === 'playing' && r.sabotage?.endIn !== undefined // a timed one
   document.body.classList.toggle('alarm', alarm)
   if (alarm && !klaxon) klaxon = play('klaxon', undefined, 0.6, true)
   if (!alarm && klaxon) klaxon.stop(), (klaxon = undefined)
@@ -1017,7 +1030,7 @@ socket.on('room', r => {
     if (r.vent === undefined && old?.vent !== undefined) doneChoosing(), mapVent()
     if (r.vent !== undefined && old?.vent !== undefined) (pick = undefined), mapVent(map.vents[r.vent]) // arrived
   }
-  if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s) dock.active ? leaveDock() : taskOpen() && resume() // someone else fixed it
+  if (fixOpen !== undefined && !fixes(map.fixes[fixOpen], fixOpen)) dock.active ? leaveDock() : taskOpen() && resume() // someone else fixed it
   if (r.phase !== prev) announce(r, prev)
 })
 socket.on('prints', (list, from) => prints?.add(list, from))
@@ -1099,7 +1112,11 @@ function roleSplash(r: RoomState) {
     splash('SABOTEUR', allies.length ? `${story ? 'You brought it down. ' : ''}Your partner: ${allies.join(', ')}` : why, 'sab', 4000)
   } else {
     const n = saboteurCount(r.players.length, r.settings.saboteurs)
-    splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${n} saboteur${n === 1 ? ' is' : 's are'} among you.`, '', 4000)
+    const among = `${n} saboteur${n === 1 ? ' is' : 's are'} among you.`
+    if (me?.role === 'sheriff') splash('SHERIFF', `One shot [Q]. Hit a saboteur and they're out; hit a crewmate and you die instead. ${among}`, '', 5000)
+    else if (me?.role === 'medic') splash('MEDIC', `Shield someone [Q]: it stops one kill. A fresh shield after every meeting. ${among}`, '', 5000)
+    else if (me?.role === 'detective') splash('DETECTIVE', `Examine a body [Q] within ${TRAIL_MS / 1000}s of the kill: ${suspects(r.players.length)} names, one of them the killer's look. Once between meetings. ${among}`, '', 6000)
+    else splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${among}`, '', 4000)
   }
 }
 
@@ -1116,8 +1133,11 @@ socket.on('killed', (by, cause) => {
   leaveDock()
   if (cause === 'flare') splash('CAUGHT IN THE FLARE', 'The radiation got you out on the regolith. Finish your tasks as a ghost.', 'sab', 4000)
   else if (cause === 'breach') splash('NO AIR', `${state?.sabotage?.room ?? 'The module'} lost its air with you in it. Finish your tasks as a ghost.`, 'sab', 4000)
+  else if (cause === 'shot') splash('SHOT', `${state?.players.find(p => p.id === by)?.name} was the sheriff.`, 'sab', 4000)
+  else if (cause === 'misfire') splash('WRONG CALL', `${state?.players.find(p => p.id === by)?.name} was crew, and the shot cost you your life. Finish your tasks as a ghost.`, 'sab', 4500)
   else splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
 })
+socket.on('note', (title, text) => (splash(title, text, title === 'BLOCKED' ? 'sab' : '', title === 'CLUE' ? 6000 : 3500), play('clank')))
 socket.on('teleport', (x, z) => {
   player.teleport(x, z)
   if (state?.phase === 'meeting' || state?.phase === 'lobby') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table

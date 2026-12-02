@@ -239,7 +239,7 @@ export function stepBots(r: Room, now: number): Effects {
   if (broken && broken.kind !== 'flare') {
     const crew = bots.filter(p => p.alive && !r.saboteurs.has(p.id))
     m.fixes.forEach((f, i) => {
-      if (f.kind !== broken.kind || (broken.room && f.room !== broken.room)) return
+      if (f.kind !== broken.kind || (broken.room && f.room !== broken.room) || broken.done?.has(i)) return
       const free = crew.filter(p => !fixer.has(p.id)).sort((a, b) => dist(a, f) - dist(b, f))
       const who = free.find(p => mind.brains.get(p.id)?.goal === `fix:${i}`) ?? free[0]
       if (who) fixer.set(who.id, i)

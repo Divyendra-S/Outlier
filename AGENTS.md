@@ -73,7 +73,8 @@ time it's drawn, which shows up as a visible freeze.
 - Maps compile 42–76 programs now.
 - The town's houses and props are all one material (`world/pieces.ts`, after spacify's town): each look (stone,
   timber, tile...) is a vertex attribute, not a material, and everything still is merged into a few meshes. Add to
-  the `Builder`, don't make materials for new props.
+  the `Builder`, don't make materials for new props. (Its task props are the jungle's, in `world.ts`: three shared
+  materials.)
 
 ### No NaNs (the black flashes)
 
