@@ -138,6 +138,16 @@ Remote players are drawn 130 ms behind the server and interpolated, position and
 avatar's position or rotation straight from a server update; it will stutter at the server's 20 Hz. Feed the targets
 the interpolation reads.
 
+The live server is far away (350 ms there and back), so one lost packet holds up half a second or more of them, which
+then arrive together. Test anything about movement over a link like that, at a run (Shift), not only on localhost.
+
+- The server's slack (`BURST`, `LEASH` in `game.ts`) is in seconds of running, not metres: anything that makes people
+  faster has to keep it so, or they're pulled back.
+- Don't send `teleport` to people who weren't moved: it puts a runner back where the server last heard they were, 2 m or
+  more behind. Send it through `snapBack()`, so packets already on their way are ignored (`placed()`).
+- A slow tick freezes every room on the server. Bots' ways are worked out in `bots.ts`: `warm()` does the one-off part
+  at startup, and a route on the biggest map takes up to ~4 ms.
+
 Players can look like one of the figures in `client/src/people/` (picked in the lobby, `figures.ts`): skinned glTF,
 fetched when someone in the room picks one, its shader warmed when it arrives (`onFigure` in `main.ts`). They came at
 300k triangles and 2048 px maps and were cut to 12–30k and 1024 px; keep any new one that light. A figure's skin is

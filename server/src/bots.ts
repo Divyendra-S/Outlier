@@ -10,7 +10,7 @@
 const STUCK = 90_000 // ms waiting on a partner before a crew bot suspects them
 const AGAIN = 90_000 // ms after a meeting over it before an idle crew bot calls another, if the named one's still about
 // They act through the Room's own methods (move, task, kill, vote…), so every rule and the speed cap hold for them too.
-import { STEP, grid, height, type GameMap } from '../../shared/maps'
+import { MAPS, STEP, grid, height, type GameMap } from '../../shared/maps'
 import { CODE_LEN, REACH } from '../../shared/types'
 import type { Room } from './game'
 
@@ -46,11 +46,11 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.z - b.z)
 
 // ---- Navigation ------------------------------------------------------------------------------------------------------
-type Nav = { W: number; links: (c: number) => [number, number][]; cell: (p: P) => number; centre: (c: number) => P; walkable: (a: P, b: P) => boolean }
+type Nav = { W: number; n: number; links: (c: number) => [number, number][]; cell: (p: P) => number; centre: (c: number) => P; walkable: (a: P, b: P) => boolean }
 const navs = new WeakMap<GameMap, Nav>()
 const nav = (m: GameMap) => navs.get(m) ?? navs.set(m, makeNav(m)).get(m)!
 function makeNav(m: GameMap): Nav {
-  const { W, at } = grid(m)
+  const { W, D, at } = grid(m)
   // Can you walk from cell x,z one step dx,dz? Floor there, and no ledge (more than STEP up or down) along the edge.
   const edge = (x: number, z: number, dx: number, dz: number) => {
     const a = at(x, z), b = at(x + dx, z + dz)
@@ -84,7 +84,16 @@ function makeNav(m: GameMap): Nav {
     }
     return true
   }
-  return { W, links, cell, centre, walkable }
+  return { W, n: W * D, links, cell, centre, walkable }
+}
+// Work out every map's links before anyone plays: done on a bot's first steps, it held up the whole server (every room on
+// it) for a good part of a second, and everyone on screen froze and then jumped.
+export function warm() {
+  for (const m of Object.values(MAPS)) {
+    const { n, links } = nav(m), { W, at } = grid(m)
+    for (let c = 0; c < n; c++) if (at(c % W, (c / W) | 0)) links(c)
+    for (const s of m.stations) route(m, m.spawn, s)
+  }
 }
 
 // The cell a point is on: its own, or, for a point just off the grid (a floor's edge: a cell is in only if its middle
@@ -102,13 +111,18 @@ function anchor(m: GameMap, p: P) {
   return best
 }
 
+const AHEAD = 40 // cells: how far along the way to look for a spot to walk straight to
 // The way from a to b: cell centres, then straightened (a waypoint is dropped wherever you can walk straight past it).
+// The search's notes are kept in arrays shared by all searches (a cell's are only good if `of` has this search's number):
+// on the town's 11,000 cells, a fresh Map for each search was most of its cost.
+let g = new Float64Array(0), from = new Int32Array(0), of = new Int32Array(0), search = 0
 function route(m: GameMap, a: P, b: P): P[] | undefined {
-  const { links, cell, centre, walkable } = nav(m)
+  const { W, n, links, cell, centre, walkable } = nav(m)
   const start = anchor(m, a), goal = anchor(m, b)
   if (start === undefined || goal === undefined) return
-  const g = new Map([[start, 0]])
-  const from = new Map<number, number>()
+  if (n > of.length) (g = new Float64Array(n)), (from = new Int32Array(n)), (of = new Int32Array(n))
+  const now = ++search
+  ;(g[start] = 0), (of[start] = now)
   const open: [number, number][] = [[dist(a, b), start]] // a binary heap of [estimate, cell]
   const push = (e: [number, number]) => {
     open.push(e)
@@ -139,21 +153,21 @@ function route(m: GameMap, a: P, b: P): P[] | undefined {
     const [, c] = pop()
     if (c === goal) break
     for (const [to, cost] of links(c)) {
-      const d = g.get(c)! + cost
-      if (d >= (g.get(to) ?? Infinity)) continue
-      g.set(to, d)
-      from.set(to, c)
-      push([d + dist(centre(to), b), to])
+      const d = g[c] + cost
+      if (of[to] === now && d >= g[to]) continue
+      ;(g[to] = d), (from[to] = c), (of[to] = now)
+      const dx = (to % W) + 0.5 - b.x, dz = ((to / W) | 0) + 0.5 - b.z
+      push([d + Math.sqrt(dx * dx + dz * dz), to])
     }
   }
-  if (!g.has(goal)) return
+  if (of[goal] !== now) return
   const cells: P[] = []
-  for (let c = goal; c !== start; c = from.get(c)!) cells.unshift(centre(c))
+  for (let c = goal; c !== start; c = from[c]) cells.unshift(centre(c))
   if (start !== cell(a)) cells.unshift(centre(start)) // off the grid: step onto it first
   const path = [...cells.slice(0, -1), b]
   const out: P[] = []
   for (let i = -1, here = a; i < path.length - 1; ) {
-    let j = path.length - 1
+    let j = Math.min(path.length - 1, i + AHEAD)
     while (j > i + 1 && !walkable(here, path[j])) j--
     out.push((here = path[j]))
     i = j

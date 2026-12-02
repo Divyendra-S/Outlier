@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import { MIN_PLAYERS, OVER_MS, TICK_HZ, type ClientToServer, type ServerToClient } from '../../shared/types'
-import { stepBots } from './bots'
+import { stepBots, warm } from './bots'
 import { Room } from './game'
 
 const DEV = process.env.NODE_ENV !== 'production'
@@ -318,4 +318,5 @@ setInterval(() => {
   }
 }, 1000 / TICK_HZ)
 
+warm()
 http.listen(PORT, () => console.log(`http://localhost:${PORT}${MIN < MIN_PLAYERS ? ` (MIN_PLAYERS=${MIN})` : ''}`))
