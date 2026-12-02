@@ -26,6 +26,7 @@ export const FLARE_COOLDOWN = 60_000 // a flare can kill several at once: the ne
 export const BREACH_MS = 40_000 // the moon: patch the hull before the module's air is gone
 export const AIRLOCKS = 'Airlocks' // the doors sabotage's pseudo-room on maps with airlocks: the lockout
 export const PRINT_CAP = 6000 // boot prints kept per round; past it the oldest go
+export const DISGUISE_MS = 10_000 // a saboteur wears someone else's look this long (it takes a sabotage's cooldown)
 // wanted 0 = auto (1, or 2 from 7 players). Always fewer than half, and 0 below 3 players, so a solo test round doesn't end instantly.
 export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted || (players >= 7 ? 2 : 1), Math.floor((players - 1) / 2))
 
@@ -128,6 +129,7 @@ export interface RoomState {
   sabIn: number // saboteurs: ms until the next sabotage
   introIn: number // ms until the opening cutscene ends (a story map; 0 = none, or over)
   vent?: number // the vent you're hiding in
+  disguise?: { as: string; endIn: number } // a saboteur: whose look you're wearing, for how long
   winner?: 'crew' | 'saboteurs'
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
   duo?: DuoView // your team task, till it's done
@@ -181,9 +183,9 @@ export interface Replay {
   frames: number[]
   events: ReplayEvent[]
 }
-// t: ms of play. kill: a killed b; death: b died of `what` (flare/breach); vent: a went in, hopped or (what 'out') came
-// out at x,z; sabotage: a broke `what` (room: where); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b
-// was voted out (none: nobody).
+// t: ms of play. kill: a killed b (what 'disguised': in someone else's look); death: b died of `what` (flare/breach);
+// vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as b); fix:
+// a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody).
 export interface ReplayEvent {
   t: number
   kind: 'kill' | 'death' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
@@ -228,7 +230,7 @@ export interface ClientToServer {
   vote: (target: string | null) => void // null = skip
   chat: (text: string) => void
   vent: (vent: number | null) => void // saboteurs: hide in or hop to this vent, null = climb out
-  sabotage: (kind: Sabotage | 'doors', room?: string) => void
+  sabotage: (kind: Sabotage | 'doors' | 'disguise', room?: string) => void // disguise: room is whose look
   fix: (panel: number | null) => void // index into the map's fixes: finished its panel; meltdown: holding it (null = let go)
   hold: (station: number | null) => void // a duo's key: holding it (null = let go)
   radioTune: (freq: number[]) => void // tune your handheld radio to the boosted frequency

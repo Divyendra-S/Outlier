@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -849,6 +849,27 @@ test('visual tasks: seen by everyone when a living crewmate does one; never when
   P(crew[1]).alive = false
   assert.ok(r.task(crew[1], i))
   assert.equal(r.fxs.length, 1, 'ghosts are unseen')
+})
+
+test('disguise: a saboteur looks like someone else to everyone else for a while, and not past a meeting', () => {
+  const { r, sab, crew } = game(5)
+  const [a, b] = crew
+  const P = (id: string) => r.players.get(id)!
+  const seen = (by: string) => r.state(by, 0).players.find(p => p.id === sab)!
+  assert.equal(r.sabotage(sab, 'disguise', a, 5000), false, "a sabotage's cooldown")
+  assert.equal(r.sabotage(a, 'disguise', b, 20_000), false, 'crew cannot')
+  assert.equal(r.sabotage(sab, 'disguise', sab, 20_000), false, 'not as yourself')
+  assert.ok(r.sabotage(sab, 'disguise', a, 20_000))
+  assert.deepEqual([seen(b).name, seen(b).color], [P(a).name, P(a).color])
+  assert.equal(seen(sab).name, P(sab).name, 'you know who you are')
+  assert.deepEqual(r.state(sab, 21_000).disguise, { as: a, endIn: DISGUISE_MS - 1000 })
+  assert.equal(r.tick(20_000 + DISGUISE_MS - 1), false)
+  assert.ok(r.tick(20_000 + DISGUISE_MS))
+  assert.equal(seen(b).name, P(sab).name, 'worn off')
+  assert.ok(r.sabotage(sab, 'disguise', a, 20_000 + SAB_COOLDOWN))
+  Object.assign(P(b), SPAWN)
+  r.callMeeting(b, null, 20_000 + SAB_COOLDOWN)
+  assert.equal(seen(b).name, P(sab).name, 'off at a meeting')
 })
 
 test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in time, or the saboteurs win', () => {

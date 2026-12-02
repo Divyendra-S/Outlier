@@ -39,10 +39,10 @@ function describe(r: Replay, e: ReplayEvent) {
   const what = (w?: string, room?: string) =>
     ({ lights: 'the lights', comms: 'comms', meltdown: 'the reactor', flood: 'the sluices', flare: 'a solar flare', breach: `a hull breach in ${room}`, doors: `the ${room} doors`, lockout: 'the airlocks' })[w ?? ''] ?? w
   switch (e.kind) {
-    case 'kill': return `${name(e.a)} killed ${name(e.b)}`
+    case 'kill': return `${name(e.a)} killed ${name(e.b)}${e.what ? ' in disguise' : ''}`
     case 'death': return `${name(e.b)} died in the ${e.what === 'flare' ? 'solar flare' : 'hull breach'}`
     case 'vent': return `${name(e.a)} ${e.what === 'in' ? 'went into a vent' : e.what === 'hop' ? 'crawled to another vent' : 'came out of a vent'}`
-    case 'sabotage': return `${name(e.a)} sabotaged ${what(e.what, e.room)}`
+    case 'sabotage': return e.what === 'disguise' ? `${name(e.a)} disguised as ${name(e.b)}` : `${name(e.a)} sabotaged ${what(e.what, e.room)}`
     case 'fix': return `${name(e.a)} fixed ${what(e.what, e.room)}`
     case 'meeting': return e.b ? `${name(e.a)} reported ${name(e.b)}'s body` : `${name(e.a)} called an emergency meeting`
     case 'eject': return e.b ? `${name(e.b)} was voted out` : 'Nobody was voted out'

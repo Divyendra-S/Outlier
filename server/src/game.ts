@@ -5,6 +5,7 @@ import {
   COLORS,
   PICKABLE,
   DEFAULTS,
+  DISGUISE_MS,
   DOORS_MS,
   INTRO_MS,
   FLARE_COOLDOWN,
@@ -69,6 +70,7 @@ interface Player {
   inbox?: string // the last page from their duo partner (bots read the code off it)
   pageAt: number // ms timestamp of their last page (spam limit)
   enterAt: number // ms timestamp of their last try at a keypad
+  disguise?: { as: string; endAt: number } // a saboteur in someone else's look
 }
 // Two players, one task: a key at each station (both held at once for KEY_MS), or a code read at one (a, sa) and entered
 // at the other (b, sb). Their halves leave both lists when it's done.
@@ -323,7 +325,7 @@ export class Room {
     a.killAt = now + this.settings.killCooldown * 1000
     this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color, skin: t.skin })
     this.clueEvents.push({ at: now, x: t.x, z: t.z })
-    this.log('kill', { a: id, b: targetId, x: t.x, z: t.z })
+    this.log('kill', { a: id, b: targetId, x: t.x, z: t.z, ...(a.disguise && { what: 'disguised' }) })
   }
 
   // The station kills (a flare outside, a breached module): a body where they stood, and `killed` sent to them.
@@ -358,7 +360,7 @@ export class Room {
     this.doors = undefined
     if (this.critical) this.broken = undefined // a report stops a meltdown (everyone's seated inside: a flare or a breach too); lights and comms stay broken
     this.holding.clear()
-    for (const o of this.players.values()) o.revealed ||= !o.alive // everyone learns who's dead
+    for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined }) // everyone learns who's dead; disguises off
     this.seat()
   }
 
@@ -380,7 +382,9 @@ export class Room {
   // changed (sync, then check for a win).
   tick(now: number): boolean {
     const keys = this.turnKeys(now)
-    return this.stages(now) || keys
+    let worn = false // disguises wearing off, or on someone dead
+    for (const p of this.players.values()) if (p.disguise && (now >= p.disguise.endAt || !p.alive)) (p.disguise = undefined), (worn = true)
+    return this.stages(now) || keys || worn
   }
   private stages(now: number): boolean {
     this.record(now)
@@ -457,7 +461,12 @@ export class Room {
   sabotage(id: string, kind: unknown, room: unknown, now: number): boolean {
     if (this.phase !== 'playing' || !this.players.has(id) || !this.saboteurs.has(id) || now < this.sabAt) return false
     const lockout = room === AIRLOCKS
-    if (kind === 'doors') {
+    if (kind === 'disguise') {
+      const p = this.players.get(id)!, t = this.players.get(room as string)
+      if (!p.alive || !t?.alive || t === p) return false
+      p.disguise = { as: t.id, endAt: now + DISGUISE_MS }
+      this.log('sabotage', { a: id, b: t.id, what: 'disguise' })
+    } else if (kind === 'doors') {
       if (!doorRooms(this.m).includes(room as string) || (lockout && this.broken?.kind === 'flare')) return false
       this.doors = { room: room as string, endAt: now + (lockout ? LOCKOUT_MS : DOORS_MS) }
       this.log('sabotage', { a: id, what: lockout ? 'lockout' : 'doors', room: room as string })
@@ -742,7 +751,7 @@ export class Room {
     this.radio = undefined
     this.keys.clear()
     this.fxs = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined })
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, disguise: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -750,7 +759,7 @@ export class Room {
     this.lastClueAt = now
     const moves: ClueMove[] = [...this.players.values()]
       .filter(p => p.alive && p.vent === undefined)
-      .map(p => [p.color, p.x, p.z, p.yaw, p.air, p.suit ? 1 : 0])
+      .map(p => [this.look(p).color, p.x, p.z, p.yaw, p.air, p.suit ? 1 : 0])
     this.clueFrames.push({ at: now, moves })
     const cutoff = now - CLUE_WINDOW_MS
     while (this.clueFrames.length && this.clueFrames[0].at < cutoff) this.clueFrames.shift()
@@ -800,6 +809,11 @@ export class Room {
     })
   }
 
+  // Who someone looks like: themselves, or whoever they're disguised as (if they're still here).
+  private look(p: Player) {
+    return (p.disguise && this.players.get(p.disguise.as)) || p
+  }
+
   // What one player is allowed to know.
   state(viewer: string, now: number): RoomState {
     const me = this.players.get(viewer)
@@ -810,7 +824,8 @@ export class Room {
     const result = m?.stage === 'result'
     const s = this.broken
     const players = [...this.players.values()].map(p => {
-      const info: PlayerInfo = { id: p.id, name: p.name, color: p.color, skin: p.skin, voice: p.voice, cam: p.cam, ...(p.bot && { bot: true }) }
+      const l = p === me ? p : this.look(p) // a disguise fools everyone else
+      const info: PlayerInfo = { id: p.id, name: l.name, color: l.color, skin: l.skin, voice: p.voice, cam: p.cam, ...(p.bot && { bot: true }) }
       if (seesRoles && this.saboteurs.has(p.id)) info.saboteur = true
       if ((seesDead || p === me || p.revealed) && !p.alive) info.dead = true
       return info
@@ -842,6 +857,7 @@ export class Room {
       sabIn: this.saboteurs.has(viewer) ? Math.max(0, this.sabAt - now) : 0,
       introIn: Math.max(0, this.introAt - now),
       vent: me?.vent,
+      ...(me?.disguise && { disguise: { as: me.disguise.as, endIn: Math.max(0, me.disguise.endAt - now) } }),
       winner: this.winner,
       clues: this.phase === 'meeting' ? this.clues : undefined,
       duo: this.phase === 'playing' ? this.duoView(viewer) : undefined,

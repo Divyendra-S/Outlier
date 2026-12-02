@@ -18,8 +18,9 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 const DELAY = 130 // ms behind the server: absorbs 2-3 ticks of jitter without feeling laggy
 let clock: number | undefined // our clock minus the server's, smoothed against jitter
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
-// skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in.
-type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
+// skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in; look: the name and
+// colour on their tag.
+type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
@@ -90,8 +91,16 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
       c.group.add(tag)
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      a = { c, skin, pick, looks: new Map([[skin, c]]), tag, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
+      a = { c, skin, pick, looks: new Map([[skin, c]]), tag, look: `${p.name}|${p.color}`, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
       avatars.set(p.id, a)
+    }
+    // A new tag when their name or colour changes (a saboteur's disguise)
+    const look = `${p.name}|${p.color}`
+    if (a.look !== look) {
+      a.tag.removeFromParent(), a.tag.material.map?.dispose(), a.tag.material.dispose()
+      a.c.group.add((a.tag = nameTag(p.name, COLORS[p.color], a.data)))
+      a.tag.layers.set(veiled.has(a.data.id) ? 1 : 0)
+      a.look = look
     }
     Object.assign(a, { pick: p.skin ?? 0, color: COLORS[p.color], ghost: !!p.dead }) // ghost: other ghosts, as seen by a ghost
     dress(a) // their figure came in, or they picked another

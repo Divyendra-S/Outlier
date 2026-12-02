@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
@@ -357,6 +357,7 @@ let todo = new Set<number>()
 let killReadyAt = 0
 let sabReadyAt = 0
 let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach, flood
+let disguiseEnd = 0 // a saboteur's disguise wears off
 let doorsAt = 0
 let introEnd = 0 // a story map's opening cutscene: nobody walks till then (skipped or not, or rejoined during it)
 let fixOpen: number | undefined // the fix panel on screen
@@ -528,6 +529,7 @@ function aim() {
     s?.kind === 'flare' && `SOLAR FLARE in ${secsTo(sabEndAt)}s: get inside, or into an airlock`,
     s?.kind === 'breach' && `HULL BREACH in ${s.room}: patch it in ${secsTo(sabEndAt)}s, or get out (a space suit protects you)`,
     s?.kind === 'flood' && `FLOOD in ${secsTo(sabEndAt)}s: open the sluices at the ${map.fixes.filter(f => f.kind === 'flood').map(f => f.room).join(' and the ')} (${s.done?.length ?? 0}/2)`,
+    state?.disguise && `Disguised as ${state.players.find(p => p.id === state!.disguise!.as)?.name} (${secsTo(disguiseEnd)}s)`,
     d && (d.room === AIRLOCKS ? `Airlocks sealed (${secsTo(doorsAt)}s)` : `${d.room} doors locked (${secsTo(doorsAt)}s)`),
   ].filter(Boolean).join(' · '))
   alertBox.hidden = !playing || !alertBox.textContent
@@ -626,10 +628,10 @@ function leaveDock() {
 function openSabotage() {
   const wait = secsTo(sabReadyAt)
   const s = state?.sabotage
-  const pick = (text: string, kind: Sabotage | 'doors', room?: string) =>
+  const pick = (text: string, kind: Sabotage | 'doors' | 'disguise', room?: string) =>
     el('button', {
       textContent: text,
-      disabled: wait > 0 || (kind !== 'doors' && !!s) || (kind === 'flare' && lockout()) || (room === AIRLOCKS && s?.kind === 'flare'),
+      disabled: wait > 0 || (kind !== 'doors' && kind !== 'disguise' && !!s) || (kind === 'flare' && lockout()) || (room === AIRLOCKS && s?.kind === 'flare'),
       onclick: () => (socket.emit('sabotage', kind, room), resume()),
     })
   const row = (...kids: Node[]) => {
@@ -640,11 +642,13 @@ function openSabotage() {
   const has = (k: Sabotage) => map.sabotages.includes(k)
   const systems: [Sabotage, string][] = [['lights', 'Lights out'], ['meltdown', `${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`], ['comms', 'Comms down'], ['flare', 'Solar flare'], ['flood', 'Flood the valley']]
   const breach = breachRooms(map)
+  const others = me?.dead ? [] : state!.players.filter(p => !p.dead && p.id !== state!.you) // a ghost wears nobody's look
   openTask(wait > 0 ? `Sabotage (ready in ${wait}s)` : 'Sabotage', [
     row(...systems.filter(([k]) => has(k)).map(([k, label]) => pick(label, k))),
     ...(breach.length ? [el('p', { textContent: 'Hull breach: a module loses its air (unsuited, get out or patch it)' }), row(...breach.map(r => pick(r, 'breach', r)))] : []),
     el('p', { textContent: `Lock a room's doors for ${DOORS_MS / 1000}s` + (hasAirlocks(map) ? `, or every airlock for ${LOCKOUT_MS / 1000}s` : '') }),
     row(...roomsOf(map).map(r => pick(r, 'doors', r)), ...(hasAirlocks(map) ? [pick('All airlocks', 'doors', AIRLOCKS)] : [])),
+    ...(others.length ? [el('p', { textContent: `Disguise: look like someone else for ${DISGUISE_MS / 1000}s (on the cameras too)` }), row(...others.map(p => pick(p.name, 'disguise', p.id)))] : []),
   ])
   player.controls.unlock()
 }
@@ -953,6 +957,7 @@ socket.on('room', r => {
   killReadyAt = performance.now() + r.killIn
   sabReadyAt = performance.now() + r.sabIn
   sabEndAt = performance.now() + (r.sabotage?.endIn ?? 0)
+  disguiseEnd = performance.now() + (r.disguise?.endIn ?? 0)
   doorsAt = performance.now() + (r.doors?.endIn ?? 0)
   introEnd = performance.now() + r.introIn
   renderRoom(r)
