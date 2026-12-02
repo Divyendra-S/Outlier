@@ -117,6 +117,38 @@ export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun:
   }
 }
 
+// A frond: a stalk arching out and drooping, leaflets hanging off both sides, shorter toward the tip (a palm's, and
+// small, a fern's or a lettuce's). Light at the tips, dark at the stalk. `seg` leaflets a side: fewer for small ones.
+export function frondGeo(n: number, len: number, rise: number, drop: number, seg = 10) {
+  const pos: number[] = [], col: number[] = []
+  const at = (t: number) => [0, rise * t - drop * t * t, len * t]
+  for (let f = 0; f < n; f++) {
+    const turn = (f / n) * Math.PI * 2 + rand(-0.2, 0.2), cs = Math.cos(turn), sn = Math.sin(turn), up = rand(-0.15, 0.15)
+    const put = (x: number, y: number, z: number, c: number) => (pos.push(x * cs + z * sn, y + up * z, -x * sn + z * cs), col.push(c, c, c))
+    for (let i = 0; i < seg; i++) {
+      const [, y0, z0] = at(i / seg), [, y1, z1] = at((i + 1) / seg), wide = len * 0.2 * (1 - (i / seg) * 0.75)
+      for (const side of [-1, 1]) {
+        put(0, y0, z0, 0.5), put(0, y1, z1, 0.6), put(side * wide, y0 - wide * 0.45, z0 + wide * 0.6, 1)
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  return g
+}
+
+// Bark: ridges running up the trunk, lichen in pale flecks.
+export function barkTexture() {
+  const t = canvasTexture(64, 256, g => {
+    g.fillStyle = '#4a3a2a'
+    g.fillRect(0, 0, 64, 256)
+    for (let i = 0; i < 70; i++) (g.fillStyle = Math.random() < 0.5 ? '#2a1e14a0' : '#6a584270'), g.fillRect(rand(0, 64), rand(0, 256), rand(1, 4), rand(30, 140))
+    for (let i = 0; i < 60; i++) (g.fillStyle = `hsla(${rand(70, 110)}, 25%, ${rand(45, 65)}%, 0.5)`), g.fillRect(rand(0, 64), rand(0, 256), rand(2, 6), rand(2, 6))
+  })
+  t.repeat.set(2, 3)
+  return t
+}
+
 // A crown of leaf dabs: n small squares through a few lumps run together (each lump [x, y, z, r], about a unit across in
 // all), turned to face you in the shader, each with four to seven leaves in it (one of the drawings in leafAtlas()). The normal of every
 // dab points out from the crown's middle, so the crown is lit as one soft mass; its vertex colour is darker underneath

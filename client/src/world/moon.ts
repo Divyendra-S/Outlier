@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { LUNAR_G, height, isFloor, mainRects, type Area } from '../../../shared/maps'
 import { WALL_H, box, canvasTexture, cyl, floorMat, glow, instances, paint, rand, seeded, skybox, slats, solids, surfaces, type Kit, type Theme } from './kit'
 import { MOON_SKY } from './moonsky'
+import { barkTexture, dabCrown, dabMaterial, frondGeo } from './painted'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const FOG = '#05070b' // the dark: past your lamp and the station's lights the regolith fades into it, under a black sky
@@ -626,8 +627,12 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     g.fillText(`CARGO ${(Math.random() * 900 + 100) | 0}`, 12, 56)
   })
   const bag = new THREE.MeshStandardMaterial({ color: 0x8c8880, roughness: 1, flatShading: true })
-  const leaf = new THREE.MeshStandardMaterial({ color: 0x3aa040, roughness: 0.7, emissive: 0x0c3a10, flatShading: true })
-  const KIT: Record<string, (put: Put, r: number) => void> = {
+  // Greens, as the jungle's ferns are drawn (painted.ts): a rosette of small fronds, light at the tips, each plant its
+  // own green; one in five a red lettuce. In the racks here and the greenhouse's towers.
+  const greens = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide, emissive: 0x08200a })
+  const lettuce = () => (Math.random() < 0.2 ? new THREE.Color().setHSL(rand(0.95, 1), 0.45, rand(0.25, 0.32)) : new THREE.Color().setHSL(rand(0.26, 0.33), rand(0.55, 0.75), rand(0.3, 0.45)))
+  const rosette = () => frondGeo(9, 0.34, 0.36, 0.26, 4)
+  const KIT: Record<string, (put: Put, r: number, soft: Put) => void> = {
     pod(put, r) {
       // a crew quarter: astronauts sleep standing, zipped into a bag on the wall
       put(white, box(1, 0.1, 0.85), 0, 2.15, 0.05)
@@ -642,11 +647,15 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       put(SCREENS[(r * 4) | 0], box(0.06, 1.6, 0.01), -0.3, 0.2, -0.16)
       put(dark, box(0.05, 0.3, 0.04), 0.3, 1, -0.17)
     },
-    planter(put) {
+    planter(put, _r, soft) {
       // a hydroponic rack: three trays of greens under magenta grow lights
       for (const y of [0.35, 1.05, 1.75]) {
         put(white, box(0.95, 0.08, 0.5), 0, y, 0.15)
-        for (const x of [-0.3, 0, 0.3]) put(leaf, new THREE.IcosahedronGeometry(0.17, 0).scale(1, 0.8, 1), x, y + 0.2, 0.15)
+        for (const x of [-0.3, 0, 0.3]) {
+          const g = rosette().scale(1, rand(0.85, 1.15), 1).rotateY(rand(0, 6)), c = g.attributes.color as THREE.BufferAttribute, k = lettuce()
+          for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * k.r, c.getY(i) * k.g, c.getZ(i) * k.b)
+          soft(greens, g, x, y + 0.08, 0.15)
+        }
         put(lit(0xff4ad8, 1.5), box(0.85, 0.03, 0.05), 0, y + 0.62, 0.15)
       }
       for (const x of [-0.46, 0.46]) put(dark, box(0.04, 2.35, 0.5), x, 0, 0.15)
@@ -696,7 +705,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
   }
   for (const { x, z, area, wall } of spots) {
     const kit = ROOMS[area.name]?.kit ?? ['cargo']
-    if (kit.length) KIT[kit[(rng() * kit.length) | 0]](props.at(x, z, wall), rng())
+    if (kit.length) KIT[kit[(rng() * kit.length) | 0]](props.at(x, z, wall), rng(), decor.at(x, z, wall))
   }
 
   // ---- Airlocks: suit racks and the outer doors ------------------------------------------------------------------------
@@ -923,19 +932,66 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     group.add(dish, new THREE.Mesh(cyl(0.35, 4.6, 10).translate(dx, gy, dz), steel))
   }
 
-  // Greenhouse: hydroponic towers round a little tree (the only one on the Moon), a ring of magenta grow lights.
+  // Greenhouse: hydroponic towers round a little lemon tree (the only tree on the Moon), a ring of magenta grow lights.
+  // Grown as the jungle's are: a crown of leaf dabs (painted.ts) on a barked trunk, ferns in its bed, greens bursting
+  // in the towers' pockets. The station's fans stir the leaves a little.
   const growRing = new THREE.Mesh()
+  const fans = { value: 0 }
   {
-    const gh = room('Greenhouse'), [gx, gz] = centre(gh)
+    const gh = room('Greenhouse'), [gx, gz] = centre(gh), bed = gh.y + 0.55
     solid(white, cyl(1.15, 0.55, 28).translate(gx, gh.y, gz))
-    put(new THREE.MeshStandardMaterial({ color: 0x5a3f28, roughness: 1, flatShading: true }), new THREE.CylinderGeometry(0.09, 0.16, 2.2, 7).translate(gx, gh.y + 1.6, gz))
-    for (const [ox, oy, oz, s] of [[0, 2.9, 0, 1.15], [0.55, 2.55, 0.2, 0.7], [-0.5, 2.6, -0.25, 0.75], [0.1, 3.3, -0.3, 0.6]]) put(leaf, new THREE.IcosahedronGeometry(s, 1).translate(gx + ox, gh.y + oy, gz + oz))
+    put(new THREE.MeshStandardMaterial({ color: 0x2e2218, roughness: 1 }), cyl(1.07, 0.02, 28).translate(gx, bed, gz)) // soil
+    // The tree: a trunk flaring at its foot, two boughs reaching out to lower crowns, lemons hanging under the leaves.
+    const trunk = new THREE.CylinderGeometry(0.2, 0.38, 1, 9, 4).translate(0, 0.5, 0)
+    const tp = trunk.attributes.position
+    for (let i = 0; i < tp.count; i++) if (tp.getY(i) < 0.01) tp.setXYZ(i, tp.getX(i) * 1.5, tp.getY(i), tp.getZ(i) * 1.5)
+    trunk.computeVertexNormals()
+    const limb = new THREE.CylinderGeometry(0.05, 0.1, Math.SQRT2, 6).translate(0, Math.SQRT2 / 2, 0).rotateZ(-Math.PI / 4) // 1 m out, 1 m up
+    const bark = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 1 })
+    const green = (l: number) => new THREE.Color().setHSL(rand(0.3, 0.34), rand(0.6, 0.75), l * rand(0.85, 1.15)) // hardly any red in it: under the magenta lights a yellower green turns salmon
+    const t = 2.35, k = 1.25
+    const crowns: List = [{ p: V(gx, bed + t, gz), s: V(1, 0.75, 1).multiplyScalar(k), r: rand(0, 6), c: green(0.3) }], limbs: List = []
+    for (const a of [0.7, 3.6]) {
+      const d = k * 0.6, high = bed + t * rand(0.62, 0.72)
+      crowns.push({ p: V(gx + Math.cos(a) * d, high, gz + Math.sin(a) * d), s: V(1, 0.65, 1).multiplyScalar(k * rand(0.5, 0.6)), r: rand(0, 6), c: green(0.28) })
+      limbs.push({ p: V(gx, high - d, gz), s: V(d, d, d), r: -a })
+    }
+    const lemons: List = []
+    for (const { p, s = UP } of crowns)
+      for (let i = 0; i < 6; i++) {
+        const a = rand(0, Math.PI * 2), r = s.x * rand(0.55, 0.75)
+        lemons.push({ p: V(p.x + Math.cos(a) * r, p.y - s.y * rand(0.1, 0.45), p.z + Math.sin(a) * r), s: V(1, 1.3, 1).multiplyScalar(rand(0.85, 1.15)), r: rand(0, 6) })
+      }
+    const dabs = dabMaterial(fans, SUN, new THREE.Color(0, 0, 0)) // no sun to shine through them
+    dabs.material.emissive.setHex(0x061a08) // a little of the grow lights' green, under the magenta
+    const crown = instances(dabCrown([[0, 0.15, 0, 0.85], [0.7, -0.1, 0.25, 0.6], [-0.55, -0.05, -0.45, 0.62], [-0.2, -0.2, 0.65, 0.5], [0.3, 0.45, -0.35, 0.5]], 90), dabs.material, crowns)
+    crown.customDepthMaterial = dabs.depth
+    group.add(
+      instances(trunk, bark, [{ p: V(gx, bed, gz), s: V(0.5, t, 0.5), r: rand(0, 6) }]),
+      instances(limb, bark, limbs),
+      crown,
+      instances(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshStandardMaterial({ color: 0xf0c41c, roughness: 0.45, emissive: 0x3a2a00 }), lemons),
+    )
+    // ferns round its foot, and the towers' greens: a bush of leaf dabs in every pocket, each its own
+    const ferns: List = [], pockets: List = []
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2 + rand(-0.2, 0.2), r = rand(0.55, 0.85)
+      ferns.push({ p: V(gx + Math.cos(a) * r, bed + 0.01, gz + Math.sin(a) * r), s: V(1, rand(0.8, 1.2), 1).multiplyScalar(rand(0.55, 0.75)), r: rand(0, 6), c: green(0.36) })
+    }
     for (const deg of [35, 70, 110, 145, 215, 325]) {
       const a = (deg * Math.PI) / 180, x = gx + Math.cos(a) * 5.5, z = gz + Math.sin(a) * 3.8
       solid(white, cyl(0.28, 2.5, 12).translate(x, gh.y, z))
-      for (let y = 0.4; y < 2.4; y += 0.32) for (let k = 0; k < 4; k++) put(leaf, new THREE.IcosahedronGeometry(0.13, 0).translate(x + Math.cos(k * 1.57 + y * 3) * 0.3, gh.y + y, z + Math.sin(k * 1.57 + y * 3) * 0.3))
+      for (let y = 0.4; y < 2.4; y += 0.32)
+        for (let j = 0; j < 4; j++) {
+          const b = j * 1.57 + y * 3
+          put(dark, cyl(0.07, 0.06, 8).translate(x + Math.cos(b) * 0.29, gh.y + y - 0.04, z + Math.sin(b) * 0.29)) // the pocket's cup
+          pockets.push({ p: V(x + Math.cos(b) * 0.36, gh.y + y + 0.06, z + Math.sin(b) * 0.36), s: V(1, 0.8, 1).multiplyScalar(rand(0.2, 0.26)), r: rand(0, 6), c: lettuce() })
+        }
       put(lit(0xff4ad8, 1.8), cyl(0.03, 2.4, 6).translate(x, gh.y, z - 0.3))
     }
+    const bushes = instances(dabCrown([[0, 0, 0, 0.72], [0.5, -0.12, 0.3, 0.5], [-0.45, -0.15, 0.1, 0.45]], 24), dabs.material, pockets)
+    bushes.customDepthMaterial = dabs.depth
+    group.add(instances(frondGeo(7, 0.75, 0.55, 0.75), greens, ferns), bushes)
     growRing.geometry = new THREE.TorusGeometry(1, 0.035, 6, 80).rotateX(Math.PI / 2).scale(gh.w / 2 - 1.5, 1, gh.d / 2 - 1.5)
     growRing.material = new THREE.MeshBasicMaterial({ color: glow(0xff4ad8, 2) })
     growRing.position.set(gx, gh.y + 3.35, gz)
@@ -1374,6 +1430,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
       scan.position.x = BED.x + Math.sin(t * 0.8) * 0.85
       dome.rotation.y = t * 0.04
       drill.rotation.y = t * 5
+      fans.value = t * 0.6
       ;(growRing.material as THREE.MeshBasicMaterial).color.copy(glow(0xff4ad8, 1.7 + Math.sin(t * 0.8) * 0.3))
       ;(pool.material as THREE.MeshBasicMaterial).opacity = 0.75 + Math.sin(t * 2.1) * 0.08 + Math.sin(t * 5.3) * 0.04
       aviation.visible = t % 1.6 < 0.25

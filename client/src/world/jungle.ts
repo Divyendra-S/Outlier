@@ -5,7 +5,7 @@ import { nature } from '../sound'
 import { meadow } from './grass'
 import { ENGINE, helicopter, heliSolid } from './heli'
 import { CAVE_H, box, canvasTexture, cyl, floorMat, glow, instances, paint, rand, skybox, slats, solids, tiled, type Kit, type Theme } from './kit'
-import { dabCrown, dabMaterial, paintLights } from './painted'
+import { barkTexture, dabCrown, dabMaterial, frondGeo, paintLights } from './painted'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 const FOG = '#87a7ac' // morning haze in the valley: far trees fade into it, as the treeline on the sky does
@@ -215,25 +215,6 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
   const crownLeaves = dabCrown(crownLumps, 64), bushLeaves = dabCrown(bushLumps, 26)
   // A bough, reaching up and out from the trunk to a lower crown (1 m out, 1 m up; scaled to fit).
   const limb = new THREE.CylinderGeometry(0.05, 0.1, Math.SQRT2, 6).translate(0, Math.SQRT2 / 2, 0).rotateZ(-Math.PI / 4)
-  // A frond: a stalk arching out and drooping, leaflets hanging off both sides, shorter toward the tip (a palm's,
-  // and small, a fern's). Light at the tips, dark at the stalk.
-  const frondGeo = (n: number, len: number, rise: number, drop: number) => {
-    const pos: number[] = [], col: number[] = []
-    const at = (t: number) => [0, rise * t - drop * t * t, len * t]
-    for (let f = 0; f < n; f++) {
-      const turn = (f / n) * Math.PI * 2 + rand(-0.2, 0.2), cs = Math.cos(turn), sn = Math.sin(turn), up = rand(-0.15, 0.15)
-      const put = (x: number, y: number, z: number, c: number) => (pos.push(x * cs + z * sn, y + up * z, -x * sn + z * cs), col.push(c, c, c))
-      for (let i = 0; i < 10; i++) {
-        const [, y0, z0] = at(i / 10), [, y1, z1] = at((i + 1) / 10), wide = len * 0.2 * (1 - (i / 10) * 0.75)
-        for (const side of [-1, 1]) {
-          put(0, y0, z0, 0.5), put(0, y1, z1, 0.6), put(side * wide, y0 - wide * 0.45, z0 + wide * 0.6, 1)
-        }
-      }
-    }
-    const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)).setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-    g.computeVertexNormals()
-    return g
-  }
   // Undergrowth: big leaves on two crossed cards, cut out of a painted texture (what makes it read as jungle, not blobs).
   const leafTex = canvasTexture(256, 256, g => {
     for (let i = 0; i < 16; i++) {
@@ -254,18 +235,10 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     }
   })
   const undergrowth = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 })
-  // Bark: ridges running up the trunk, lichen in pale flecks.
-  const barkTex = canvasTexture(64, 256, g => {
-    g.fillStyle = '#4a3a2a'
-    g.fillRect(0, 0, 64, 256)
-    for (let i = 0; i < 70; i++) (g.fillStyle = Math.random() < 0.5 ? '#2a1e14a0' : '#6a584270'), g.fillRect(rand(0, 64), rand(0, 256), rand(1, 4), rand(30, 140))
-    for (let i = 0; i < 60; i++) (g.fillStyle = `hsla(${rand(70, 110)}, 25%, ${rand(45, 65)}%, 0.5)`), g.fillRect(rand(0, 64), rand(0, 256), rand(2, 6), rand(2, 6))
-  })
-  barkTex.repeat.set(2, 3)
   const card = mergeGeometries([0, Math.PI / 2].map(r => new THREE.PlaneGeometry(1.8, 1.8).translate(0, 0.9, 0).rotateY(r)))
   const plants: List = []
   const plant = (x: number, y: number, z: number, k = 1) => plants.push({ p: V(x, y, z), s: V(1, rand(0.8, 1.5), 1).multiplyScalar(rand(0.7, 1.2) * k), r: rand(0, 6), c: new THREE.Color().setHSL(rand(0.2, 0.33), 0.45, rand(0.5, 0.75)) })
-  const bark = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 1 })
+  const bark = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 1 })
   const green = (l = 0.17) => new THREE.Color().setHSL(rand(0.22, 0.33), rand(0.45, 0.65), l * rand(0.75, 1.25))
   const bushes: List = [], trunks: List = [], limbs: List = [], crowns: List = [], palms: List = [], fronds: List = [], ferns: List = [], vines: List = []
   const look = mainRects(m).find(a => a.name === 'Lookout')!
