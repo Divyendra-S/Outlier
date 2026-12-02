@@ -213,6 +213,11 @@ io.on('connection', socket => {
   socket.on('shield', target => {
     if (room?.protect(me, String(target), Date.now())) sync(room)
   })
+  socket.on('examine', body => {
+    if (!room) return
+    if (room.examine(me, String(body), Date.now())) sync(room)
+    deaths(room) // the clue, or a cold trail
+  })
 
   socket.on('task', i => {
     if (!room?.task(me, i)) return

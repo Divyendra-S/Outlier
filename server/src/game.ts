@@ -21,9 +21,11 @@ import {
   SAB_COOLDOWN,
   SETTINGS,
   SPRINT,
+  TRAIL_MS,
   pack,
   saboteurCount,
   shuffle,
+  suspects,
   type Body,
   type ClueClip,
   type ClueMove,
@@ -75,6 +77,8 @@ interface Player {
   shot?: boolean // the sheriff's shot is spent
   shield?: string // the medic's: who they shield ('' = it saved someone; undefined = ready, after each meeting)
   disguise?: { as: string; endAt: number } // a saboteur in someone else's look
+  examined?: boolean // the detective has read a body since the last meeting
+  clue?: string[] // the detective's last reading
 }
 // Two players, one task: a key at each station (both held at once for KEY_MS), or a code read at one (a, sa) and entered
 // at the other (b, sb). Their halves leave both lists when it's done.
@@ -115,6 +119,7 @@ export class Room {
   broken?: { kind: Sabotage; endAt: number; room?: string; done?: Set<number> } // endAt: the deadline of a timed one (meltdown, flare, breach, flood), Infinity for the others; room: the breach; done: the flood's sluices opened
   deaths: { id: string; cause: Death; by?: string }[] = [] // flare, breach and sheriff's victims since the server last sent `killed` (index.ts drains it)
   notes: [to: string, title: string, text: string][] = [] // a word for one player (index.ts drains it)
+  private trails = new Map<string, { at: number; by: string }>() // a saboteur's kill: body id -> when, and whose look the killer wore
   // Boot prints on the regolith, [x, z, yaw, foot, …] (foot: 1 = left), the newest PRINT_CAP of them; `dropped` older ones are gone.
   prints: number[] = []
   dropped = 0
@@ -261,7 +266,7 @@ export class Room {
     this.respawn()
     // The host's crew roles, a crewmate each (people before bots: a bot never uses one)
     const crew = ids.filter(id => !this.saboteurs.has(id)).sort((a, b) => +!!this.players.get(a)!.bot - +!!this.players.get(b)!.bot)
-    for (const role of ['sheriff', 'medic'] as const) if (this.settings[role] && crew.length) this.players.get(crew.shift()!)!.role = role
+    for (const role of ['sheriff', 'medic', 'detective'] as const) if (this.settings[role] && crew.length) this.players.get(crew.shift()!)!.role = role
     // Deal the first station of chains only: one chain each if the map has any, a duo half if you're paired, single
     // tasks for the rest. Pairs: each saboteur with a crewmate (so they have to choose: help, or be noticed not helping),
     // then the crew two by two; an odd one out gets a single task instead.
@@ -341,7 +346,24 @@ export class Room {
     t.alive = false
     this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color, skin: t.skin })
     this.clueEvents.push({ at: now, x: t.x, z: t.z })
+    this.trails.set(t.id, { at: now, by: this.look(a).id })
     this.log('kill', { a: id, b: targetId, x: t.x, z: t.z, ...(a.disguise && { what: 'disguised' }) })
+  }
+
+  // The detective reads a body they're at, once between meetings: a few names, shuffled, one of them whoever the killer
+  // looked like (a disguise fools it). Only a saboteur's kill, and only for TRAIL_MS; a cold one doesn't use the reading.
+  examine(id: string, bodyId: string, now: number): boolean {
+    const p = this.players.get(id)
+    const body = this.bodies.find(b => b.id === bodyId)
+    if (this.phase !== 'playing' || !p?.alive || p.role !== 'detective' || p.examined || !body || this.dist(p, body) > RANGE) return false
+    const trail = this.trails.get(bodyId)
+    if (!trail || now - trail.at > TRAIL_MS) return void this.notes.push([id, 'COLD TRAIL', `Too long since this kill (over ${TRAIL_MS / 1000}s): nothing to read.`]), false
+    const killer = this.players.get(trail.by)
+    const others = [...this.players.values()].filter(o => o.alive && o !== p && o !== killer && o.id !== bodyId)
+    const names = shuffle([...(killer ? [killer.name] : []), ...shuffle(others).slice(0, suspects(this.players.size) - 1).map(o => o.name)])
+    Object.assign(p, { examined: true, clue: names })
+    this.notes.push([id, 'CLUE', `One of them killed ${this.players.get(bodyId)?.name ?? 'them'}, or looked like it: ${names.join(', ')}.`])
+    return true
   }
 
   // The sheriff's one shot, in kill range: a saboteur dies; a crewmate lives, and the sheriff dies instead.
@@ -401,10 +423,11 @@ export class Room {
     this.meeting = { caller: id, body: found?.id, stage: 'discuss', endAt: now + this.settings.discuss * 1000, votes: new Map() }
     this.log('meeting', { a: id, b: found?.id })
     this.bodies = []
+    this.trails.clear()
     this.doors = undefined
     if (this.critical) this.broken = undefined // a report stops a meltdown (everyone's seated inside: a flare or a breach too); lights and comms stay broken
     this.holding.clear()
-    for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined, shield: undefined }) // everyone learns who's dead; disguises off; the medic shields anew
+    for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined, shield: undefined, examined: undefined }) // everyone learns who's dead; disguises off; the medic shields, the detective reads anew
     this.seat()
   }
 
@@ -787,6 +810,7 @@ export class Room {
 
   private respawn() {
     this.seat()
+    this.trails.clear()
     this.clueFrames = []
     this.clueEvents = []
     this.clues = []
@@ -795,7 +819,7 @@ export class Room {
     this.radio = undefined
     this.keys.clear()
     this.fxs = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined })
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -905,6 +929,8 @@ export class Room {
       ...(me?.disguise && { disguise: { as: me.disguise.as, endIn: Math.max(0, me.disguise.endAt - now) } }),
       ...(me?.shot && { shot: true }),
       ...(me?.shield !== undefined && { shield: me.shield }),
+      ...(me?.examined && { examined: true }),
+      ...(me?.clue && { clue: me.clue }),
       winner: this.winner,
       clues: this.phase === 'meeting' ? this.clues : undefined,
       duo: this.phase === 'playing' ? this.duoView(viewer) : undefined,

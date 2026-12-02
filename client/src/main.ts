@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
@@ -377,6 +377,7 @@ let station: number | undefined // one of my unfinished tasks
 let found: number | undefined // a riddle's cache, under the crosshair
 let victim: PlayerInfo | undefined // someone I can kill right now (the sheriff: shoot; the medic: shield)
 let report: string | undefined // a body I can report
+let examine = false // the detective, at that body, with a reading left
 let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
 let vent = -1 // the vent I'm standing on (saboteurs)
@@ -461,6 +462,7 @@ function aim() {
   found = playing && cache && hit?.object === cache.pick ? cache.station : undefined
   victim = target
   report = living ? data.body : undefined
+  examine = !!report && role === 'detective' && !state?.examined
   button = living && !!data.button
   const s = state?.sabotage
   fix = living && data.fix !== undefined && fixes(map.fixes[data.fix], data.fix) ? data.fix : undefined
@@ -479,7 +481,7 @@ function aim() {
     : dock.active ? dock.hint()
     : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : pick !== undefined ? `Click: go to ${map.vents[pick].room} · [V] Climb out` : 'Click a room to go there · [V] Climb out')
     : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : role === 'medic' ? 'Shield' : 'Kill'} ${victim.name}`
-    : report ? '[R] Report body'
+    : report ? (examine ? '[R] Report body · [Q] Examine it' : '[R] Report body')
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
     : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : s.kind}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
     : vent >= 0 ? '[V] Vent'
@@ -516,7 +518,7 @@ function aim() {
   act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
   act('a-voice', voiceOn())
   act('a-report', !!report)
-  act('a-kill', !!victim, role === 'medic' ? 0 : killIn)
+  act('a-kill', !!victim || examine, role === 'medic' || role === 'detective' ? 0 : killIn)
   act('a-vent', vent >= 0 || hiding !== undefined)
   act('a-sab', playing && sabIn <= 0, sabIn)
 
@@ -740,6 +742,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && ride) player.ride(ride)
   else if (e.code === 'KeyE' && found !== undefined) socket.emit('task', found), play('task'), hide()
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
+  if (e.code === 'KeyQ' && examine && report) socket.emit('examine', report)
   if (e.code === 'KeyQ' && victim) {
     if (me?.role === 'medic') socket.emit('shield', victim.id), play('click')
     else socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
@@ -1112,6 +1115,7 @@ function roleSplash(r: RoomState) {
     const among = `${n} saboteur${n === 1 ? ' is' : 's are'} among you.`
     if (me?.role === 'sheriff') splash('SHERIFF', `One shot [Q]. Hit a saboteur and they're out; hit a crewmate and you die instead. ${among}`, '', 5000)
     else if (me?.role === 'medic') splash('MEDIC', `Shield someone [Q]: it stops one kill. A fresh shield after every meeting. ${among}`, '', 5000)
+    else if (me?.role === 'detective') splash('DETECTIVE', `Examine a body [Q] within ${TRAIL_MS / 1000}s of the kill: ${suspects(r.players.length)} names, one of them the killer's look. Once between meetings. ${among}`, '', 6000)
     else splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${among}`, '', 4000)
   }
 }
@@ -1133,7 +1137,7 @@ socket.on('killed', (by, cause) => {
   else if (cause === 'misfire') splash('WRONG CALL', `${state?.players.find(p => p.id === by)?.name} was crew, and the shot cost you your life. Finish your tasks as a ghost.`, 'sab', 4500)
   else splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
 })
-socket.on('note', (title, text) => (splash(title, text, title === 'BLOCKED' ? 'sab' : '', 3500), play('clank')))
+socket.on('note', (title, text) => (splash(title, text, title === 'BLOCKED' ? 'sab' : '', title === 'CLUE' ? 6000 : 3500), play('clank')))
 socket.on('teleport', (x, z) => {
   player.teleport(x, z)
   if (state?.phase === 'meeting' || state?.phase === 'lobby') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table

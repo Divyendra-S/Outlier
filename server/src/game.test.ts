@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DISGUISE_MS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -954,4 +954,41 @@ test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in tim
   assert.ok(r.tick(100_000 + MELTDOWN_MS))
   assert.ok(r.checkWin(100_000 + MELTDOWN_MS))
   assert.equal(r.winner, 'saboteurs')
+})
+
+test('detective: a fresh body gives 2 names (3 from 6 players), the killer\'s look among them; once between meetings', () => {
+  for (const [n, names] of [[5, 2], [6, 3]]) {
+    const { r, sab, crew } = game(n)
+    const P = (id: string) => r.players.get(id)!
+    const det = crew.find(id => P(id).role === 'detective')!
+    const [a, b] = crew.filter(id => !P(id).role)
+    for (const id of r.players.keys()) Object.assign(P(id), { x: 10, z: 10 })
+    r.kill(sab, a, 20_000)
+    assert.equal(r.examine(b, a, 20_000), false, 'the detective only')
+    assert.ok(r.examine(det, a, 20_000 + TRAIL_MS))
+    const clue = r.state(det, 0).clue!
+    assert.equal(clue.length, names)
+    assert.ok(clue.includes(P(sab).name) && !clue.includes(P(det).name) && !clue.includes(P(a).name), 'the killer, never you or the body')
+    assert.equal(r.notes.at(-1)![1], 'CLUE')
+    assert.equal(r.examine(det, a, 20_000 + TRAIL_MS), false, 'once between meetings')
+    Object.assign(P(det), SPAWN)
+    r.callMeeting(det, null, 60_000)
+    assert.equal(r.state(det, 0).examined, undefined, 'a fresh reading after the meeting')
+  }
+})
+
+test('detective: a cold body reads nothing (and keeps the reading); a disguise fools it', () => {
+  const { r, sab, crew } = game(5)
+  const P = (id: string) => r.players.get(id)!
+  const det = crew.find(id => P(id).role === 'detective')!
+  const [a, b, c] = crew.filter(id => id !== det)
+  for (const id of r.players.keys()) Object.assign(P(id), { x: 10, z: 10 })
+  r.kill(sab, a, 20_000)
+  assert.equal(r.examine(det, a, 20_001 + TRAIL_MS), false)
+  assert.equal(r.notes.at(-1)![1], 'COLD TRAIL')
+  assert.ok(!r.state(det, 0).examined, 'not used up')
+  r.sabotage(sab, 'disguise', b, 20_000 + KILL_COOLDOWN)
+  r.kill(sab, c, 20_000 + KILL_COOLDOWN)
+  assert.ok(r.examine(det, c, 20_000 + KILL_COOLDOWN))
+  assert.ok(r.state(det, 0).clue!.includes(P(b).name), 'whose look the killer wore')
 })
