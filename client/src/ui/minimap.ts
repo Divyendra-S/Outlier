@@ -1756,11 +1756,12 @@ function city(s: SVGSVGElement, m: GameMap, id: number, W: number, D: number) {
 }
 
 // Hollowmere on a summer morning, drawn the same way: meadows round a village of red-tiled and slate roofs on the green
-// and the market, cobbled lanes between hedges in it and field tracks between dry-stone walls and hedgerows out past it,
-// limestone cliffs along the north and east with woods on their tops and the falls pouring off them into the millpond,
-// the quarry cut into their corner, the mere along the south with its jetty and boats, the beacon tower over it with
-// its stair wound round it, and woods rolling away up the hills to the west. By day the only lights are the fires: the
-// inn's hearth, the lime kiln, the beacon.
+// and the market, cobbled lanes in it and field tracks out past it, hedges and stretches of dry-stone wall along them
+// where the map has them, limestone cliffs along the north and east with woods on their tops and the falls pouring off
+// them into the millpond, the quarry cut into their corner, the mere along the south with its jetty and boats, the
+// beacon tower over it with its stair wound round it, and woods rolling away up the hills to the west. Past the crag, the
+// next vale: the farm, the castle on its rock, the train in at the halt, the charcoal burners' camp, the island out in the
+// mere. By day the only lights are the fires'.
 const HINK = '#1a1610'
 const MEADOW = '#5b7a38'
 const TILES = ['#9a4e30', '#8a4430', '#a05a34', '#80392c', '#565961', '#4a4d50'] // the roofs' (pieces.ts)
@@ -1799,14 +1800,10 @@ function sheet() {
   }
 }
 
-// The village (town.ts): houses stand round the green and the market and along the lanes near them, fronting the
-// rooms in STREETS; no house stands within 3 cells of any other floor
+// The village (town.ts): cobbles in it, field tracks past it
 const village = (x: number, z: number) => Math.hypot(x - 52, z - 42) < 23 || Math.hypot(x - 51, z - 62) < 16
-const STREETS = new Set(['Hall', 'Square', 'Market'])
+const boarded = (a: Area) => a.kind === 'bridge' && !(a.path ?? [[0, 0, a.y]]).some(p => p[2] > 1) // a jetty or a boardwalk, not the tower (town.ts)
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-// The landmarks' ground, where no house or tree stands: the windmill, the watermill's house, the lime kiln, the beacon
-// tower and its stair, the mausoleum, the shed, the bell tower, the boat on the bank
-const LANDMARKS = [[13.5, -3.5, 20.5, 3.8], [57.6, 0.6, 66, 8.4], [73.4, -0.5, 78.6, 3], [82, 68, 98, 84], [-1, 56, 5, 63], [1, 73.5, 5.5, 79], [9, 25.5, 13, 29.2], [65.4, 84.4, 67.4, 88.4]]
 const BROAD = 0, PINE = 1, YEW = 2, WILLOW = 3, APPLE = 4, BUSH = 5
 // Each kind of tree: its crown's radius (least, and how much more), its leaves, their lit top, how far its shadow falls
 const TREES: [number, number, string, string, number][] = [
@@ -1827,138 +1824,64 @@ function areaAt(m: GameMap, i: number, j: number) {
   return m.areas.find(a => x >= a.x && x < a.x + a.w && z >= a.z && z < a.z + a.d && covers(a, x, z))
 }
 
-// Where the houses stand and the trees grow, as the game lays them out (town.ts): out to CM past the plan, for the
-// round minimap
+// The houses (where the map has them) and the trees: the field's are the map's too (grid's plants); the woods past it
+// are laid out as the game does (town.ts), out to CM past the plan, for the round minimap
 const hamlets = new WeakMap<GameMap, { houses: House[]; trees: number[][] }>()
 const hamlet = (m: GameMap) => hamlets.get(m) ?? hamlets.set(m, makeHamlet(m)).get(m)!
 function makeHamlet(m: GameMap) {
-  const { W, D, at } = grid(m)
+  const { W, D, plants } = grid(m)
+  const houses = (m.houses ?? []).map(([x, z, w, d, facing, up], k): House => {
+    const [nx, nz] = { 0: [0, -1], 90: [-1, 0], 180: [0, 1] }[facing] ?? [1, 0], ridgeX = !nx // its front's way out
+    const hx = (ridgeX ? w : d) / 2, hz = (ridgeX ? d : w) / 2, x0 = x - hx, x1 = x + hx, z0 = z - hz, z1 = z + hz
+    const garden = ridgeX ? (nz < 0 ? [x0, z0 - 1.2, x1, z0] : [x0, z1, x1, z1 + 1.2]) : nx < 0 ? [x0 - 1.2, z0, x0, z1] : [x1, z0, x1 + 1.2, z1]
+    return { x0, z0, x1, z1, ridgeX, roof: TILES[Math.floor(blockHash(x, z) * TILES.length)], up, garden, h: hash(k + 5) }
+  })
+
   const GW = W + 2 * CM, N = GW * (D + 2 * CM)
   const idx = (i: number, j: number) => (i < -CM || j < -CM || i >= W + CM || j >= D + CM ? -1 : i + CM + (j + CM) * GW)
   const cells: (Area | undefined)[] = []
   for (let j = -CM; j < D + CM; j++) for (let i = -CM; i < W + CM; i++) cells.push(areaAt(m, i, j))
   const C = (i: number, j: number) => cells[idx(i, j)]
-  const open = (i: number, j: number) => idx(i, j) >= 0 && !C(i, j)
-  const taken = new Uint8Array(N), near = new Uint8Array(N), banned = new Uint8Array(N)
-  type Box = [number, number, number, number]
-  const fill = (a: Uint8Array, x0: number, z0: number, x1: number, z1: number) => {
-    for (let j = Math.floor(z0); j < Math.ceil(z1); j++)
-      for (let i = Math.floor(x0); i < Math.ceil(x1); i++) {
-        const k = idx(i, j)
-        if (k >= 0) a[k] = 1
-      }
-  }
-  const every = (x0: number, z0: number, x1: number, z1: number, f: (i: number, j: number) => boolean) => {
-    for (let j = Math.floor(z0); j < Math.ceil(z1); j++) for (let i = Math.floor(x0); i < Math.ceil(x1); i++) if (!f(i, j)) return false
-    return true
-  }
-  for (let j = 0; j < D; j++)
-    for (let i = 0; i < W; i++) {
-      const a = at(i, j)
-      if (a && !(STREETS.has(a.name) && a.kind !== 'bridge')) fill(banned, i - 3, j - 3, i + 4, j + 4)
-    }
-  for (const [x0, z0, x1, z1] of LANDMARKS) fill(taken, x0, z0, x1, z1), fill(near, x0, z0, x1, z1)
-
-  // Houses: each fronting a street's edge, a garden's width back from it, its ridge along the street
-  const houses: House[] = []
-  const fronts: number[][] = []
-  for (let j = 0; j < D; j++)
-    for (let i = 0; i < W; i++) {
-      const a = at(i, j)
-      if (a && STREETS.has(a.name) && a.kind !== 'bridge' && village(i + 0.5, j + 0.5)) for (const [di, dj] of SIDES) if (open(i + di, j + dj)) fronts.push([i, j, di, dj])
-    }
-  const order = (p: number[]) => blockHash(p[0] * 3.1 + p[2] * 0.7, p[1] * 2.3 + p[3] * 0.9)
-  fronts.sort((p, q) => order(p) - order(q))
-  for (const [i, j, di, dj] of fronts) {
-    const n = idx(i + di, j + dj)
-    if (banned[n] || taken[n]) continue
-    const r = (k: number) => blockHash(i * 7.3 + di + k * 13.1, j * 3.7 + dj + k * 5.9)
-    const across = di !== 0 // east or west of the street: its front runs along z
-    const s = di + dj // which way is away from the street
-    const edge = across ? (di > 0 ? i + 1 : i) : dj > 0 ? j + 1 : j
-    const c = across ? j + 0.5 : i + 0.5 // the middle of its front, along the street
-    for (const w of [7 + 2 * r(1), 5.6 + 1.4 * r(2), 4.8]) {
-      const d = 5.2 + 1.8 * r(3), set = 0.85 + 0.45 * r(4)
-      const lo = Math.min(edge + s * set, edge + s * (set + d)), hi = Math.max(edge + s * set, edge + s * (set + d))
-      const rect = (pad: number, front: number): Box => {
-        const a0 = s > 0 ? lo - front : lo - pad, a1 = s > 0 ? hi + pad : hi + front
-        return across ? [a0, c - w / 2 - pad, a1, c + w / 2 + pad] : [c - w / 2 - pad, a0, c + w / 2 + pad, a1]
-      }
-      if (!every(...rect(0.3, 0.85), (i, j) => open(i, j) && !taken[idx(i, j)] && !banned[idx(i, j)])) continue
-      fill(taken, ...rect(0.6, 0.6))
-      fill(near, ...rect(2.4, 2.4))
-      const [x0, z0, x1, z1] = rect(0, 0)
-      const g = s > 0 ? [edge, lo] : [hi, edge]
-      const garden = across ? [g[0], c - w / 2, g[1], c + w / 2] : [c - w / 2, g[0], c + w / 2, g[1]]
-      fill(taken, garden[0], garden[1], garden[2], garden[3])
-      const busy = Math.hypot(i - 52, j - 42) < 16 || Math.hypot(i - 51, j - 62) < 12
-      houses.push({ x0, z0, x1, z1, ridgeX: !across, roof: TILES[Math.floor(r(5) * TILES.length)], up: busy ? (r(6) < 0.5 ? 3 : 2) : r(6) < 0.3 ? 1 : 2, garden, h: r(7) })
-      break
+  // Steps (4-way) from each cell to the nearest anything (floor, water, cliff), up to 30
+  const away = new Uint8Array(N).fill(255), queue: number[] = []
+  for (let j = -CM; j < D + CM; j++) for (let i = -CM; i < W + CM; i++) if (C(i, j)) (away[idx(i, j)] = 0), queue.push(i, j)
+  for (let q = 0; q < queue.length; q += 2) {
+    const i = queue[q], j = queue[q + 1], s = away[idx(i, j)]
+    if (s >= 30) continue
+    for (const [di, dj] of SIDES) {
+      const k = idx(i + di, j + dj)
+      if (k >= 0 && away[k] > s + 1) (away[k] = s + 1), queue.push(i + di, j + dj)
     }
   }
 
-  // Steps (4-way) from each cell to the nearest floor, up to 12; and to the nearest anything (floor, water, cliff), up to 30
-  const bfs = (from: (i: number, j: number) => boolean, cap: number) => {
-    const d = new Uint8Array(N).fill(255), queue: number[] = []
-    for (let j = -CM; j < D + CM; j++) for (let i = -CM; i < W + CM; i++) if (from(i, j)) (d[idx(i, j)] = 0), queue.push(i, j)
-    for (let q = 0; q < queue.length; q += 2) {
-      const i = queue[q], j = queue[q + 1], s = d[idx(i, j)]
-      if (s >= cap) continue
-      for (const [di, dj] of SIDES) {
-        const k = idx(i + di, j + dj)
-        if (k >= 0 && d[k] > s + 1) (d[k] = s + 1), queue.push(i + di, j + dj)
-      }
-    }
-    return d
-  }
-  const dist = bfs((i, j) => !!at(i, j), 12)
-  const away = bfs((i, j) => !!C(i, j), 30)
-  const free = (i: number, j: number) => open(i, j) && !taken[idx(i, j)] && !near[idx(i, j)]
-
-  // Trees: round the gardens and along the tracks, wherever no house is close (yews in the churchyard, willows along
-  // the shore); woods in patches up the hills and along the cliffs' tops; bushes over the meadows; the willows on the
-  // lakeside and the orchard's apple trees
+  // Yews in the churchyard, willows by the water, pines and broad trees in the woods; up the hills and along the cliffs'
+  // tops, more of them; the willows on the lakeside and the orchard's apple trees
   const trees: number[][] = []
   const tree = (x: number, z: number, kind: number, h: number) => trees.push([x, z, TREES[kind][0] + h * TREES[kind][1], kind])
-  const lattice = (step: number, seed: number, f: (x: number, z: number, i: number, j: number, h: (k: number) => number) => void) => {
-    for (let z = -CM + 1; z < D + CM - 1; z += step)
-      for (let x = -CM + 1; x < W + CM - 1; x += step) {
-        const h = (k: number) => blockHash(x * 1.7 + seed + k * 3.3, z * 2.9 + k * 7.1)
-        const tx = x + (h(0) - 0.5) * 0.8 * step, tz = z + (h(1) - 0.5) * 0.8 * step
-        if (idx(Math.floor(tx), Math.floor(tz)) >= 0) f(tx, tz, Math.floor(tx), Math.floor(tz), h)
-      }
-  }
-  lattice(4.2, 11, (x, z, i, j, h) => {
-    const k = idx(i, j)
-    if (dist[k] < 2 || dist[k] > 9 || !free(i, j) || h(2) > (village(x, z) ? 0.45 : 0.16)) return
-    tree(x, z, Math.hypot(x - 14, z - 60) < 15 ? YEW : z > 84 ? WILLOW : BROAD, h(3))
-  })
-  lattice(3.3, 23, (x, z, i, j, h) => {
-    const k = idx(i, j), c = C(i, j)
-    if (c) {
-      if (c.kind !== 'land' || c.y < 12) return
-      let edge = 99
-      for (let d = 1; d < 14 && edge === 99; d++)
-        for (const [di, dj] of SIDES) {
-          const o = C(i + di * d, j + dj * d)
-          if (o?.kind !== 'land' || o.y !== c.y) edge = d
-        }
-      if (edge >= 2 && edge <= 12 && h(2) < 0.55) tree(x, z, h(3) < 0.45 ? PINE : BROAD, h(4))
-      return
+  for (const t of plants) tree(t.x, t.z, !t.tree ? BUSH : Math.hypot(t.x - 14, t.z - 60) < 15 ? YEW : t.z > 84 ? WILLOW : t.wood && blockHash(t.x, t.z) < (t.x > 110 ? 0.4 : 0.1) ? PINE : BROAD, blockHash(t.z, t.x))
+  for (let z = -CM + 1; z < D + CM - 1; z += 3.3)
+    for (let x = -CM + 1; x < W + CM - 1; x += 3.3) {
+      const h = (k: number) => blockHash(x * 1.7 + 23 + k * 3.3, z * 2.9 + k * 7.1)
+      const tx = x + (h(0) - 0.5) * 2.64, tz = z + (h(1) - 0.5) * 2.64, i = Math.floor(tx), j = Math.floor(tz), k = idx(i, j)
+      if (k < 0) continue
+      const c = cells[k]
+      if (c) {
+        if (c.kind !== 'land' || c.y < 12) continue
+        let edge = 99
+        for (let d = 1; d < 14 && edge === 99; d++)
+          for (const [di, dj] of SIDES) {
+            const o = C(i + di * d, j + dj * d)
+            if (o?.over === undefined && (o?.kind !== 'land' || o.y !== c.y)) edge = d
+          }
+        if (edge >= 2 && edge <= 12 && h(2) < 0.55) tree(tx, tz, h(3) < 0.45 ? PINE : BROAD, h(4))
+      } else if (away[k] >= 2 && vnoise(tx * 0.045 + 2, tz * 0.045 + 5) + 0.3 * smooth(away[k], 2, 24) >= 0.55 && h(2) < 0.8) tree(tx, tz, h(3) < 0.3 ? PINE : BROAD, h(4))
     }
-    if (!free(i, j) || dist[k] < 9) return
-    if (vnoise(x * 0.045 + 2, z * 0.045 + 5) + 0.25 * smooth(away[k], 8, 30) < 0.62 || h(2) > 0.8) return
-    tree(x, z, h(3) < 0.3 ? PINE : BROAD, h(4))
-  })
-  lattice(6, 37, (x, z, i, j, h) => {
-    if (free(i, j) && dist[idx(i, j)] > 3 && h(2) < 0.2) tree(x, z, BUSH, h(3))
-  })
   for (const [x, z] of [[45.5, 82.2], [66.8, 79], [44.4, 76.4]]) tree(x, z, WILLOW, 0.5)
   for (const [x, z] of [[82.6, 50], [86.8, 53.6], [90.8, 51.4], [89.6, 56.6], [81.8, 57.6]]) tree(x, z, APPLE, 0.5)
   return { houses, trees }
 }
 
-function hmDefs(defs: SVGDefsElement, id: number, W: number, D: number, trails: Area[]) {
+function hmDefs(defs: SVGDefsElement, id: number, m: GameMap, W: number, D: number, trails: Area[]) {
   const pat = (key: string, w: number, h: number, ...kids: SVGElement[]) => {
     const p = svg('pattern', { id: `hm-${key}-${id}`, width: w, height: h, patternUnits: 'userSpaceOnUse' })
     p.append(...kids)
@@ -1971,6 +1894,8 @@ function hmDefs(defs: SVGDefsElement, id: number, W: number, D: number, trails: 
       svg('rect', { width: 1.5, height: 1.5, fill: base }),
       svg('path', { d: 'M0.08,0.08h0.6v0.6h-0.6zM0.83,0.08h0.6v0.6h-0.6zM-0.3,0.83h0.6v0.6h-0.6zM0.45,0.83h0.6v0.6h-0.6zM1.2,0.83h0.6v0.6h-0.6z', fill: stone, stroke: line, 'stroke-width': 0.05, 'stroke-linejoin': 'round' }),
     )
+  const doors = doorways(id, W, D, trails) // and the gates out onto the meadows
+  for (const [x, z] of m.gates ?? []) doors.append(svg('circle', { cx: x, cy: z, r: 1.6, fill: '#000000' }))
   const awning = (k: number, c: string) => pat(`aw${k}`, 0.6, 0.6, svg('rect', { width: 0.6, height: 0.6, fill: '#efe6d2' }), svg('rect', { width: 0.3, height: 0.6, fill: c }))
   defs.append(
     // The meadow: grass in patches, wildflowers in it
@@ -2005,36 +1930,45 @@ function hmDefs(defs: SVGDefsElement, id: number, W: number, D: number, trails: 
     roughPat(`hm-dust-${id}`, '#beb39c', '#b2a790', '#c8bea8'),
     roughPat(`hm-soil-${id}`, '#6e5238', '#62482f', '#7a5e42'),
     roughPat(`hm-track-${id}`, '#a08a6a', '#94805f', '#ab9676', 4),
+    roughPat(`hm-cave-${id}`, '#4e6266', '#465a5e', '#5a7074', 4),
     awning(0, '#c8302a'), awning(1, '#3a7a4a'), awning(2, '#344e8a'),
-    planks(id), glow('fire', '#ff8a40', id), glow('bell', '#ff3040', id), glow('lit', '#ffc070', id), doorways(id, W, D, trails),
+    planks(id), glow('fire', '#ff8a40', id), glow('bell', '#ff3040', id), glow('lit', '#ffc070', id), glow('crystal', '#60e0e8', id), doors,
   )
 }
 
 // The floors, as in the game: cobbles on the green, the market and the village's lanes, earth on the field tracks,
-// flags in the abbey and up the tower, boards in the inn and on the jetty, turf in the churchyard, the orchard and by
+// flags in the abbey and up the tower, boards in the inn and on the jetties, turf in the churchyard, the orchard and by
 // the mere
-const HM_FLOOR: Record<string, string> = { Square: 'hm-cobble', Market: 'hm-cobble2', Watermill: 'hm-paving', Windmill: 'hm-earth', Quarry: 'hm-dust', Chapel: 'hm-flags', Inn: 'tt-planks', Allotments: 'hm-soil', Cemetery: 'hm-turf', Orchard: 'hm-turf', Lakeside: 'hm-turf', Lookout: 'hm-flags' }
+const HM_FLOOR: Record<string, string> = { Square: 'hm-cobble', Market: 'hm-cobble2', Watermill: 'hm-paving', Windmill: 'hm-earth', Quarry: 'hm-dust', Chapel: 'hm-flags', Inn: 'tt-planks', Allotments: 'hm-soil', Cemetery: 'hm-turf', Orchard: 'hm-turf', Lakeside: 'hm-turf', Lookout: 'hm-flags', Stones: 'hm-turf', School: 'tt-planks', Smithy: 'hm-flags', Grotto: 'hm-cave', Farm: 'hm-earth', Castle: 'hm-flags', Station: 'hm-paving', Woods: 'hm-soil', Island: 'hm-turf' }
 const hmFloor = (a: Area, id: number) =>
-  `url(#${a.kind === 'bridge' ? (a.name === 'Lakeside' ? 'tt-planks' : 'hm-flags') : a.path ? (village(a.x + a.w / 2, a.z + a.d / 2) ? 'hm-lane' : 'hm-track') : HM_FLOOR[a.name] ?? 'hm-paving'}-${id})`
+  `url(#${a.kind === 'bridge' ? (boarded(a) ? 'tt-planks' : 'hm-flags') : a.over !== undefined ? 'hm-cave' : a.path ? (village(a.x + a.w / 2, a.z + a.d / 2) ? 'hm-lane' : 'hm-track') : HM_FLOOR[a.name] ?? 'hm-paving'}-${id})`
 
-// What runs along a lane: hedges in the village; past it dry-stone walls or hedgerows, a stretch at a time
+// What runs along a lane, where the map has it walled: hedges in the village; past it dry-stone walls or hedgerows, a
+// stretch at a time. Each a few strokes, one over the other, as wide as it says.
 const LANE_EDGE: Record<string, [string, number, Record<string, string | number>?][]> = {
-  hedge: [[HINK, 1.9], ['#36532a', 1.6], ['#4b6e34', 1.1, { 'stroke-dasharray': '0.7 0.3 0.4 0.35' }]],
-  wall: [[HINK, 1.1], ['#7e786a', 0.9], ['#a29a88', 0.7, { 'stroke-dasharray': '0.45 0.1 0.7 0.1 0.3 0.1' }]],
-  row: [[HINK, 2.3], ['#33502a', 2], ['#44663a', 1.4, { 'stroke-dasharray': '0.9 0.4 0.5 0.3' }]],
+  hedge: [[HINK, 0.95], ['#36532a', 0.75], ['#4b6e34', 0.4, { 'stroke-dasharray': '0.7 0.3 0.4 0.35' }]],
+  wall: [[HINK, 0.6], ['#7e786a', 0.45], ['#a29a88', 0.3, { 'stroke-dasharray': '0.45 0.1 0.7 0.1 0.3 0.1' }]],
+  row: [[HINK, 1.1], ['#33502a', 0.9], ['#44663a', 0.5, { 'stroke-dasharray': '0.9 0.4 0.5 0.3' }]],
 }
-function hmLanes(g: SVGGElement, trails: Area[], id: number) {
+function hmLanes(g: SVGGElement, m: GameMap, trails: Area[], id: number) {
+  const { stands } = grid(m)
   const layers = [sheet(), sheet(), sheet()]
   for (const a of trails) {
     if (a.kind) continue
-    const p = a.path!, w = a.r! * 2
+    const p = a.path!
     for (let k = 1; k < p.length; k++) {
-      const [ax, az] = p[k - 1], [bx, bz] = p[k], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2))
-      for (let q = 0; q < n; q++) {
-        const x0 = ax + ((bx - ax) * q) / n, z0 = az + ((bz - az) * q) / n, x1 = ax + ((bx - ax) * (q + 1)) / n, z1 = az + ((bz - az) * (q + 1)) / n
-        const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2
-        const kind = village(mx, mz) ? 'hedge' : blockHash(Math.floor(mx / 9), Math.floor(mz / 9)) < 0.55 ? 'wall' : 'row'
-        LANE_EDGE[kind].forEach(([stroke, extra, more], l) => layers[l].add({ fill: 'none', stroke, 'stroke-width': f2(w + extra), ...more }, dLine(x0, z0, x1, z1)))
+      const [ax, az] = p[k - 1], [bx, bz] = p[k], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L)), nx = -(bz - az) / L, nz = (bx - ax) / L
+      for (const side of [-1, 1]) {
+        // stretches of it: from where it starts until it changes
+        let from = 0, kind = ''
+        for (let q = 0; q <= n; q++) {
+          const mx = ax + ((bx - ax) * (q + 0.5)) / n, mz = az + ((bz - az) * (q + 0.5)) / n, o = (a.r! + 0.6) * side
+          const now = q < n && stands(Math.floor(mx + nx * o), Math.floor(mz + nz * o)) === 'wall' ? (village(mx, mz) ? 'hedge' : blockHash(Math.floor(mx / 9), Math.floor(mz / 9)) < 0.55 ? 'wall' : 'row') : ''
+          if (now === kind) continue
+          const e = (a.r! + 0.4) * side, P = (t: number) => [ax + ((bx - ax) * t) / n + nx * e, az + ((bz - az) * t) / n + nz * e] as const
+          if (kind) LANE_EDGE[kind].forEach(([stroke, width, more], l) => layers[l].add({ fill: 'none', stroke, 'stroke-width': width, 'stroke-linecap': l ? 'butt' : 'round', ...more }, dLine(...P(from), ...P(q))))
+          ;(from = q), (kind = now)
+        }
       }
     }
   }
@@ -2044,31 +1978,37 @@ function hmLanes(g: SVGGElement, trails: Area[], id: number) {
     const line = (stroke: string, width: number, more: Record<string, string | number> = {}) =>
       svg('polyline', { points: pts(a), fill: 'none', stroke, 'stroke-width': f2(width), 'stroke-linejoin': 'round', ...more })
     if (a.kind === 'bridge') {
-      // the jetty's boards out over the mere, its shadow on the water; the tower's stone stair, a tread at each step
-      const jetty = a.name === 'Lakeside'
+      // the jetty's and the boardwalks' boards out over the mere, their shadow on the water; the tower's stone stair, a tread at each step
+      const jetty = boarded(a)
       if (jetty) g.append(svg('polyline', { points: pts(a), fill: 'none', stroke: '#000000', 'stroke-opacity': 0.3, 'stroke-width': w, transform: 'translate(0.35 0.5)' }))
       g.append(line(HINK, w + 0.4), line(jetty ? '#5a4430' : '#8e8676', w + 0.25), line(hmFloor(a, id), w))
       const p = a.path!
       for (let i = 1; i < p.length; i++) appendTicks(g, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1], jetty ? 0.8 : 0.5, a.r!, { stroke: jetty ? PLANK_LINE : HINK, 'stroke-opacity': jetty ? 1 : 0.55, 'stroke-width': jetty ? 0.1 : 0.08 })
-      if (jetty) for (const z of [90.5, 94.8]) g.append(svg('circle', { cx: 57.9, cy: z, r: 0.14, fill: '#4a3a2a', stroke: HINK, 'stroke-width': 0.05 }))
-    } else g.append(line(hmFloor(a, id), w, { 'stroke-linecap': 'butt' }))
+      if (a.name === 'Lakeside') for (const z of [90.5, 94.8]) g.append(svg('circle', { cx: 57.9, cy: z, r: 0.14, fill: '#4a3a2a', stroke: HINK, 'stroke-width': 0.05 }))
+    } else g.append(...(a.over !== undefined ? [line(HINK, w + 0.9)] : []), line(hmFloor(a, id), w, { 'stroke-linecap': 'butt' }))
   }
 }
 
-// What stands along a place's edge: iron railings on a kerb round the green and the market, post and rail round the
-// windmill's yard and the orchard, a white picket round the allotments, the abbey's broken walls with ivy on them,
-// dry-stone walls round the churchyard and the mill, reeds round the lakeside, the inn's limewashed walls
+// What stands along a place's edge: a kerb round the green and the market, post and rail round the windmill's yard and the
+// orchard, a white picket round the allotments, the abbey's broken walls with ivy on them, dry-stone walls round the
+// churchyard and the mill, reeds round the lakeside and the island, the halls' walls, the castle's, the grotto's rock
 function hmEdge(g: SVGGElement, a: Area) {
   const s = (stroke: string, width: number, more: Record<string, string | number> = {}) => g.append(shapeEl(a, { fill: 'none', stroke, 'stroke-width': width, ...more }))
   const ruin = { 'stroke-dasharray': '5 0.6 2.4 1.6 3.2 0.5 4 2.2' }
   const dry = { 'stroke-dasharray': '0.45 0.1 0.7 0.1 0.3 0.1' }
-  if (a.name === 'Square' || a.name === 'Market') s('#6e6858', 0.7), s('#8e8674', 0.5), s(IRON, 0.1), s(IRON, 0.32, { 'stroke-dasharray': '0.12 0.9' })
+  if (a.name === 'Square' || a.name === 'Market') s('#6e6858', 0.6), s('#9a9284', 0.4)
   else if (a.name === 'Windmill' || a.name === 'Orchard') s('#5a4430', 0.14), s('#4a3626', 0.38, { 'stroke-dasharray': '0.22 1.8' })
   else if (a.name === 'Allotments') s(HINK, 0.34), s('#e8e2d4', 0.22, { 'stroke-dasharray': '0.14 0.16' })
   else if (a.name === 'Chapel') s(HINK, 1.5, ruin), s('#a8a090', 1.2, ruin), s('#4a6a30', 1.3, { 'stroke-dasharray': '1.2 2.6 0.8 4.4' })
   else if (a.name === 'Cemetery' || a.name === 'Watermill') s(HINK, 1.1), s('#7e786a', 0.9), s('#a29a88', 0.7, dry)
-  else if (a.name === 'Lakeside') s('#4e6e2e', 1.2, { 'stroke-dasharray': '0.15 0.25 0.1 0.3' }), s('#7a9a44', 0.8, { 'stroke-dasharray': '0.1 0.45', 'stroke-dashoffset': 0.2 })
+  else if (a.name === 'Lakeside' || a.name === 'Island') s('#4e6e2e', 1.2, { 'stroke-dasharray': '0.15 0.25 0.1 0.3' }), s('#7a9a44', 0.8, { 'stroke-dasharray': '0.1 0.45', 'stroke-dashoffset': 0.2 })
   else if (a.name === 'Inn') s(HINK, 1.1), s('#e0d6c2', 0.85), s('#4a3322', 0.85, { 'stroke-dasharray': '0.22 1.6' })
+  else if (a.name === 'School') s(HINK, 1.1), s('#9a5a44', 0.85), s('#b8745c', 0.85, { 'stroke-dasharray': '0.5 0.1' })
+  else if (a.name === 'Smithy') s(HINK, 1.1), s('#8e877a', 0.85), s('#a8a194', 0.6, dry)
+  else if (a.name === 'Castle') s(HINK, 2), s('#9a9488', 1.7), s('#b8b2a4', 1.7, { 'stroke-dasharray': '0.8 0.7' }), s('#8a8478', 0.8)
+  else if (a.name === 'Grotto') s(HINK, 1.4), s('#6e7876', 1.1), s('#8a9492', 0.8, { 'stroke-dasharray': '1.1 0.3 0.6 0.4' })
+  else if (a.name === 'Station') s(HINK, 0.5), s('#c8c0ae', 0.34)
+  else if (a.name === 'Farm') s('#7a6244', 0.4, { 'stroke-dasharray': '1.4 0.5 0.7 0.9' })
 }
 
 // A rect clipped to CM past the plan (the north cliffs and the mere run on for a hundred metres)
@@ -2105,9 +2045,9 @@ function hmWater(g: SVGGElement, m: GameMap, id: number, W: number, D: number) {
 // The cliffs: limestone, a face inked round each shelf and hatched down it, their tops grassy (the quarry's benches bare
 // cut stone), each height in turn from the lowest drawn first, its shadow thrown down and to the right
 function hmCliffs(g: SVGGElement, m: GameMap, id: number, W: number, D: number) {
-  const lands = m.areas.filter(a => a.kind === 'land').reverse().map(a => clampA(a, W, D))
-  for (const y of new Set(lands.map(a => a.y))) {
-    const ls = lands.filter(a => a.y === y), cut = y < 12
+  const lands = m.areas.filter(a => a.kind === 'land' && a.y > 1).reverse().map(a => ({ ...clampA(a, W, D), cut: a.y < 10 && !a.oval })) // (the rest: landmarks' ground)
+  for (const key of [...new Set(lands.map(a => a.y * 2 + +a.cut))].sort((p, q) => p - q)) {
+    const ls = lands.filter(a => a.y * 2 + +a.cut === key), { cut, y } = ls[0]
     const shadow = svg('g', { opacity: 0.32 })
     for (const a of ls) shadow.append(shapeEl(a, { fill: '#000000' }, f2(0.5 + y * 0.1), f2(0.8 + y * 0.14)))
     g.append(shadow)
@@ -2389,6 +2329,113 @@ function hmLandmarks(g: SVGGElement, m: GameMap, id: number, tower?: Area) {
   }
 }
 
+// The rest of the places, as vale.ts builds them: the standing stones, the school's desks, the forge; the farm's barn, wagon
+// and flock; the castle's towers, keep and well; the grotto's crystals; the train in at the halt, the signal box and the
+// tunnel; the burners' mounds; the ferryman's hut and his boat turned over
+function hmVale(g: SVGGElement, m: GameMap, id: number) {
+  const S = sheet(), T = sheet() // T: over the rest
+  const shadow = (d: string) => S.add({ fill: '#000000', 'fill-opacity': 0.3 }, d)
+  const item = (fill: string, d: string, line = 0.1) => S.add({ fill, stroke: HINK, 'stroke-width': line }, d)
+  const stroke = (c: string, w: number, d: string, more: Record<string, string | number> = {}) => S.add({ fill: 'none', stroke: c, 'stroke-width': w, ...more }, d)
+  const free = (x: number, z: number, r: number) => [...m.stations, ...m.vents, ...m.screens, ...m.fixes].every(p => Math.hypot(p.x - x, p.z - z) > r)
+  // a box turned by yaw about its middle, as the game's are
+  const turned = (x: number, z: number, w: number, d: number, yaw: number) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw)
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v], k) => `${k ? 'L' : 'M'}${f2(x + (u * w * c + v * d * s) / 2)},${f2(z + (-u * w * s + v * d * c) / 2)}`).join('') + 'Z'
+  }
+  // a pitched roof from above, its ridge along x, the courses of its tiles
+  const roof = (x0: number, z0: number, x1: number, z1: number, tiles: number, up: number) => {
+    const zm = (z0 + z1) / 2
+    shadow(`M${f2(x0)},${f2(z0)}H${f2(x1)}L${f2(x1 + 0.3 + up * 0.45)},${f2(z0 + 0.45 + up * 0.7)}V${f2(z1 + 0.45 + up * 0.7)}H${f2(x0 + 0.3 + up * 0.45)}L${f2(x0)},${f2(z1)}Z`)
+    S.add({ fill: shade(tiles, 1.15) }, dRect(x0, z0, x1, zm)), S.add({ fill: shade(tiles, 0.8) }, dRect(x0, zm, x1, z1))
+    let courses = ''
+    for (let z = z0 + 0.45; z < z1 - 0.2; z += 0.45) courses += dLine(x0, z, x1, z)
+    stroke('#000000', 0.06, courses, { 'stroke-opacity': 0.2 }), stroke(HINK, 0.16, dRect(x0, z0, x1, z1) + dLine(x0, zm, x1, zm))
+  }
+
+  // the stones
+  for (let k = 0; k < 10; k++) {
+    const a = ((k * 36 + 10) * Math.PI) / 180, x = 32 + Math.cos(a) * 4.9, z = 22 + Math.sin(a) * 4.9
+    if (free(x, z, 1.5)) shadow(turned(x + 0.8, z + 1.2, 1.4, 1, Math.PI / 2 - a)), item('#b8b2a2', turned(x, z, 1.3, 0.8, Math.PI / 2 - a))
+  }
+  shadow(dRect(34.8, 21.6, 35.8, 24.9)), item('#c4beae', dRect(33.95, 20.25, 34.85, 23.75)), item('#a8a294', turned(29.2, 26.1, 2.8, 1.1, 0.35)), item('#b4ae9e', turned(30.6, 22, 2, 1.2, 0.5))
+
+  // the school and the smithy
+  item('#222c28', dRect(73.5, 42, 77.5, 42.25), 0.06), item('#6e4e34', dRect(74.6, 43.6, 76.4, 44.3)), item('#2e3030', dCirc(70.2, 43.1, 0.3))
+  for (const z of [45.5, 47.1]) for (const x of [72, 74.2, 76.4]) item('#8a6444', dRect(x - 0.65, z - 0.23, x + 0.65, z + 0.23), 0.06), item('#6e4e34', dRect(x - 0.6, z + 0.45, x + 0.6, z + 0.7), 0.05)
+  item('#8a4e3c', dRect(74.3, 68, 76.7, 69.7)), item('#1a1512', dRect(74.8, 68.3, 76.2, 69.4), 0.05), item('#56585a', dRect(72.5, 71.45, 73.25, 71.75), 0.06), item('#7e776a', dRect(75, 71.2, 76.6, 71.9)), S.add({ fill: '#2a5458' }, dRect(75.15, 71.35, 76.45, 71.75)), item('#6a4a30', dRect(74.2, 75.2, 77.4, 75.95))
+
+  // the farm
+  roof(128.3, 33.2, 137.7, 39.7, 0x8e4c34, 2.5)
+  item('#3a6a8a', turned(125, 45.4, 3.5, 1.75, 0.25)), item('#d8c070', turned(125, 45.4, 2.9, 1.3, 0.25), 0.05), item('#9a9282', dRect(121.4, 50.9, 123.6, 51.7)), S.add({ fill: '#3a7478' }, dRect(121.55, 51.05, 123.45, 51.55))
+  S.add({ fill: '#4a3828', stroke: '#9a8e7c', 'stroke-width': 0.18 }, dRect(122.6, 41.4, 126.6, 43.8))
+  for (const [x, z] of [[123.8, 42.5], [125.5, 42.9]]) item('#d8a090', dCirc(x, z, 0.38), 0.05)
+  shadow(dRect(133, 48, 134.5, 50.3)), item('#8a7e6e', dRect(132.6, 47.5, 134.2, 49.7))
+  for (const [x, z, yaw] of [[148, 40, 0.4], [141, 46.6, 1.2], [143.6, 52.2, 2.2], [112, 46.2, 0.5], [27, 52, 1], [66, 8.5, 2], [67.6, 64.2, 0.2]]) shadow(dCirc(x + 0.35, z + 0.5, 0.7)), item('#d8c070', turned(x, z, 1.1, 1.24, yaw), 0.08)
+  for (const [x, z, n, r] of [[146, 50, 9, 4.5], [156, 33, 5, 3.5], [9, 22, 6, 4], [68, 20, 6, 4]])
+    for (let k = 0; k < n; k++) {
+      const sx = x + (hash(x + k * 3) - 0.5) * 2 * r, sz = z + (hash(z + k * 5) - 0.5) * 2 * r, t = hash(k + x) * 6.3
+      if (areaAt(m, Math.floor(sx), Math.floor(sz))?.kind === 'field') shadow(dCirc(sx + 0.2, sz + 0.3, 0.45)), item('#ece6d8', dCirc(sx, sz, 0.42), 0.06), S.add({ fill: '#2e2a28' }, dCirc(sx + Math.cos(t) * 0.45, sz + Math.sin(t) * 0.45, 0.16))
+    }
+
+  // the castle: its towers (two still roofed), the keep's shell, the gatehouses, the well
+  for (const [x, z, tiled] of [[126.9, 3.9, 1], [147.1, 3.9, 0], [126.9, 19.1, 0], [147.1, 19.1, 1]]) {
+    shadow(dCirc(x + 1.5, z + 2.3, 2.5)), item('#a8a294', dCirc(x, z, 2.45), 0.18)
+    if (tiled) item('#5a5e68', dCirc(x, z, 2.2)), S.add({ fill: '#767b88', 'fill-opacity': 0.7 }, dCirc(x - 0.5, z - 0.5, 1.1)), item('#c83a32', dCirc(x, z, 0.2), 0.04)
+    else item('#7e786c', dCirc(x, z, 1.5)), stroke('#c0baac', 0.4, dCirc(x, z, 2.05), { 'stroke-dasharray': '0.8 0.8' })
+  }
+  shadow('M139.4,5.7H144.8L147.6,10V13.9H142.2L139.4,9.6Z'), item('#9a9488', dRect(139.4, 5.7, 144.8, 9.6), 0.18), item('#6e685e', dRect(140.2, 6.5, 144, 8.8), 0.06), item('#b0aa9c', dRect(139.4, 5.7, 142.6, 9.6)), item('#827c70', dRect(140, 6.3, 142, 9), 0.06)
+  for (const [x, z, r] of [[127.4, 11, 1.2], [146.6, 12, 1.6]]) shadow(dRect(x - 0.4, z - r - 1, x + 1.6, z + r + 2.9)), item('#a8a294', dRect(x - 1, z - r - 1.9, x + 1, z + r + 1.9)), stroke('#c4beb0', 0.4, dLine(x - 0.75, z - r - 1.8, x - 0.75, z + r + 1.8) + dLine(x + 0.75, z - r - 1.8, x + 0.75, z + r + 1.8), { 'stroke-dasharray': '0.6 0.5' })
+  shadow(dCirc(135.5, 13.7, 1)), item('#a39c8e', dCirc(135, 13, 0.95)), S.add({ fill: '#16302f' }, dCirc(135, 13, 0.62)), item('#5a5e68', dRect(133.8, 12.6, 136.2, 13.4), 0.06)
+
+  // the grotto: crystals round its walls, the smugglers' barrels
+  for (let k = 0; k < 22; k += 2) {
+    const a = (k / 22) * Math.PI * 2, x = 107 + Math.cos(a) * 5.1, z = 32 + Math.sin(a) * 4.1
+    if (Math.abs(z - 32) < 1.9 || !free(x, z, 1.9)) continue
+    g.append(svg('circle', { cx: x, cy: z, r: 1.7, fill: `url(#tt-crystal-${id})` }))
+    for (let q = 0; q < 4; q++) T.add({ fill: ['#7ff0e4', '#8cc8ff', '#d4a0ff'][(k / 2) % 3], stroke: '#12383c', 'stroke-width': 0.05 }, turned(x + (hash(k + q) - 0.5) * 1.2, z + (hash(k * 3 + q) - 0.5) * 0.9, 0.3, 0.3, 0.78))
+  }
+  for (const [x, z] of [[110, 35], [110.6, 35.3], [103.5, 34.7]]) item('#6a4a2e', dCirc(x, z, 0.32), 0.06)
+  item('#7a6244', turned(110, 29.2, 0.95, 0.65, 0.4), 0.06), S.add({ fill: '#e0b040' }, turned(110, 29.2, 0.6, 0.3, 0.4))
+
+  // the halt: ballast, sleepers and rails; the train; the platform's canopy; the crossing, the signal box, the tunnel
+  S.add({ fill: '#8a8275' }, dRect(123.4, 63.4, 163.2, 66.3))
+  let ties = ''
+  for (let x = 124; x < 163; x += 0.78) ties += dLine(x, 63.65, x, 66.05)
+  stroke('#4a3c30', 0.28, ties), stroke('#b4b0aa', 0.12, dLine(124.6, 64.13, 163.2, 64.13) + dLine(124.6, 65.57, 163.2, 65.57))
+  item('#8a7250', dRect(153.4, 63.2, 156.6, 66.5)), stroke('#b4b0aa', 0.12, dLine(153.4, 64.13, 156.6, 64.13) + dLine(153.4, 65.57, 156.6, 65.57))
+  item('#a83228', dRect(125.9, 63.6, 126.2, 66.1))
+  shadow(dRect(130.6, 64.1, 142.3, 66.9) + dRect(142.7, 64.2, 151.2, 67))
+  item('#2f6a48', dRect(130.2, 63.65, 137.6, 66.05)), item('#3a7e56', dRect(130.3, 64.1, 136, 65.6)), item('#232526', dRect(130.3, 64.05, 131.5, 65.65), 0.06), item('#2e3032', dRect(135.6, 63.55, 138, 66.15)), item('#a83228', dRect(130, 63.7, 130.25, 66), 0.05)
+  item('#111212', dCirc(130.9, 64.85, 0.26), 0.06), item('#c89a3a', dCirc(133.3, 64.85, 0.34), 0.06), stroke('#c89a3a', 0.08, dLine(132.9, 64.1, 132.9, 65.6) + dLine(134.3, 64.1, 134.3, 65.6))
+  item('#2f6a48', dRect(138.1, 63.7, 141.7, 66)), item('#1c1a1a', dRect(138.4, 63.95, 141.4, 65.75), 0.05)
+  item('#6e2a26', dRect(142.1, 63.5, 150.5, 66.2)), item('#6a6c6e', dRect(142.1, 63.8, 150.5, 65.9), 0.05), stroke('#8a8c8e', 0.2, dLine(142.3, 64.85, 150.3, 64.85))
+  shadow(dRect(129.8, 57.8, 147.7, 62.1)), item('#6e7672', dRect(129.2, 57.2, 147.2, 61.6))
+  let ribs = ''
+  for (let x = 129.6; x < 147.2; x += 0.5) ribs += dLine(x, 57.2, x, 61.6)
+  stroke('#545c58', 0.06, ribs), stroke('#e6dabe', 0.2, dLine(129.2, 61.6, 147.2, 61.6), { 'stroke-dasharray': '0.4 0.4' })
+  roof(152.4, 54.8, 156.4, 58.8, 0x5a6068, 1.6)
+  item('#a39a88', dRect(162.2, 61, 163.8, 68.7)), S.add({ fill: '#080808' }, dRect(162, 63.1, 163.3, 66.6))
+  item('#e8e4d8', dCirc(157.8, 67.6, 0.18), 0.05), stroke('#a83228', 0.26, dLine(157.8, 67.4, 157.8, 66.3))
+
+  // the burners' camp: the mounds smoking, the tent, the cordwood, logs round the fire
+  for (const [x, z, r] of [[138.4, 76.9, 1.45], [140.6, 82.3, 1.15]]) {
+    shadow(dCirc(x + 0.4, z + 0.6, r)), item('#4a3c2c', dCirc(x, z, r)), S.add({ fill: '#66543e' }, dCirc(x - r * 0.3, z - r * 0.3, r * 0.4)), S.add({ fill: '#100c0a' }, dCirc(x, z, 0.22))
+    for (let q = 0; q < 3; q++) T.add({ fill: '#e8e6e0', 'fill-opacity': 0.3 }, dCirc(x + 0.5 + q * 0.7, z + 0.3 + q * 0.5, 0.35 + q * 0.22))
+  }
+  item('#c8b88e', turned(146.4, 77.6, 2.6, 1.9, 2.4)), stroke('#8a7c58', 0.1, dLine(147.36, 78.48, 145.44, 76.72))
+  for (const [x, z, yaw] of [[147.2, 81.1, 0.9], [136, 78.2, 1.57]]) item('#6a5640', turned(x, z, 2.1, 1.3, yaw))
+  for (const [x, z, yaw] of [[142.2, 80.9, 0], [143.9, 78.7, 1.4], [140.5, 79.4, 1.8]]) item('#776148', turned(x, z, 1.4, 0.4, yaw), 0.06)
+
+  // the island: the ferryman's hut, his boat turned over on its trestles, his bench and nets
+  roof(93.4, 103, 97.4, 106.3, 0x6e5e4a, 1.2)
+  const ferry = svg('g', { transform: 'translate(103.4 109) rotate(-28.6)' }), hull = 'M-2.3,-0.35C-1.4,-1.05 1.4,-1.05 2.3,-0.35V0.35C1.4,1.05 -1.4,1.05 -2.3,0.35Z'
+  ferry.append(svg('path', { d: hull, fill: '#000000', 'fill-opacity': 0.3, transform: 'translate(0.1 0.7)' }), svg('path', { d: hull, fill: '#3e342c', stroke: HINK, 'stroke-width': 0.12 }), svg('line', { x1: -2.2, y1: 0, x2: 2.2, y2: 0, stroke: '#6a5a4a', 'stroke-width': 0.16 }))
+  item('#7a5a3e', dRect(98.6, 109.98, 100.2, 110.42), 0.06), stroke('#8a9a8a', 0.3, dLine(96.4, 112.6, 98.6, 112.6), { 'stroke-dasharray': '0.1 0.12' })
+  S.into(g), T.into(g)
+  g.append(ferry)
+}
+
 // What stands about: a crate at each task, an iron drain cover over each vent, a desk at each screen, and on the green
 // where you start the fountain, the bell-push glowing red in its middle
 function hmProps(g: SVGGElement, m: GameMap, id: number) {
@@ -2425,8 +2472,8 @@ function hmProps(g: SVGGElement, m: GameMap, id: number) {
 function hollowmere(s: SVGSVGElement, m: GameMap, id: number, W: number, D: number) {
   const trails = m.areas.filter(a => a.path && a.kind !== 'water')
   const tower = m.areas.find(a => a.name === 'Lookout' && !a.path)
-  const rooms = m.areas.filter(a => !a.path && a.kind !== 'land' && a.kind !== 'water' && a !== tower)
-  hmDefs(s.firstElementChild as SVGDefsElement, id, W, D, trails)
+  const rooms = m.areas.filter(a => !a.path && a.kind !== 'land' && a.kind !== 'water' && a.kind !== 'field' && a !== tower)
+  hmDefs(s.firstElementChild as SVGDefsElement, id, m, W, D, trails)
   const { houses, trees } = hamlet(m)
 
   // The meadows, the water, the cliffs over them with the falls coming off them; the long shadows of what stands tall
@@ -2441,7 +2488,7 @@ function hollowmere(s: SVGSVGElement, m: GameMap, id: number, W: number, D: numb
 
   // The lanes and tracks, then the places' floors and what's in them, their edges (open where a lane comes in)
   const halls = svg('g')
-  hmLanes(halls, trails, id)
+  hmLanes(halls, m, trails, id)
   const floors = svg('g', { class: 'rooms' })
   for (const a of [...rooms].reverse()) {
     floors.append(shapeEl(a, { fill: hmFloor(a, id) }), shapeEl(a, { fill: hex(a.color), 'fill-opacity': 0.08 }))
@@ -2454,6 +2501,7 @@ function hollowmere(s: SVGSVGElement, m: GameMap, id: number, W: number, D: numb
   const built = svg('g')
   hmHouses(built, houses)
   hmLandmarks(built, m, id, tower)
+  hmVale(built, m, id)
   const woods = svg('g')
   hmTrees(woods, trees)
 
@@ -2483,8 +2531,8 @@ function hollowmere(s: SVGSVGElement, m: GameMap, id: number, W: number, D: numb
   }
   sails.add({ fill: '#3a3a36', stroke: HINK, 'stroke-width': 0.08 }, dCirc(17, 2.95, 0.35))
   sails.into(over)
-  // the fires: the inn's hearth, the lime kiln, the beacon
-  const fires = [[90.5, 25.6, 2.2], [76, 2.9, 2.4], ...(tower ? [[tower.x + tower.w / 2, tower.z + tower.d / 2, 3.2]] : [])]
+  // the fires: the inn's hearth, the lime kiln, the forge, the burners' camp, the ferryman's, the beacon
+  const fires = [[90.5, 25.6, 2.2], [76, 2.9, 2.4], [75.5, 68.85, 2.2], [142.2, 79.2, 2.2], [99.4, 108.4, 2], ...(tower ? [[tower.x + tower.w / 2, tower.z + tower.d / 2, 3.2]] : [])]
   for (const [x, z, r] of fires) over.append(svg('circle', { cx: x, cy: z, r, fill: `url(#tt-fire-${id})` }), svg('circle', { cx: x, cy: z, r: 0.34, fill: '#ffb347' }), svg('circle', { cx: x, cy: z, r: 0.15, fill: '#fff0c0' }))
   hmProps(over, m, id)
 
