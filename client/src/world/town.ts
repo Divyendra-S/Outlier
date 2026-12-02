@@ -722,7 +722,8 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   const underJetty = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 12).rotateX(-Math.PI / 2).translate(57, -0.4, 91.6), water)
 
   // ---- The beacon tower: rings of stone up to its top, a stair of stone wound round it (each step masonry down to the
-  // ground, so it's solid all the way round), the beacon's iron basket and a telescope on top
+  // ground, so it's solid all the way round), the beacon's iron basket on top (the telescope is
+  // the task's, world.ts)
   {
     const t = room('Lookout'), [cx, cz] = mid(t), top = t.y
     ring(B, LOOK.stone, '#a8a090', cx, cz, 4.7, 4.5, -0.3, top - 0.05, 18, 1.4)
@@ -751,9 +752,6 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     B.shape(LOOK.iron, IRON, new THREE.CylinderGeometry(0.5, 0.3, 0.45, 10, 1, true), cx, top + 1.3, cz)
     B.shape(LOOK.earth, '#2a2420', new THREE.CylinderGeometry(0.45, 0.45, 0.05, 10), cx, top + 1.4, cz)
     solid(cx, cz, 1.2, 1.2, 1.6, 0, top)
-    for (const [x, z] of [[87.6, 74.2], [87.2, 74.9], [88.0, 74.9]]) B.beam(LOOK.iron, '#4a3a2a', V(x, top, z), V(87.6, top + 1.3, 74.6), 0.05)
-    B.shape(LOOK.iron, '#8a6a3a', new THREE.CylinderGeometry(0.06, 0.09, 1.0, 10).rotateX(Math.PI / 2 - 0.25), 87.6, top + 1.45, 74.3, 0.6)
-    solid(87.6, 74.6, 0.8, 0.8, 1.5, 0, top)
     B.beam(LOOK.timber, '#6a5a46', V(cx + 3.6, top, cz + 2.6), V(cx + 3.6, top + 6, cz + 2.6), 0.1)
     B.block(LOOK.canvas, '#c83a32', 1.4, 0.8, 0.02, [cx + 4.3, top + 5.5, cz + 2.6])
   }
