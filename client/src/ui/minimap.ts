@@ -26,9 +26,10 @@ const hash = (n: number) => {
   return x - Math.floor(x)
 }
 
-type Theme = 'cyberpunk' | 'jungle' | 'moon' | 'desert'
+type Theme = 'cyberpunk' | 'jungle' | 'moon' | 'desert' | 'town'
 const detectTheme = (m: GameMap): Theme =>
   m === MAPS.desert ? 'desert' // its oasis pool would pass for the jungle's
+  : m === MAPS.town ? 'town' // and the town's millpond
   : m.areas.some(a => a.zone === 'vacuum') ? 'moon'
   : m.areas.some(a => a.kind === 'water' && a.oval) ? 'jungle'
   : 'cyberpunk'
@@ -38,7 +39,7 @@ function makeDefs(id: number, theme: Theme) {
 
   // Tactical 4m / 16m coordinate grid
   const gridPat = svg('pattern', { id: `mm-grid-${id}`, width: 16, height: 16, patternUnits: 'userSpaceOnUse' })
-  const gridColor = theme === 'jungle' ? '#a8e6b8' : theme === 'moon' ? '#b4ccff' : theme === 'desert' ? '#f0d090' : '#70d6ff'
+  const gridColor = theme === 'jungle' ? '#a8e6b8' : theme === 'town' ? '#e0c8a0' : theme === 'moon' ? '#b4ccff' : theme === 'desert' ? '#f0d090' : '#70d6ff'
   for (let i = 4; i < 16; i += 4) {
     gridPat.append(
       svg('line', { x1: i, y1: 0, x2: i, y2: 16, stroke: gridColor, 'stroke-opacity': 0.045, 'stroke-width': 0.14 }),
@@ -76,7 +77,7 @@ const shapeEl = (a: Area, attrs: Record<string, string | number>, dx = 0, dy = 0
 
 function drawBiome(g: SVGGElement, m: GameMap, theme: Theme, W: number, D: number) {
   const { at } = grid(m)
-  const bg = theme === 'jungle' ? '#060c08' : theme === 'moon' ? '#07080e' : theme === 'desert' ? '#0e0a06' : '#05080f'
+  const bg = theme === 'jungle' ? '#060c08' : theme === 'town' ? '#0c0b09' : theme === 'moon' ? '#07080e' : theme === 'desert' ? '#0e0a06' : '#05080f'
   g.append(svg('rect', { x: 0, y: 0, width: W, height: D, fill: bg }))
 
   if (theme === 'cyberpunk') return
