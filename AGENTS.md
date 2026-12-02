@@ -143,6 +143,20 @@ between. Don't make a second one for a cutscene.
 - It's CC BY 4.0: the Credits line in the menu (`client/index.html`) has to stay as long as the model ships
   (`vehicles/LICENSE.txt`).
 
+### The balloon
+
+The town's hot-air balloon is a model too (`client/src/vehicles/balloon.glb`, 13k triangles; built by
+`world/balloon.ts`): it flies everyone in (`arrival()` in `story.ts`), then drifts over the mere, where the telescope
+task looks for it. Both vehicles come in through `world/model.ts`; what's said above about the helicopter's meshes,
+`ready` and the Credits line goes for this one too.
+
+- Its burner is no light: it's the `burn` uniform in its own materials (and `rim` on the people aboard, put back after).
+  The sun through the cloth is in there as well.
+- It never casts a shadow (`noShadow`), so its cutscene doesn't redraw them, unlike the helicopter's.
+- It's drawn at most 78 m off, smaller to match, so it fits in `camera.far`; the map's haze is switched off in its
+  shaders for a light one of its own (`veil`). `fog: false` won't compile on the painted maps' lit materials.
+- Where it drifts goes by the clock (`Date.now()`), so it's in the same place on every screen.
+
 ### Checking a change
 
 In the dev build (`npm run dev`), the browser console has `renderer`, `scene`, `composer` and `quality`:

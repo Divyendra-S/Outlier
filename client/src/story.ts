@@ -1,23 +1,31 @@
 import * as THREE from 'three'
 import type { MapId } from '../../shared/maps'
 import { COLORS, INTRO_MS, type PlayerInfo } from '../../shared/types'
-import { STRIDE, pose, type Character, type hands } from './character'
+import { STRIDE, pose, rim, type Character, type hands } from './character'
 import { hasFigure, person } from './figures'
 import { engine, play } from './sound'
+import { BASKET } from './world/balloon'
 import { CABIN } from './world/heli'
-import { canvasTexture, type Wreck } from './world/kit'
+import { canvasTexture, type Balloon, type Wreck } from './world/kit'
 
-// The crash story, on a map with `story` (the jungle). Every round opens in a helicopter over the jungle in the morning
-// haze; it goes down by itself, and everyone wakes up at the camp's table. It's the one on the map's pad (world/heli.ts),
-// taken up and put back as the wreck you find there. Only the saboteur sees, a second before the engine dies, their own
-// hand pulling the fuel cutoff: it plays on its own, nobody presses anything, and the crew's screens stay on the cabin.
-// At the end the crew fly out in the helicopter they fixed, or the saboteurs stand by the wreck. It's camera work:
-// main.ts hands over the camera while a cutscene runs, and nobody can walk. Space or Esc skips.
+// The cutscenes, on a map with a `story`. It's camera work: main.ts hands over the camera while one runs, and nobody can
+// walk. Space or Esc skips.
+//
+// The crash (the jungle). Every round opens in a helicopter over the jungle in the morning haze; it goes down by itself,
+// and everyone wakes up at the camp's table. It's the one on the map's pad (world/heli.ts), taken up and put back as the
+// wreck you find there. Only the saboteur sees, a second before the engine dies, their own hand pulling the fuel cutoff:
+// it plays on its own, nobody presses anything, and the crew's screens stay on the cabin. At the end the crew fly out in
+// the helicopter they fixed, or the saboteurs stand by the wreck.
+//
+// The arrival (the town). Every round opens over the mere on a summer morning, everyone in the basket of a hot-air
+// balloon (world/balloon.ts); it brings them down to the green, and they look up from the fountain as it leaves them
+// there. It drifts over the mere for the rest of the round. The same on every screen: nothing in it says who's who.
 
 type Arms = ReturnType<typeof hands>
 interface Cut {
   start: number // performance.now() at its 0 s
   frame: (s: number) => boolean // s since the start; false when it's over
+  aloft: () => boolean // up in the air, where the haze thins
   skip: () => void
   end: () => void // tidy up, whenever and however it stops
 }
@@ -30,6 +38,7 @@ const fade = (to: number, secs = 0) => {
 }
 
 export const storyOn = () => !!cut
+export const storyAloft = () => !!cut?.aloft()
 export const skipStory = () => cut?.skip()
 // Every frame: drives the camera while a cutscene runs. Returns whether one is running.
 export function storyFrame(now: number) {
@@ -206,6 +215,7 @@ export function intro(o: {
   fade(0)
   run({
     start: performance.now() - (INTRO_MS - o.left),
+    aloft: () => true,
     frame(s) {
       if (s >= END) return false
       once(1, s, 4.6, BANG, () => o.saboteur && play('cutoff', undefined, 0.8))
@@ -292,6 +302,151 @@ export function intro(o: {
   }
 }
 
+// The town's arrival (INTRO_MS long, as the crash). `seat` puts the camera in your place by the fountain; `wake` is the
+// role splash; `done`, when it's over.
+const BOARD = 2.7, DOWN = 7, ROLE = 8.1 // s: aboard; set down, on the green; your role
+export function arrival(o: {
+  camera: THREE.PerspectiveCamera
+  balloon: Balloon
+  green: THREE.Vector3 // the fountain's foot
+  players: PlayerInfo[]
+  you: string
+  style: MapId
+  left: number
+  seat: () => void
+  wake: () => void
+  done: () => void
+}) {
+  const { group } = o.balloon
+  const cam = o.camera
+  // Everyone along the basket's two sides looking out over the rim, the pilot between them under the burner. Your place
+  // is the aft end on the port side, the sunny one, whoever you are.
+  const set = new THREE.Group()
+  const place = (i: number) => ({ side: i % 2 ? 1 : -1, z: [1.25, 0.62, 0, -0.62, -1.25][Math.floor(i / 2)] })
+  const stand = (p: PlayerInfo, i: number) => {
+    const c = person(o.style, COLORS[p.color], {}, p.skin), { side, z } = place(i)
+    c.group.position.set(side * (BASKET.x - 0.4), 0.05, z)
+    c.group.rotation.y = facing(side, i % 4 < 2 ? -0.25 : 0.2)
+    c.blob.visible = false
+    set.add(c.group)
+    return c
+  }
+  const aboard = o.players.filter(p => p.id !== o.you).slice(0, SEATS - 1)
+  const crew = aboard.map((p, i) => stand(p, i + 1))
+  let late = aboard.flatMap((p, k) => (hasFigure(p.skin ?? 0) ? [] : [k])) // their figure's still on its way
+  const pilot = person('town', 0x6a4a2a, {})
+  pilot.group.position.set(0.1, 0.05, 0)
+  pilot.blob.visible = false
+  set.add(pilot.group)
+  group.add(set)
+
+  // In from the south over the mere, past the market's roofs to the green, coming down all the way.
+  const from = V(66, 37, 112), to = V(58.5, 13.5, 63)
+  const fly = (s: number) => {
+    const k = s / DOWN
+    group.position.lerpVectors(from, to, k)
+    group.position.y = THREE.MathUtils.lerp(from.y, to.y, k * k * (1.6 - 0.6 * k)) + Math.sin(s * 1.1) * 0.15
+    group.rotation.set(Math.sin(s * 0.9) * 0.012, 0.12 + s * 0.02, Math.sin(s * 0.7 + 1) * 0.014)
+  }
+  const eye = V(-BASKET.x - 0.3, 1.72, 1.2) // leaning out over the rim
+  const at = new THREE.Vector3(), up = V(1.15, 4.7, -1.75), down = V(-4.2, -2.6, -8) // the burner over your head, then along the side: the others, and the village under them
+  const glowing = rim.value.clone()
+  const burst = (s: number, a: number, b: number) => ease((s - a) / 0.15) * (1 - ease((s - b) / 0.35))
+  const seated = new THREE.Quaternion(), skyward = new THREE.Quaternion(), tilt = V(1, 0, 0)
+  let fired = 0 // events passed: 1 the burner, 2 aboard, 3 the basket touches, 4 on the green, 5 your role
+  const once = (n: number, s: number, from: number, to: number, f: () => void) => {
+    if (fired < n && s >= from) {
+      fired = n
+      if (s < to) f() // a skip jumps past it
+    }
+  }
+  o.balloon.flown = true
+  group.scale.setScalar(1)
+  fade(1)
+  requestAnimationFrame(() => fade(0, 0.7))
+  run({
+    start: performance.now() - (INTRO_MS - o.left),
+    aloft: () => fired < 4,
+    frame(s) {
+      if (s >= END) return false
+      once(1, s, 0.5, BOARD, () => play('burner', undefined, 0.3))
+      once(2, s, BOARD, DOWN, () => play('burner', undefined, 0.6))
+      once(3, s, DOWN - 0.3, DOWN, () => {
+        fade(1, 0.25)
+        play('creak', undefined, 0.8)
+        play('thud', undefined, 0.8)
+      })
+      once(4, s, DOWN, Infinity, () => {
+        // By the fountain, the balloon going up from behind it.
+        land()
+        o.seat()
+        seated.copy(cam.quaternion)
+        skyward.setFromAxisAngle(tilt, 0.85).premultiply(seated)
+        cam.getWorldDirection(at).setY(0).normalize()
+        o.balloon.leave(at.multiplyScalar(16).add(o.green).setY(o.green.y + 10))
+        play('burner', undefined, 0.35)
+        requestAnimationFrame(() => fade(0, 0.5))
+      })
+      once(5, s, ROLE, Infinity, () => {
+        document.body.classList.remove('cinema')
+        o.wake()
+      })
+      if (s >= DOWN) {
+        cam.quaternion.slerpQuaternions(skyward, seated, ease((s - DOWN - 0.7) / (END - DOWN - 0.8)))
+        return true
+      }
+      fly(s)
+      group.updateMatrixWorld()
+      const burn = (o.balloon.burn = Math.max(burst(s, 0.5, 1.7), burst(s, BOARD, 4.1)))
+      rim.value.setRGB(1, 0.5, 0.16).multiplyScalar(0.5 * burn).add(glowing) // the fire on everyone under it
+      if (s < BOARD) {
+        // Outside, off its sunny side: all of it against the valley, then closing on the basket.
+        const k = ease(s / (BOARD + 0.4))
+        cam.position.copy(group.position).add(at.set(-16 + 11.5 * k, 11 - 8 * k, 36 - 28.5 * k))
+        cam.lookAt(at.copy(group.position).setY(group.position.y + 9 - 6.9 * k))
+      } else {
+        const k = ease((s - BOARD - 0.9) / 1.3)
+        cam.position.copy(group.localToWorld(at.copy(eye)))
+        cam.lookAt(group.localToWorld(at.lerpVectors(up, down, k).add(eye)))
+      }
+      if (late.length)
+        late = late.filter(k => {
+          if (!hasFigure(aboard[k].skin ?? 0)) return true
+          set.remove(crew[k].group)
+          for (const m of crew[k].mats) m.dispose()
+          crew[k] = stand(aboard[k], k + 1)
+          return false
+        })
+      for (const [i, c] of crew.entries()) {
+        pose(c, 0, 0, s + i * 1.7)
+        if (i % 3 === 0 && s < 4.5) (c.arms[1].rotation.x = 2.6), (c.arms[1].rotation.z = 0.25 + Math.sin(s * 8 + i) * 0.3) // waving
+      }
+      pose(pilot, 0, 0, s)
+      pilot.arms[1].rotation.x = 1 + 1.9 * Math.min(1, burn * 1.4) // up to the valve
+      pilot.head.rotation.x = 0.5 * burn
+      return true
+    },
+    skip() {
+      if (fired < 4) this.start = performance.now() - DOWN * 1000
+    },
+    end() {
+      land()
+      if (fired < 4) o.balloon.leave(to)
+      o.seat()
+      fade(0, fired < 4 ? 0 : 0.3)
+      document.body.classList.remove('cinema')
+      o.done()
+    },
+  })
+  let landed = false
+  function land() {
+    if (landed) return
+    landed = true
+    rim.value.copy(glowing)
+    scrap(set, [...crew, pilot])
+  }
+}
+
 // The ending, as the round ends, before the replay. Crew: the living crew climb into the helicopter they fixed and
 // it lifts off over the ridge. Saboteurs: the camera rises off the smoking wreck into the haze, the saboteurs beside it.
 export function outro(o: {
@@ -331,6 +486,7 @@ export function outro(o: {
   let last = 0
   run({
     start: performance.now(),
+    aloft: () => true,
     frame(s) {
       if (s > 9) return false
       const dt = Math.min(s - last, 0.1)

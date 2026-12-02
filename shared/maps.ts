@@ -51,7 +51,9 @@ export interface GameMap {
   screens: { kind: 'cams' | 'admin'; room: string; x: number; z: number }[] // the security camera monitor and the admin map table
   cams: { name: string; x: number; z: number; lx: number; lz: number }[] // 4 cameras: where they hang, what they look at
   lift?: { x: number; z: number; stops: [number, number][]; to?: string } // a glass lift: its shaft at x,z; it carries you to the stop on the other level (`to`: what's up there)
-  story?: boolean // the crash story: every round opens with the helicopter going down (INTRO_MS), and the tasks repair it
+  // Every round opens with a cutscene (INTRO_MS; story.ts). crash: the helicopter goes down, and the tasks repair it.
+  // balloon: everyone arrives by hot-air balloon.
+  story?: 'crash' | 'balloon'
   riddles: { room: string; text: string }[] // the riddle stations' bank: each answer is a room, where the cache is hidden
 }
 export const STEP = 0.5 // m: the highest step you can walk up
@@ -187,7 +189,7 @@ export const MAPS: Record<MapId, GameMap> = {
   jungle: {
     title: 'Jungle Outpost',
     spawn: { x: 38, z: 38 },
-    story: true,
+    story: 'crash',
     land: [0, 0],
     areas: [
       oval('', WATER, 45, 19, 3.4, 2.4, -0.4, 'water'), // the waterfall pool
@@ -531,6 +533,7 @@ export const MAPS: Record<MapId, GameMap> = {
   // are the theme's relief (town.ts).
   town: {
     title: 'Hollowmere',
+    story: 'balloon',
     spawn: { x: 52, z: 42 },
     land: [0, 0],
     areas: [

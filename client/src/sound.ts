@@ -65,6 +65,18 @@ const between = (a: number, b: number) => a + Math.random() * (b - a)
 const sweep = (from: number, k: number, t: number) => (2 * Math.PI * from * (1 - Math.exp(-k * t))) / k // phase of a pitch falling from `from` Hz
 const notes = (hz: number[], gap: number, t: number) => hz.reduce((s, f, i) => (t < i * gap ? s : s + sin(f, t - i * gap) * Math.exp(-(t - i * gap) * 8)), 0)
 
+// A ringing filter (two poles at hz): a panel's modes, a voice's formants. Pass `at` to move its pitch.
+const resonator = (hz: number, r: number) => {
+  let y1 = 0, y2 = 0, was = NaN, k = 0
+  return (x: number, at = hz) => {
+    if (at !== was) (was = at), (k = 2 * r * Math.cos((2 * Math.PI * at) / RATE))
+    const y = x + k * y1 - r * r * y2
+    y2 = y1
+    y1 = y
+    return y * (1 - r)
+  }
+}
+
 // Footsteps: background, not a metronome. Low and soft (a sole on a floor, eased in: no click at the start), heel then a
 // lighter toe, and several takes of each, picked at random, so no two in a row sound the same. A muted crunch of leaf
 // litter in the jungle; a soft, gritty hush in the desert sand; in a suit, a dull bump through your own body.
@@ -128,6 +140,20 @@ const SOUNDS = {
     return make(2.5, t => (4 * crash(t) + 0.6 * sin(48, t)) * Math.exp(-t * 2.5) + 1.2 * debris() * Math.exp(-t * 4))
   })(),
   ring: make(5, t => 0.05 * sin(3400, t) * Math.min(1, t * 2) * Math.exp(-t * 0.5)),
+  // The town's balloon: its burner, a deep tearing roar of gas that cuts off with a puff; the basket's wicker creaking
+  // as it's set down.
+  burner: (() => {
+    const deep = lowpass(0.035, noise), tear = lowpass(0.25, noise)
+    return make(2.2, t => (2.4 * deep(t) + 0.5 * tear(t) * (0.8 + 0.2 * Math.sin(t * 91))) * Math.min(1, t * 14) * (t < 1.8 ? 1 : Math.exp(-(t - 1.8) * 16)))
+  })(),
+  creak: (() => {
+    const strand = [resonator(310, 0.992), resonator(720, 0.988), resonator(1150, 0.98)]
+    let wait = 0
+    return make(1.1, t => {
+      const snap = (wait -= 1 / RATE) <= 0 ? ((wait = between(0.006, 0.03)), 1 + Math.random()) : 0
+      return strand.reduce((s, f, i) => s + (1 - i * 0.22) * f(snap), 0) * Math.sin((Math.PI * t) / 1.1) ** 2
+    })
+  })(),
   // The suit radio's squelch: a click as a channel opens or closes, a breath of hiss after it.
   click: make(0.18, t => (t < 0.004 ? noise() : 0) + 0.35 * hissy() * Math.exp(-t * 28)),
   // Task rigs: a key's blip, a wrong move's buzz, a crank's ratchet, the pager's chirp, a riddle cache's sonar ping.
@@ -253,17 +279,6 @@ const normalize = (b: AudioBuffer, to: number) => {
     for (let i = 0; i < d.length; i++) d[i] *= to / m
   }
   return b
-}
-// A ringing filter (two poles at hz): a panel's modes, a voice's formants. Pass `at` to move its pitch.
-const resonator = (hz: number, r: number) => {
-  let y1 = 0, y2 = 0, was = NaN, k = 0
-  return (x: number, at = hz) => {
-    if (at !== was) (was = at), (k = 2 * r * Math.cos((2 * Math.PI * at) / RATE))
-    const y = x + k * y1 - r * r * y2
-    y2 = y1
-    y1 = y
-    return y * (1 - r)
-  }
 }
 const pick = <T>(xs: T[]) => xs[(Math.random() * xs.length) | 0]
 

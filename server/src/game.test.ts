@@ -422,6 +422,19 @@ test('story: the jungle opens with the crash; no moves, meetings, kills or sabot
   assert.equal(r.state(crew, 0).introIn, 0)
 })
 
+test('story: the town opens with everyone coming in by balloon, as long as the crash', () => {
+  const r = new Room('ABCD', 1)
+  for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
+  r.setMap('a', 'town')
+  r.start('a', 0)
+  const p = r.players.get('a')!, { x } = p
+  assert.equal(r.state('a', 0).introIn, INTRO_MS)
+  assert.ok(r.move('a', x + 0.2, p.z, 0, INTRO_MS - 100))
+  assert.equal(p.x, x, 'still aboard')
+  assert.ok(r.move('a', x + 0.2, p.z, 0, INTRO_MS + 50))
+  assert.notEqual(p.x, x)
+})
+
 test('story: maps without one start at once', () => {
   const { r, sab, crew } = game(4)
   assert.equal(r.state(crew[0], 0).introIn, 0)
