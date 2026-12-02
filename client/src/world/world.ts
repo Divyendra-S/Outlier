@@ -407,6 +407,7 @@ export function buildWorld(id: MapId) {
 export function dispose(o: THREE.Object3D) {
   o.traverse(c => {
     if (c instanceof THREE.DirectionalLight) c.dispose() // its shadow map
+    if (c instanceof THREE.Sprite) c.material.map?.dispose(), c.material.dispose() // (every sprite shares three's one quad)
     if (!(c instanceof THREE.Mesh || c instanceof THREE.Points || c instanceof THREE.LineSegments)) return
     c.geometry.dispose()
     for (const mat of [c.material, c.customDepthMaterial ?? []].flat() as THREE.Material[]) {
