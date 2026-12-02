@@ -51,8 +51,10 @@ export interface Theme {
 // A story map's helicopter (the jungle). story.ts crashes it at the start of every round; it stands wrecked on its pad
 // and comes back together as the crew's tasks fill, and if the crew win they fly out in it.
 export interface Wreck {
-  heli: THREE.Group // on its pad unless an outro is flying it
+  heli: THREE.Group // on its pad unless the story is flying it
+  ready: Promise<void> // its model's in (it's fetched when the map loads): the shadows want drawing again
   spin: number // rad/s the rotor turns
+  open: (port: number, starboard: number) => void // its sliding doors, 0 shut to 1 open
   repair: (stage: number) => void // 0 crashed and smoking, 1 upright with a blade back, 2 whole, 3 running lights on
   park: () => void // back on its pad, rotor still
 }

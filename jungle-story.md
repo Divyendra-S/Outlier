@@ -50,12 +50,12 @@ This only changes the **jungle** map. Cyberpunk and Moon keep the normal flow.
 
 | Task bar | The helicopter |
 |---|---|
-| 0–33% | Tipped on its side, rotor blades snapped and lying on the pad, black smoke, sparks. |
+| 0–33% | Slumped on its starboard side, scorched, windscreen gone, rotor blades snapped and a door torn off and lying on the pad, black smoke, sparks. |
 | 33–66% | Upright, one blade back, less smoke. |
 | 66–99% | All blades on, no smoke, cabin light on. |
 | 100% | Running lights blink, ready to fly (only seen in the outro). |
 
-- The collider stays the same box so walking around it doesn't change. **Check:** the tipped stage's collider, so nobody gets stuck on the helipad tasks (*Refuel chopper*, *Check rotors*).
+- The collider stays the same shape (the fuselage seen from above) so walking around it doesn't change. **Check:** the tipped stage's collider, so nobody gets stuck on the helipad tasks (*Refuel chopper*, *Check rotors*).
 
 ### 2.4 Outros
 - When `phase` becomes `over` on the jungle map, `story.ts` takes the camera:

@@ -3,7 +3,8 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { mainRects, type Area } from '../../../shared/maps'
 import { nature } from '../sound'
 import { meadow } from './grass'
-import { CAVE_H, box, canvasTexture, chopper, cyl, floorMat, glow, heliBoom, heliFuselage, instances, paint, rand, skybox, slats, solids, tiled, type Kit, type Theme } from './kit'
+import { ENGINE, helicopter, heliSolid } from './heli'
+import { CAVE_H, box, canvasTexture, cyl, floorMat, glow, instances, paint, rand, skybox, slats, solids, tiled, type Kit, type Theme } from './kit'
 import { dabCrown, dabMaterial, paintLights } from './painted'
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
@@ -269,7 +270,9 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
   const bushes: List = [], trunks: List = [], limbs: List = [], crowns: List = [], palms: List = [], fronds: List = [], ferns: List = [], vines: List = []
   const look = mainRects(m).find(a => a.name === 'Lookout')!
   const far = (x: number, z: number) => Math.hypot(x - look.x - look.w / 2, z - look.z - look.d / 2)
-  const clear = (x: number, z: number) => far(x, z) > 9 // the lookout tree stands alone
+  const pad = mainRects(m).find(a => a.name === 'Helipad')!
+  const mast = { x: pad.x + 5.7, z: pad.z + 5.7 } // where the helicopter's stands (below): you can run all the way round it
+  const clear = (x: number, z: number) => far(x, z) > 9 && Math.hypot(x - mast.x, z - mast.z) > 8.5 // the lookout tree stands alone, and nothing's in reach of the rotor
   const tree = (x: number, z: number, y: number, big = 1) => {
     if (!clear(x, z)) return
     const t = Math.min(rand(6, 11) * big, far(x, z) < 26 ? look.y - 6 - y : 99) // round it, the canopy stays below the deck: the view is over the treetops
@@ -704,79 +707,117 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     beacon.position.set(cx, y + H + 0.1, cz)
     group.add(beacon)
   }
-  // Helicopter on a painted pad: the crew's way out (see Wreck). Its own group, so it can change; its hull, the parked
-  // helicopter's shape, stays solid as it was whatever state it's in.
+  // Helicopter on a painted pad: the crew's way out (see Wreck, and heli.ts). It stands slantwise, its tail over the empty
+  // corner, so no way in is blocked. Its hull stays solid as it was whatever state it's in.
   const wreck = (() => {
-    const a = room('Helipad')
-    const x = a.x + a.w * 0.42, z = a.z + a.d / 2
-    decal(6.5, 6.5, x, z, g => {
+    const { x, z } = mast, y = h(x, z)!
+    const yaw = 2.1 // nose to the south-west
+    decal(8.4, 8.4, x, z, g => {
       g.strokeStyle = '#d8b020'
-      g.lineWidth = 12
+      g.lineWidth = 9
       g.beginPath()
-      g.arc(128, 128, 112, 0, Math.PI * 2)
+      g.arc(128, 128, 118, 0, Math.PI * 2)
       g.stroke()
       g.fillStyle = '#e8e4d8'
-      g.fillRect(78, 64, 24, 128), g.fillRect(154, 64, 24, 128), g.fillRect(78, 116, 100, 24)
+      g.fillRect(72, 60, 24, 136), g.fillRect(160, 60, 24, 136), g.fillRect(72, 116, 112, 24)
+      g.globalCompositeOperation = 'destination-out' // worn by skids and rain
+      for (let i = 0; i < 900; i++) (g.fillStyle = `rgba(0,0,0,${rand(0.05, 0.3)})`), g.fillRect(rand(0, 256), rand(0, 256), rand(1, 9), rand(0.5, 2))
     })
     const hull = solids(h)
-    const solid = hull.at(x, z, [1, 0])
-    const unseen = new THREE.MeshBasicMaterial()
-    solid(unseen, heliFuselage(), 0, 1.15), solid(unseen, heliBoom(), 0, 1.35, 3.2), solid(unseen, box(0.06, 1, 0.6), 0, 1.2, 4.6)
-    for (const sx of [-0.7, 0.7]) solid(unseen, box(0.08, 0.08, 3), sx, 0.05, 0)
+    const solid = hull.at(x, z, [Math.sin(yaw), Math.cos(yaw)])
+    for (const geo of heliSolid(0.3)) solid(new THREE.MeshBasicMaterial(), geo)
     for (const mesh of hull.meshes()) (mesh.visible = false), colliders.add(mesh)
 
-    const heli = new THREE.Group()
-    heli.rotation.order = 'YXZ' // turned, then pitched (nose down, flying off)
-    const glass = new THREE.MeshStandardMaterial({ color: 0x8aa8b8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.6 })
-    const { body, part, blade, rotor, blades, cabin, running } = chopper({ ...M, glass }) // pivots round the fuselage's middle, to tip over
-    body.position.y = 1.15
-    heli.add(body)
+    const craft = helicopter(backdrop)
+    const { group: heli, body, blades, stubs, windows, lamp, running } = craft
     group.add(heli)
-    // the blades it lost, snapped off and lying on the pad
-    const debris = ([[2.6, -1.4, 0.3], [-2.3, 1.8, 1.2], [1.4, 3.1, -0.6]] as const).map(([dx, dz, turn]) => part(M.metal, blade(2.2).rotateZ(0.04).rotateY(turn), dx, 0.04, dz, heli))
-    // Smoke from the engine behind the mast (dark, against the bright haze), and sparks.
-    const smoke = Array.from({ length: 24 }, () => {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, color: 0x3a3632, transparent: true, depthWrite: false }))
+    // What came off it, lying about the pad: both blades, snapped, and the port door.
+    const debris = ([['snapA', 1.5, 5.5, 1.2], ['snapB', -3.4, -3.4, 0.1]] as const).map(([name, dx, dz, turn]) => {
+      const b = craft.snapped(name, heli)
+      b.position.set(dx, -0.34, dz)
+      b.rotation.set(0, turn, 0)
+      return b
+    })
+    const torn = new THREE.Group()
+    craft.door('slideL', torn).position.set(1.05, -1.25, 0.84) // its middle on the group's
+    torn.rotation.set(0, 0.6, Math.PI / 2 - 0.06)
+    torn.position.set(-1.2, 0.06, -4.8)
+    heli.add(torn)
+    // Smoke from the engine behind the mast (dark, against the bright haze), and sparks. On its way out of here, the dust
+    // its rotor blows off the pad instead.
+    const billow = canvasTexture(128, 128, g => { // a cluster of soft lumps, darker underneath
+      for (let i = 0; i < 46; i++) {
+        const a = rand(0, 7), d = 34 * Math.sqrt(Math.random()), r = rand(10, 27), bx = 64 + Math.cos(a) * d, by = 64 + Math.sin(a) * d
+        const lump = g.createRadialGradient(bx, by, 0, bx, by, r), v = Math.round(rand(190, 255) - by * 0.5)
+        lump.addColorStop(0, `rgba(${v},${v},${v},0.5)`), lump.addColorStop(1, `rgba(${v},${v},${v},0)`)
+        g.fillStyle = lump
+        g.fillRect(0, 0, 128, 128)
+      }
+    })
+    const smoke = Array.from({ length: 24 }, (_, i) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: billow, transparent: true, depthWrite: false, rotation: i * 1.9 }))
       group.add(s)
       return s
     })
+    const SMOKE = new THREE.Color(0x24211e), DUST = new THREE.Color(0xc8bea4)
     const sparks = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(30), 3)), new THREE.PointsMaterial({ size: 0.08, color: glow(0xffa030, 3), blending: THREE.AdditiveBlending, depthWrite: false }))
     sparks.frustumCulled = false
     group.add(sparks)
-    const engine = V(0, 0.95, 0.7)
     const vent = new THREE.Vector3()
     let stage = 2
     let last = 0
     const self = {
       heli,
+      ready: craft.ready,
       spin: 0,
+      open: craft.open,
       repair(n: number) {
         stage = n
-        body.rotation.set(n ? 0 : 0.08, 0, n ? 0 : 1.3) // on its side
-        body.position.y = n ? 1.15 : 0.95
+        // Come down on its starboard side: that skid gone under it, the belly on the pad, nose down.
+        body.rotation.set(n ? 0 : -0.05, 0, n ? 0 : -0.33)
+        body.position.y = n ? 0 : -0.14
         blades.forEach((b, i) => (b.visible = n >= 2 || (n === 1 && i === 0)))
-        debris.forEach((d, i) => (d.visible = n === 0 || (n === 1 && i > 0)))
-        cabin.visible = n >= 2
+        stubs.forEach((b, i) => (b.visible = !blades[i].visible))
+        debris.forEach((b, i) => (b.visible = !blades[i].visible))
+        torn.visible = n === 0
+        craft.slides[0].visible = n > 0
+        windows.visible = n > 0 // smashed
+        craft.open(1, n ? 0 : 0.3)
+        craft.soot.value = [1, 0.62, 0.2, 0][n]
+        lamp.visible = n >= 2
       },
       park() {
-        heli.position.set(x, h(x, z)!, z)
-        heli.rotation.set(0, Math.PI / 2, 0) // nose to the west, as props.at's wall [1, 0]
+        heli.position.set(x, y, z)
+        heli.rotation.set(0, yaw, 0)
+        heli.scale.setScalar(1)
         self.spin = 0
+        craft.rotor.rotation.y = Math.PI / 2 - yaw // the blades along the clearing, clear of the trees
       },
       update(t: number) {
         const dt = Math.min(t - last, 0.1)
         last = t
-        rotor.rotation.y += self.spin * dt
-        for (const [i, l] of running.entries()) l.visible = stage === 3 && (t * (i === 2 ? 1.5 : 1)) % 1 < (i === 2 ? 0.12 : 0.5)
+        craft.turn(self.spin, dt)
+        for (let i = 0; i < running.length; i++) running[i].visible = stage === 3 && (t * (i === 2 ? 1.5 : 1)) % 1 < (i === 2 ? 0.12 : 0.5)
+        const blown = stage === 3 && self.spin > 8 ? THREE.MathUtils.smoothstep(self.spin, 8, 26) * (1 - THREE.MathUtils.smoothstep(heli.position.y - y, 2, 9)) : 0
         const thick = stage === 0 ? 1 : stage === 1 ? 0.4 : 0
-        body.localToWorld(vent.copy(engine))
-        smoke.forEach((s, i) => {
-          const age = (t * 0.3 + i / smoke.length) % 1
-          s.visible = thick > 0
-          s.position.set(vent.x + age * 1.5 + Math.sin(i * 2.4) * 0.3, vent.y + age * 7, vent.z + Math.cos(i * 1.7) * 0.4 * age)
-          s.scale.setScalar(0.5 + age * 3.5)
-          s.material.opacity = thick * 0.6 * Math.min(1, age * 6) * (1 - age)
-        })
+        body.localToWorld(vent.copy(ENGINE))
+        for (let i = 0; i < smoke.length; i++) {
+          const s = smoke[i]
+          s.visible = thick > 0 || blown > 0
+          if (blown) { // out along the ground, all ways
+            const age = (t * 0.9 + i / smoke.length) % 1, a = i * 2.4, r = 2.5 + age * 8, size = 1 + age * 2.8
+            s.position.set(x + Math.cos(a) * r, y + size * 0.5, z + Math.sin(a) * r) // standing on it: sunk in, they'd end in a line
+            s.scale.setScalar(size)
+            s.material.color.copy(DUST)
+            s.material.opacity = blown * 0.3 * Math.min(1, age * 5) * (1 - age)
+          } else if (thick) {
+            const age = (t * 0.3 + i / smoke.length) % 1
+            s.position.set(vent.x + age * 2 + Math.sin(i * 2.4) * 0.3 * (0.3 + age), vent.y - 0.2 + age * 9, vent.z + Math.cos(i * 1.7) * 0.6 * age)
+            s.scale.setScalar(0.9 + age * 4)
+            s.material.color.copy(SMOKE)
+            s.material.opacity = thick * 0.95 * Math.min(1, age * 8) * (1 - age)
+          }
+        }
         sparks.visible = stage === 0 && Math.random() < 0.25
         if (sparks.visible) {
           const p = sparks.geometry.attributes.position

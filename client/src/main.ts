@@ -193,6 +193,8 @@ function load(id: MapId) {
   world = buildWorld(id)
   markers = [...world.consoles, ...world.fixes]
   scene.add(world.group)
+  const { wreck } = world
+  wreck?.ready.then(() => wreck === world.wreck && shadowsChanged())
   scene.background = world.backdrop
   if (MAPS[id].areas.some(a => a.zone === 'vacuum')) scene.add((prints = bootPrints(grid(MAPS[id]).h)).mesh), want(ASTRONAUT) // whoever suits up is drawn as it
   dress(id, world.backdrop) // the crew's helmets reflect this sky
@@ -950,7 +952,7 @@ renderer.setAnimationLoop(t => {
 
 setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
 
-if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, levels, dock, useStation, debug: () => ({ map, state }) }) // console debugging
+if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, levels, dock, useStation, debug: () => ({ map, state, world }) }) // console debugging
 
 // Multiplayer
 let klaxon: AudioBufferSourceNode | undefined // meltdown alarm loop
