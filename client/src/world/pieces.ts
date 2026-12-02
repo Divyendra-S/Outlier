@@ -93,8 +93,8 @@ const PARS_F = /* glsl */ `
       alb = mix(alb * (1.0 - 0.28 * damp), tMoss * 0.6, damp * smoothstep(0.35, 0.7, aNoise(vObj.xz * 2.3 + vObj.y + 9.0)) * 0.45);
       if (surf == ${LOOK.ivy}) {
         // ivy over it from the ground up, ragged at its top: leaves each their own green, the dark between
-        float top = hb.y * 2.0 * (0.45 + 0.5 * seed.x) + (aNoise(vec2(along * 0.35, 3.0 + seed.z * 9.0)) - 0.5) * 1.6;
-        vec2 lp = vec2(along, vObj.y) * 6.0;
+        float top = hb.y * 2.0 * (0.45 + 0.5 * seed.x) + (aNoise(vec2(uv.x * 0.35, 3.0 + seed.z * 9.0)) - 0.5) * 1.6;
+        vec2 lp = vec2(uv.x, vObj.y) * 6.0;
         float lf = aNoise(lp) * 0.6 + aNoise(lp * 2.1 + 5.0) * 0.4;
         float cover = (1.0 - smoothstep(top - 0.4, top, vObj.y)) * smoothstep(0.3, 0.42, lf + 0.15) * step(n.y, 0.5);
         alb = mix(alb, mix(tMoss * 0.7, tMoss2 * 1.1, smoothstep(0.45, 0.8, lf)) * (0.85 + 0.3 * pHash(floor(lp))), cover);
@@ -142,7 +142,7 @@ const PARS_F = /* glsl */ `
       alb *= 1.0 - 0.2 * damp;
     } else if (surf == ${LOOK.brick}) {
       // brick, in bond, with its mortar
-      vec2 bu = nl.y > 0.5 ? uv : vec2(along, vObj.y);
+      vec2 bu = nl.y > 0.5 ? uv : vec2(uv.x, vObj.y);
       float row = bu.y / 0.1 + 50.0, bx = bu.x / 0.27 + 0.5 * mod(floor(row), 2.0) + 20.0, fy = fract(row), fx2 = fract(bx);
       float mortar = (1.0 - smoothstep(0.06, 0.14, min(fy, 1.0 - fy)) * smoothstep(0.02, 0.06, min(fx2, 1.0 - fx2))) * (1.0 - smoothstep(0.01, 0.03, fwd));
       alb = mix(tint * (0.74 + 0.5 * pHash(vec2(floor(row), floor(bx)))), vec3(0.5, 0.47, 0.42), mortar * 0.85) * (1.0 - 0.25 * damp);
