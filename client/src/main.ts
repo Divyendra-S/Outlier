@@ -984,7 +984,7 @@ socket.on('room', r => {
   const h = r.phase === 'playing' ? r.hunt : undefined
   if (!h || cache?.station !== h.station) hide()
   if (h && !cache) {
-    cache = Object.assign(cacheObject(mapId === 'jungle' ? 0xffc060 : mapId === 'cyberpunk' ? 0xff40e0 : mapId === 'desert' ? 0xffd070 : 0x9fe0ff), { station: h.station })
+    cache = Object.assign(cacheObject(mapId === 'jungle' || mapId === 'town' ? 0xffc060 : mapId === 'cyberpunk' ? 0xff40e0 : mapId === 'desert' ? 0xffd070 : 0x9fe0ff), { station: h.station })
     cache.group.position.set(h.x, (grid(map).h(h.x, h.z) ?? 0) + 1.1, h.z)
     scene.add(cache.group)
   }
