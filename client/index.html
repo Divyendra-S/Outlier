@@ -16,6 +16,7 @@
       body[data-map='jungle'] { --accent: #ffb347; }
       body[data-map='moon'] { --accent: #b4ccff; }
       body[data-map='desert'] { --accent: #e8b860; }
+      body[data-map='town'] { --accent: #e8c070; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); font: 14px/1.4 var(--mono); color: var(--ink); }
       canvas { display: block; }
       [hidden] { display: none !important; }
@@ -66,9 +67,9 @@
       #lobby { display: grid; gap: 28px; }
       .code-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
       #room-code { font: 800 88px/0.85 var(--display); letter-spacing: 0.08em; }
-      .cols { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; }
+      .cols { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
       @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } .col { padding: 32px 24px; } }
-      .cols > div { display: grid; gap: 12px; align-content: start; }
+      .cols > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
       .head { display: flex; justify-content: space-between; }
       #players { list-style: none; margin: 0; padding: 0; counter-reset: p; }
       #players li { counter-increment: p; display: grid; grid-template-columns: 26px 5px 1fr auto; align-items: center; gap: 12px; height: 34px; border-bottom: 1px solid var(--rule); font: 700 21px var(--display); letter-spacing: 0.02em; }
@@ -95,13 +96,16 @@
       #skins button.mine { border-color: var(--ink); color: var(--ink); background: #ffffff14; }
       #skins button:disabled { opacity: 0.4; cursor: default; }
       /* Two rows, filled down then across: a third map sits past the right edge of the lobby, so the start buttons stay on screen. */
-      #maps { display: grid; grid-template-columns: 100% 100%; grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px; }
-      @media (max-width: 1300px) { #maps { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
-      .map-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 10px; text-align: left; border-color: var(--rule); background: #00000040; }
+      /* Two rows, filled down then across, the later maps beside the lobby over the scene, so the start buttons stay on
+         screen. The columns share the width from the map list's left edge (padding + players + gap = 316px) to 24px short
+         of the screen's right edge, so none sits past it. */
+      #maps { display: grid; width: calc(100vw - 340px); grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px; }
+      @media (max-width: 1300px) { #maps { width: auto; grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
+      .map-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 10px; text-align: left; border-color: var(--rule); background: #060608c8; }
       .map-card svg { width: 112px; height: 88px; border: 1px solid var(--rule); border-radius: 2px; background: #05070b; }
       .map-card b { display: block; font: 800 24px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
       .map-card span { display: block; margin-top: 6px; color: var(--dim); font-size: 11px; line-height: 1.45; }
-      .map-card[aria-pressed='true'] { border-color: var(--ink); background: #ffffff0f; box-shadow: inset 3px 0 var(--signal); }
+      .map-card[aria-pressed='true'] { border-color: var(--ink); background: #16161ae0; box-shadow: inset 3px 0 var(--signal); }
       .map-card:disabled { opacity: 1; cursor: default; }
       .map-card:disabled:not([aria-pressed='true']) { opacity: 0.4; }
       .go { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
