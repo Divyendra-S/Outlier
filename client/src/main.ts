@@ -1028,7 +1028,7 @@ socket.on('fx', (i, by) => {
   const who = by === state?.you ? camera.position : seen().find(p => p.id === by)
   const at = s.visual === 'scan' && who ? who : s
   const y = grid(map).h(at.x, at.z) ?? 0
-  const color = s.visual === 'scan' ? 0x40ffb0 : mapId === 'jungle' || mapId === 'desert' ? 0xffa040 : mapId === 'cyberpunk' ? 0xff40e0 : 0x9fd8ff
+  const color = s.visual === 'scan' ? 0x40ffb0 : mapId === 'jungle' || mapId === 'desert' || mapId === 'town' ? 0xffa040 : mapId === 'cyberpunk' ? 0xff40e0 : 0x9fd8ff
   effects.push((s.visual === 'scan' ? scanFx : beaconFx)(scene, { x: at.x, y, z: at.z }, color))
   play(s.visual === 'scan' ? 'scan' : 'beam', at, s.visual === 'scan' ? 0.8 : 1)
 })
