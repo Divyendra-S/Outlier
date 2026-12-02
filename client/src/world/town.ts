@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mainRects, type Area } from '../../../shared/maps'
 import { nature } from '../sound'
+import { balloon } from './balloon'
 import { meadow } from './grass'
 import { CAVE_H, canvasTexture, glow, hash, instances, seeded, skybox, slats, tiled, type Kit, type Theme } from './kit'
 import { dabCrown, dabMaterial, paintLights } from './painted'
@@ -1029,6 +1030,13 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     return [...T.meshes(pieces), pool, button]
   }
 
+  // The balloon everyone came in by, drifting to and fro high over the mere, from the south-west round to the south-east
+  const aloft = balloon(backdrop, SUN, SUNLIGHT, (t, p) => {
+    const a = 1.35 + 0.75 * Math.sin(t / 140)
+    return p.set(52 + Math.cos(a) * 190, 84 + 5 * Math.sin(t / 37), 42 + Math.sin(a) * 190)
+  })
+  group.add(aloft.group)
+
   let lamps: ReturnType<typeof paintLights> | undefined
   return {
     sky: parseInt(FOG.slice(1), 16),
@@ -1048,6 +1056,7 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     relief,
     shade: (world, lights) => void (lamps = paintLights(world, [...lights, ...fires.map(f => f.light)], SUN, new THREE.Color(1.3, 1.1, 0.85), LOW_AIR)),
     post: { glow: 1, shafts: 0.35, sun: SUN },
+    balloon: aloft,
     detail(level) {
       grass.detail(level)
       for (const [geo, n] of leaves) geo.setDrawRange(0, Math.round(n * [1, 0.5, 0.33][level]) * 6)
@@ -1080,6 +1089,7 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
       }
       lamps?.update()
       sun.position.copy(SUN).multiplyScalar(90).add(eye)
+      aloft.update(t, eye)
       // the waves on the mere's shore, and the falls
       nature(Math.max(0, 1 - Math.max(0, 87 - eye.z) / 14), Math.max(0, 1 - Math.hypot(eye.x - 52, eye.z - 3) / 26))
     },

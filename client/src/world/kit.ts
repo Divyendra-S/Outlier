@@ -45,7 +45,8 @@ export interface Theme {
   // light from the sun (a unit vector toward it), each this strong.
   post?: { glow: number; shafts: number; sun: THREE.Vector3 }
   detail?: (level: number) => void // how much to draw that the map can do without: 0 all of it, 1, 2 the least (main.ts redraws the shadows after)
-  wreck?: Wreck // a story map's helicopter
+  wreck?: Wreck // the crash story's helicopter (the jungle)
+  balloon?: Balloon // what everyone arrives by (the town)
   cine?: { ship: THREE.Mesh[]; sky: THREE.Object3D; pad: [number, number]; ground: THREE.Material; earth: THREE.Vector3 } // the moon: what the ejection's launch shot reuses (launch.ts); earth: which way it hangs
 }
 // A story map's helicopter (the jungle). story.ts crashes it at the start of every round; it stands wrecked on its pad
@@ -57,6 +58,17 @@ export interface Wreck {
   open: (port: number, starboard: number) => void // its sliding doors, 0 shut to 1 open
   repair: (stage: number) => void // 0 crashed and smoking, 1 upright with a blade back, 2 whole, 3 running lights on
   park: () => void // back on its pad, rotor still
+}
+
+// The town's hot-air balloon (balloon.ts). story.ts flies everyone in with it at the start of a round; the rest of the
+// time it drifts off over the mere by itself.
+export interface Balloon {
+  group: THREE.Group // its basket's floor. As you see it: far off, it's drawn nearer and smaller
+  ready: Promise<void> // its model's in (it's fetched when the map loads)
+  burn: number // the burner, 0 off to 1 full
+  flown: boolean // the story has it: it stays where it's put
+  leave: (at: THREE.Vector3) => void // let go of it there: it climbs away to where it drifts
+  update: (t: number, eye: THREE.Vector3) => void // every frame
 }
 
 // Hand-built surfaces, one mesh per material: quads from four [x, y, z] corners, counter-clockwise seen from the front.

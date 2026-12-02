@@ -14,7 +14,7 @@ export const SKINS = ['crew', 'astronaut', 'wizard', 'ninja', 'knight', 'cyborg'
 export const PICKABLE = [SKINS.indexOf('ninja')]
 
 export const REACH = 2 // m along your aim, to use a panel
-export const INTRO_MS = 9000 // a story map's opening cutscene (the crash): nobody moves, kills or calls a meeting till it's over
+export const INTRO_MS = 9000 // a story map's opening cutscene (the crash, the balloon): nobody moves, kills or calls a meeting till it's over
 export const OVER_MS = 90_000 // game over: the replay plays until the host takes everyone back to the lobby, or this long
 export const RESULT_MS = 8000 // votes revealed, then the ejection screen; then play resumes
 export const SAB_COOLDOWN = 30_000 // ms between sabotages, shared by all saboteurs (the first is ready 10 s in)

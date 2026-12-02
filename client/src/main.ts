@@ -17,7 +17,7 @@ import { GRAVITY, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
 import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
 import { Dock } from './dock'
-import { intro, outro, skipStory, stopStory, storyFrame, storyOn } from './story'
+import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
@@ -608,6 +608,7 @@ const rigCtx = (station: number, title: string): Ctx => ({
   eye: camera.position,
   look: v => camera.getWorldDirection(v),
   earth: world.cine?.earth,
+  balloon: world.balloon?.group,
 })
 const TOGETHER = new Set(['key', 'readout', 'keypad', 'riddle'])
 function useStation(i: number) {
@@ -801,7 +802,7 @@ renderer.setAnimationLoop(t => {
   player.breach = breach && !suited && !player.ghost ? doorTrees.get(breach) : undefined // its doors open for a suit
   arms.group.visible = false // shown below, or by a cutscene (the saboteur's glimpse)
   const cutscene = storyFrame(performance.now()) // the story's camera, not yours
-  if (cutscene) shadowsChanged() // the helicopter flies
+  if (cutscene && world.wreck) shadowsChanged() // the helicopter flies
   if (!hiding && !dock.active && !cutscene && performance.now() >= introEnd) player.update(dt) // frozen in a vent, at a console, or for the intro
   dock.update(dt)
   const moved = dock.active || cutscene ? 0 : Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z) // a cutscene's camera doesn't walk
@@ -901,7 +902,7 @@ renderer.setAnimationLoop(t => {
   const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
   fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
   fog.near = Math.max(2, fog.far * world.clear) + fog.far * 0.4 * high // where it starts: the map's own (only its far end is your vision)
-  if (cutscene) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle: see down to it
+  if (storyAloft()) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle, the valley: see down to it
   const nextFar = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
   if (Math.abs(nextFar - camera.far) > 0.5) (camera.far = nextFar), camera.updateProjectionMatrix()
 
@@ -922,7 +923,8 @@ renderer.setAnimationLoop(t => {
     }
   }
   updateAvatars(dt, t / 1000)
-  veil(dock.active && !dock.scoping ? dock.at : undefined)
+  if (world.balloon && storyAloft()) veil(camera.position, Infinity) // everyone's in the basket, not down on the green yet
+  else veil(dock.active && !dock.scoping ? dock.at : undefined)
   world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
   const rawDeg = (((Math.atan2(gaze.x, -gaze.z) * 180) / Math.PI) + 360) % 360
   const half = Math.round(rawDeg * 2)
@@ -973,7 +975,7 @@ socket.on('room', r => {
   renderHud(r, me)
   renderMeeting(r)
   syncAvatars(scene, r.players, r.map, r.you)
-  // Bots pick their figures as the round starts, when the crash begins: have them all in by then
+  // Bots pick their figures as the round starts, when its cutscene begins: have them all in by then
   if (r.phase === 'lobby' && MAPS[r.map].story && r.settings.bots) PICKABLE.forEach(s => want(s))
   for (const b of syncBodies(scene, r.bodies, r.map)) if (Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 10) play('kill', b), hit() // killer, victim, witnesses
   player.ghost = !!me?.dead
@@ -1007,7 +1009,7 @@ socket.on('room', r => {
   // Off the console when it's no longer yours to work: a meeting, your task done by someone else's half, a fix made.
   if (dock.active && r.phase !== 'playing') leaveDock()
   replayRoom(r)
-  ambientOn(r.phase === 'playing' && !storyOn())
+  ambientOn(r.phase === 'playing' && !(storyOn() && map.story === 'crash'))
   mend(r)
   document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
   const alarm = r.phase === 'playing' && r.sabotage?.endIn !== undefined // a timed one
@@ -1074,24 +1076,27 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
   }
   if (prev === 'meeting' || busy()) closeClues(), resume() // back in the game: grab the mouse again
   if (r.phase === 'playing' && prev === 'meeting') return
-  if (r.phase === 'playing' && prev === 'lobby' && map.story && world.wreck && r.introIn > 0) {
-    // The crash: in the helicopter over the jungle, then you come to at the camp's table and learn your role.
-    intro({
-      scene, camera, wreck: world.wreck, arms, players: r.players, you: r.you, saboteur: !!me?.saboteur, style: mapId, left: r.introIn,
+  if (r.phase === 'playing' && prev === 'lobby' && map.story && r.introIn > 0) {
+    // The crash: in the helicopter over the jungle, then you come to at the camp's table and learn your role. The
+    // balloon: down over the valley to the village green, and it leaves you there.
+    const { wreck, balloon } = world, { x, z } = map.spawn, y = grid(map).h(x, z) ?? 0
+    const opening = {
+      camera, players: r.players, you: r.you, style: mapId, left: r.introIn,
       seat: () => {
         camera.position.set(player.collider.end.x, player.eye, player.collider.end.z)
-        camera.lookAt(map.spawn.x, (grid(map).h(map.spawn.x, map.spawn.z) ?? 0) + 1, map.spawn.z)
+        camera.lookAt(x, y + 1, z)
       },
       wake: () => state && (mend(state, true), roleSplash(state)), // the wreck's on its pad
       done: () => (state && mend(state), player.controls.isLocked || relock(), ambientOn(state?.phase === 'playing')), // straight into the game, no menu
-    })
+    }
+    if (wreck) intro({ ...opening, scene, wreck, arms, saboteur: !!me?.saboteur }), ambientOn(false)
+    else if (balloon) arrival({ ...opening, balloon, green: new THREE.Vector3(x, y, z) })
     overlay.hidden = true
-    ambientOn(false)
   } else if (r.phase === 'playing') roleSplash(r)
   else if (r.phase === 'over') {
     const sabs = r.players.filter(p => p.saboteur).map(p => p.name)
     const crew = r.winner === 'crew'
-    const story = map.story && world.wreck && prev // the ending: the crew fly out in the helicopter they fixed, or the saboteurs stand by the wreck
+    const story = world.wreck && prev // the ending: the crew fly out in the helicopter they fixed, or the saboteurs stand by the wreck
     // then the replay, till the host takes everyone back to the lobby
     const replay = () => {
       if (state?.phase !== 'over' || !hasReplay()) return
@@ -1099,7 +1104,7 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
       overlay.hidden = true
       player.controls.unlock()
     }
-    splash(crew ? (map.story ? 'CREW ESCAPED' : 'CREW WINS') : map.story ? 'STRANDED' : 'SABOTEURS WIN', `${map.story && !crew ? 'The jungle keeps you. ' : ''}Saboteurs: ${sabs.join(', ') || 'left the game'}`, crew ? '' : 'sab', story ? 8000 : 3500)
+    splash(crew ? (world.wreck ? 'CREW ESCAPED' : 'CREW WINS') : world.wreck ? 'STRANDED' : 'SABOTEURS WIN', `${world.wreck && !crew ? 'The jungle keeps you. ' : ''}Saboteurs: ${sabs.join(', ') || 'left the game'}`, crew ? '' : 'sab', story ? 8000 : 3500)
     if (story) {
       outro({ scene, camera, wreck: world.wreck!, players: r.players, crewWon: crew, style: mapId, done: () => (state && mend(state), (overlay.hidden = player.controls.isLocked), replay()) })
       overlay.hidden = true
@@ -1111,7 +1116,7 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
 }
 
 function roleSplash(r: RoomState) {
-  const story = MAPS[r.map].story // the crash: the saboteur brought the helicopter down
+  const story = MAPS[r.map].story === 'crash' // the saboteur brought the helicopter down
   if (me?.saboteur) {
     const allies = r.players.filter(p => p.saboteur && p !== me).map(p => p.name)
     const why = story ? 'You brought it down. Make sure nobody leaves.' : 'Eliminate the crew. Fake tasks help you blend in.'

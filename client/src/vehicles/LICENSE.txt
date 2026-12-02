@@ -12,3 +12,17 @@ Changed for the game: the rig taken out and the model split into the parts that 
 the sliding doors); turned nose to -z and scaled to metres, standing on y 0 with the mast on the y axis; glass put in its
 windows; the cabin's bench raised and a second one added facing it; repainted in olive drab, its "U.S ARMY" marking and
 red bands painted out for the game's own name; textures to WebP, the roughness maps at 512 px. 13,000 triangles.
+
+
+balloon.glb: "hot air balloon „Zell am See/Kaprun“" by haberlerm, https://sketchfab.com/haberlerm
+             https://sketchfab.com/3d-models/hot-air-balloon-zell-am-seekaprun-a71cefe9b7c746c1b2fef86e28c994bf
+
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Commercial use is allowed, with the same credit (it's in the same line of the menu). Keep it for as long as this model ships.
+
+Downloaded 2026-12-02 from Objaverse
+(https://huggingface.co/datasets/allenai/objaverse, glbs/000-033/a71cefe9b7c746c1b2fef86e28c994bf.glb).
+
+Changed for the game: the basket enlarged to carry everyone in a round, the envelope with it; its advertising and livery
+taken off (the game draws its own: client/src/world/balloon.ts); new flying wires, UVs and wicker. 13,000 triangles.
+The wicker is ambientCG's Wicker010A (https://ambientcg.com/a/Wicker010A), CC0: no credit needed.
