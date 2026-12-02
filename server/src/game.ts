@@ -140,6 +140,8 @@ export class Room {
   duos: Duo[] = []
   keys = new Map<string, { i: number; at: number }>() // duo keys being held: player -> station, since when
   radio?: { stage: 1 | 2; peers: string[]; freq?: number[]; tuned: Set<string>; deaf?: string; tx?: string } // jungle radio channel
+  surgeAt = 0 // undercity: ms timestamp when the 30 s grid surge ends
+  preCoolAt = 0 // selene: ms timestamp until pre-cool notice expires
   fxs: { station: number; by: string }[] = [] // visual tasks the crew just finished, for everyone to see (index.ts drains it)
 
   constructor(
@@ -279,6 +281,8 @@ export class Room {
     const single = heads.filter(i => links[i].steps === 1)
     this.duos = []
     this.radio = undefined
+    this.surgeAt = 0
+    this.preCoolAt = 0
     if (pairs.length) {
       const crew = ids.filter(id => !this.saboteurs.has(id))
       const two: [string, string][] = []
@@ -724,6 +728,15 @@ export class Room {
       if (this.map === 'jungle' && this.m.stations[i].name === 'Tune the boat radio' && !this.radio) {
         this.radio = { stage: 1, peers: [d.a, d.b], tuned: new Set([d.a, d.b]) }
       }
+      if (this.map === 'cyberpunk' && this.m.stations[i].name === 'Enter the grid override code') {
+        this.doors = undefined
+        this.surgeAt = now + 30_000
+      }
+      if (this.map === 'moon' && this.m.stations[i].name === 'Enter the coolant code') {
+        if (this.broken?.kind === 'meltdown') (this.broken = undefined), this.holding.clear()
+        this.sabAt = Math.max(this.sabAt, now) + 15_000
+        this.preCoolAt = now + 4000
+      }
     } else d.wrong++
     return true
   }
@@ -818,6 +831,8 @@ export class Room {
     this.lastClueAt = 0
     this.duos = []
     this.radio = undefined
+    this.surgeAt = 0
+    this.preCoolAt = 0
     this.keys.clear()
     this.fxs = []
     for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined })
@@ -946,6 +961,8 @@ export class Room {
               ...(this.radio.deaf === viewer && { deaf: viewer }),
             }
           : undefined,
+      ...(this.phase === 'playing' && this.surgeAt > now && { surgeIn: this.surgeAt - now }),
+      ...(this.phase === 'playing' && this.preCoolAt > now && { preCool: true }),
       ...(over && { overIn: Math.max(0, this.overAt - now) }),
     }
   }

@@ -55,7 +55,7 @@ export const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, v])
 
 // Every task is done in the world, at a 3D rig on its console (client/src/rigs.ts). key, readout and keypad are the two
 // halves of a duo task (two players, two stations); riddle reads a riddle whose answer is a room, with a cache hidden in it.
-export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order' | 'aim' | 'scrub' | 'valve' | 'sample' | 'key' | 'readout' | 'keypad' | 'riddle' | 'chisel' | 'tune' | 'stoke' | 'pump' | 'fuel' | 'sluice'
+export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyphs' | 'order' | 'aim' | 'scrub' | 'valve' | 'sample' | 'key' | 'readout' | 'keypad' | 'riddle' | 'chisel' | 'tune' | 'stoke' | 'pump' | 'fuel' | 'sluice' | 'breach' | 'drill'
 export const KEY_MS = 2000 // a duo's keys: both held this long
 export const CODE_LEN = 4 // a duo's code: this many digits, 1-9
 export const PAGE_LEN = 60 // a pager message's most characters
@@ -147,6 +147,8 @@ export interface RoomState {
   duo?: DuoView // your team task, till it's done
   hunt?: Hunt // a riddle you've read, till you find its cache
   radio?: RadioState // jungle radio channel (stage 1 duo, stage 2 crew)
+  surgeIn?: number // undercity: ms left of the 30 s grid surge (doors unlocked + boosted vision)
+  preCool?: boolean // selene: reactor pre-cooled (+15 s sab cooldown)
   overIn?: number // game over: ms until everyone is back in the lobby (the host can go sooner)
 }
 // A team task: you and a partner at two stations. key: both hold your keys at once. code: the reader sees a code at

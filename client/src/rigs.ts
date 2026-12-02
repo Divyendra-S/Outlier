@@ -1086,7 +1086,11 @@ const keypad: Make = (c, done) => {
       ? `Waiting for ${c.name(d.partner)} to read the code: [Y] page them`
       : c.map === 'jungle' && c.title === 'Tune the boat radio'
         ? '[Click] digits, then OK · opens noisy 2-way radio'
-        : '[Click] the digits, then OK'
+        : c.map === 'cyberpunk' && c.title === 'Enter the grid override code'
+          ? '[Click] digits, then OK · unlocks doors & boosts vision 30s'
+          : c.map === 'moon' && c.title === 'Enter the coolant code'
+            ? '[Click] digits, then OK · cools reactor (+15s sab cooldown)'
+            : '[Click] the digits, then OK'
   })
 }
 
@@ -1478,4 +1482,114 @@ const sluice: Make = (c, done) => {
   return r
 }
 
-export const RIGS: Record<Minigame, Make> = { wires, swipe, hold, simon, switches, glyphs, order, aim, scrub, valve, sample, key, readout, keypad, riddle, chisel, tune, stoke, pump, fuel, sluice }
+// ---- Breach: click the matching hex packet nodes in sequence (two rounds) -----------------------------------------
+const HEX_POOL = ['A7', 'F3', '0E', '9C', '4B', 'D2', '7A', 'C5', '1F', '8D', 'E4', '39']
+const breach: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const cells = shuffle([...HEX_POOL])
+  const keys = cells.map((code, i) => {
+    const col = i % 4, row = (i / 4) | 0
+    const p = k.key(0.14, 0.078, -0.255 + col * 0.17, 0.045 - row * 0.095, code)
+    p.mesh.userData.idx = i
+    group.add(p.mesh)
+    parts.push(p.mesh)
+    return p
+  })
+  const scr = k.screen(0.7, 0.085, 0, 0.165, 700)
+  group.add(scr.mesh)
+  let round = 0, step = 0, bad = 0, won = false, was = ''
+  let seq = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).slice(0, 3)
+  const resetRound = () => {
+    step = 0
+    seq = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).slice(0, 3)
+    for (const p of keys) p.rest()
+  }
+  return rig(k, group, parts, (dt, inp) => {
+    bad = Math.max(0, bad - dt)
+    if (inp.pressed && inp.part?.userData.idx !== undefined && !won) {
+      const idx = inp.part.userData.idx as number
+      if (idx === seq[step]) {
+        keys[idx].glow(0x3dff9a, 0.7)
+        step++
+        c.sound('click')
+        if (step >= seq.length) {
+          round++
+          c.sound('ratchet')
+          if (round >= 2) (won = true), setTimeout(done, 400)
+          else resetRound()
+        }
+      } else {
+        bad = 0.45
+        c.sound('buzz')
+      }
+    }
+    const key = `${round}|${step}|${bad > 0}|${won}`
+    if (key === was) return
+    was = key
+    scr.draw((g, w, h) => {
+      g.fillStyle = bad > 0 ? '#3a0610' : k.pal.bg
+      g.fillRect(0, 0, w, h)
+      if (won) return write(g, 'BREACH COMPLETE', w / 2, h / 2, h * 0.48, k.pal.ok)
+      const seqStr = seq.map((idx, i) => (i < step ? `[${cells[idx]}]` : cells[idx])).join('  →  ')
+      write(g, `${round + 1}/2 · ${seqStr}`, w / 2, h / 2, h * 0.44, bad > 0 ? k.pal.bad : k.pal.ink, { max: w * 0.92 })
+    })
+  }, () => '[Click] the matching hex nodes in order')
+}
+
+// ---- Drill: pulse the rotary drill without overheating to extract an ice core ----------------------------------------
+const drill: Make = (c, done) => {
+  const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
+  const ice = k.mesh(new THREE.BoxGeometry(0.28, 0.16, 0.08), k.std(0x6ae0ff, { roughness: 0.2, metalness: 0.1 }), -0.14, -0.1, 0.03)
+  const bit = new THREE.Group()
+  bit.position.set(-0.14, 0.08, 0.05)
+  const motor = k.mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 12), k.std(0xff8a1e, { metalness: 0.4 }), 0, 0.06, 0)
+  const auger = k.mesh(new THREE.ConeGeometry(0.035, 0.14, 8).rotateX(Math.PI), k.std(0x9aa4b4, { metalness: 0.7 }), 0, -0.06, 0)
+  const hit = k.mesh(new THREE.PlaneGeometry(0.32, 0.36), k.flat(0, { transparent: true, opacity: 0, depthWrite: false }), 0, -0.02, 0.04)
+  hit.userData.still = true
+  bit.add(motor, auger, hit)
+  group.add(ice, bit)
+  parts.push(hit)
+  const scr = k.screen(0.32, 0.36, 0.2, -0.01, 520)
+  group.add(scr.mesh)
+  let depth = 0, heat = 0, jam = 0, won = false, was = ''
+  return rig(k, group, parts, (dt, inp) => {
+    jam = Math.max(0, jam - dt)
+    const drilling = inp.down && !!inp.part && !won && jam <= 0
+    if (drilling) {
+      bit.rotation.y += dt * 18
+      depth = Math.min(1, depth + dt * 0.36)
+      heat = Math.min(1, heat + dt * 0.42)
+      if (heat >= 0.92) {
+        jam = 0.7
+        heat = 0.55
+        depth = Math.max(0, depth - 0.08)
+        c.sound('buzz')
+      }
+      if (depth >= 1 && !won) (won = true), c.sound('ratchet'), setTimeout(done, 400)
+    } else {
+      heat = Math.max(0, heat - dt * 0.55)
+    }
+    bit.position.y = 0.08 - depth * 0.09
+    const key = `${Math.round(depth * 50)}|${Math.round(heat * 40)}|${jam > 0}|${won}`
+    if (key === was) return
+    was = key
+    scr.draw((g, w, h) => {
+      g.fillStyle = jam > 0 ? '#3a0610' : k.pal.bg
+      g.fillRect(0, 0, w, h)
+      const by = h * 0.18, bh = h * 0.68, bw = w * 0.2
+      g.fillStyle = '#ffffff18'
+      g.fillRect(w * 0.24, by, bw, bh)
+      g.fillStyle = k.pal.ok
+      g.fillRect(w * 0.24, by + bh * (1 - depth), bw, bh * depth)
+      g.fillStyle = '#ffffff18'
+      g.fillRect(w * 0.58, by, bw, bh)
+      g.fillStyle = '#ff335540'
+      g.fillRect(w * 0.58, by, bw, bh * 0.12)
+      g.fillStyle = heat > 0.75 ? k.pal.bad : k.pal.warn
+      g.fillRect(w * 0.58, by + bh * (1 - heat), bw, bh * heat)
+      write(g, won ? 'CORE EXTRACTED' : jam > 0 ? 'OVERHEATED!' : 'DEPTH     HEAT', w / 2, h * 0.09, h * 0.075, won ? k.pal.ok : jam > 0 ? k.pal.bad : k.pal.ink)
+    })
+  }, () => 'Hold [Click] on the drill to bore; release before HEAT hits red')
+}
+
+export const RIGS: Record<Minigame, Make> = { wires, swipe, hold, simon, switches, glyphs, order, aim, scrub, valve, sample, key, readout, keypad, riddle, chisel, tune, stoke, pump, fuel, sluice, breach, drill }

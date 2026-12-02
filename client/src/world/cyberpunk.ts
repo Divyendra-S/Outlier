@@ -644,7 +644,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
   group.add(traffic)
 
   // Lightning: a flash on the sky light, thunder a moment later.
-  const skyLight = new THREE.HemisphereLight(0x6a7488, 0x1c1e22, 3.6)
+  const skyLight = new THREE.HemisphereLight(0x6a7488, 0x1c1e22, 4.14)
   let bolt = 8 + Math.random() * 20 // next strike, s
   group.add(rain, skyLight, steam)
 
@@ -653,7 +653,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
   return {
     sky: 0x1a1c22,
     backdrop: city,
-    moon: { color: 0x8a94b0, intensity: 0.6, dir: [-0.5, 1, 0.35] },
+    moon: { color: 0x8a94b0, intensity: 0.69, dir: [-0.5, 1, 0.35] },
     floor: a => floors.get(a) ?? floors.set(a, ROOMS[a.name]?.floor ?? (a.kind === 'bridge' ? grating : asphalt)).get(a)!,
     ground: new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.9 }), // rooftops, the abyss floor
     water,
@@ -706,7 +706,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
         setTimeout(thunder, 400 + Math.random() * 2000)
       }
       const since = t - bolt
-      skyLight.intensity = since > 0 && since < 0.5 ? 3.6 + 12 * Math.max(0, Math.sin(since * 40)) * (1 - since * 2) : 3.6 // two or three flickers
+      skyLight.intensity = since > 0 && since < 0.5 ? 4.14 + 12 * Math.max(0, Math.sin(since * 40)) * (1 - since * 2) : 4.14 // two or three flickers
     },
   }
 }

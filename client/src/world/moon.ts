@@ -85,7 +85,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     g.fillRect(0, 0, 32, 32)
   })
   const TEMPS = ['#9bb0ff', '#aabfff', '#cad7ff', '#f2f4ff', '#fff4ea', '#ffe1b8', '#ffcc8f']
-  for (const [n, size, bright] of [[4200, 1.3, 0.8], [1400, 2.1, 1.1], [240, 3.2, 1.9]] as const) {
+  for (const [n, size, bright] of [[2200, 1.9, 0.55], [1100, 2.4, 0.95], [240, 3.4, 1.75]] as const) {
     const p = new Float32Array(n * 3)
     const c = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) {

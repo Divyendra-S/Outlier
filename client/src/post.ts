@@ -72,7 +72,7 @@ export function finishPass(exposure: number) {
       frost: { value: 0 }, // frost growing in from the visor's rim (the ice mine's shadow), 0..1
       frostMap: { value: frostTexture() },
       aspect: { value: 1 },
-      grain: { value: 0.035 },
+      grain: { value: 0 },
       darkness: { value: 1.25 },
       aberration: { value: 0.005 },
       saturation: { value: 1 },

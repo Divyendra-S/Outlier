@@ -315,10 +315,128 @@ export function buildWorld(id: MapId) {
       ], [bx(0.62, 0.08, 0.26, 0, 0.85, 0.16)], propMat)
     }
   })() : undefined
+  const cyberProps = id === 'cyberpunk' ? (() => {
+    const cache = new Map<string, { body: THREE.BufferGeometry; accent: THREE.BufferGeometry; mat: THREE.Material }>()
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x222632, roughness: 0.45, metalness: 0.65 })
+    const make = (key: string, body: THREE.BufferGeometry[], accent: THREE.BufferGeometry[]) =>
+      cache.set(key, { body: mergeGeometries(body)!, accent: mergeGeometries(accent)!, mat: darkMat }).get(key)!
+    return (game: string) => {
+      const k = game === 'breach' || game === 'pump' || game === 'fuel' || game === 'sluice' || game === 'tune' || game === 'aim' || game === 'wires' || game === 'switches' || game === 'key' ? game : 'deck'
+      const hit = cache.get(k)
+      if (hit) return hit
+      if (k === 'breach') return make(k, [
+        bx(0.85, 0.85, 0.65, 0, 0, 0),
+        bx(0.78, 0.62, 0.45, 0, 0.85, -0.06),
+        bx(0.88, 0.08, 0.35, 0, 0.78, 0.22),
+      ], [bx(0.64, 0.44, 0.04, 0, 1.14, 0.16)])
+      if (k === 'pump') return make(k, [
+        cyl(0.32, 0.32, 0.9, -0.18, 0, 0, 12),
+        bx(0.34, 0.46, 0.24, 0.26, 0, 0.04),
+        cyl(0.04, 0.04, 0.4, -0.18, 0.9, 0, 8),
+        bx(0.28, 0.05, 0.06, -0.05, 1.2, 0),
+      ], [bx(0.2, 0.06, 0.16, 0.26, 0.46, 0.04)])
+      if (k === 'fuel') return make(k, [
+        bx(0.95, 0.92, 0.56, 0, 0, 0),
+        cyl(0.14, 0.16, 0.12, -0.1, 0.92, 0.06, 12),
+        bx(0.24, 0.08, 0.14, 0.24, 0.92, 0),
+      ], [cyl(0.1, 0.1, 0.04, -0.1, 1.02, 0.06, 12)])
+      if (k === 'sluice') return make(k, [
+        bx(0.16, 1.12, 0.32, -0.44, 0, 0),
+        bx(0.16, 1.12, 0.32, 0.44, 0, 0),
+        bx(1.04, 0.12, 0.28, 0, 1.06, 0),
+        bx(0.72, 0.68, 0.14, 0, 0.1, 0),
+      ], [bx(0.56, 0.1, 0.18, 0, 0.8, 0)])
+      if (k === 'tune') return make(k, [
+        bx(0.9, 0.82, 0.55, 0, 0, 0),
+        bx(0.1, 0.5, 0.1, -0.35, 0.82, 0),
+        bx(0.1, 0.5, 0.1, 0.35, 0.82, 0),
+        bx(0.8, 0.1, 0.16, 0, 1.28, 0),
+      ], [bx(0.58, 0.06, 0.24, 0, 0.84, 0.1)])
+      if (k === 'aim') return make(k, [
+        cyl(0.12, 0.18, 0.9, 0, 0, 0, 10),
+        bx(0.55, 0.06, 0.55, 0, 0.02, 0),
+        flat(new THREE.CylinderGeometry(0.42, 0.08, 0.25, 14).rotateX(Math.PI / 2 - 0.4).translate(0, 1.12, 0)),
+      ], [cyl(0.08, 0.08, 0.06, 0, 1.14, 0.18, 10)])
+      if (k === 'wires' || k === 'switches' || k === 'key') return make(k, [
+        bx(0.82, 1.18, 0.46, 0, 0, 0),
+        bx(0.9, 0.08, 0.52, 0, 1.18, 0),
+      ], [bx(0.6, 0.38, 0.04, 0, 0.86, 0.23)])
+      return make(k, [
+        bx(1.05, 0.8, 0.65, 0, 0, 0),
+        bx(1.12, 0.07, 0.72, 0, 0.8, 0),
+        bx(0.7, 0.22, 0.34, 0, 0.87, -0.1),
+      ], [bx(0.62, 0.06, 0.24, 0, 0.88, 0.16)])
+    }
+  })() : undefined
+  const moonProps = id === 'moon' ? (() => {
+    const cache = new Map<string, { body: THREE.BufferGeometry; accent: THREE.BufferGeometry; mat: THREE.Material }>()
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0xd0d6e0, roughness: 0.45, metalness: 0.35 })
+    const make = (key: string, body: THREE.BufferGeometry[], accent: THREE.BufferGeometry[]) =>
+      cache.set(key, { body: mergeGeometries(body)!, accent: mergeGeometries(accent)!, mat: hullMat }).get(key)!
+    return (game: string) => {
+      const k = game === 'drill' || game === 'fuel' || game === 'pump' || game === 'sluice' || game === 'chisel' || game === 'aim' || game === 'tune' || game === 'breach' || game === 'switches' || game === 'wires' || game === 'key' ? game : 'console'
+      const hit = cache.get(k)
+      if (hit) return hit
+      if (k === 'drill') return make(k, [
+        bx(0.85, 0.14, 0.65, 0, 0, 0),
+        bx(0.1, 1.15, 0.1, -0.32, 0.14, -0.22),
+        bx(0.1, 1.15, 0.1, 0.32, 0.14, -0.22),
+        bx(0.74, 0.12, 0.24, 0, 1.2, -0.14),
+        cyl(0.14, 0.14, 0.4, 0, 0.72, 0.04, 10),
+        flat(new THREE.ConeGeometry(0.08, 0.45, 8).rotateX(Math.PI).translate(0, 0.45, 0.04)),
+      ], [bx(0.45, 0.14, 0.32, 0, 0.14, 0.04)])
+      if (k === 'fuel') return make(k, [
+        bx(0.95, 0.92, 0.56, 0, 0, 0),
+        cyl(0.14, 0.16, 0.12, -0.1, 0.92, 0.06, 12),
+        bx(0.24, 0.08, 0.14, 0.24, 0.92, 0),
+      ], [cyl(0.1, 0.1, 0.04, -0.1, 1.02, 0.06, 12)])
+      if (k === 'pump') return make(k, [
+        cyl(0.32, 0.32, 0.9, -0.18, 0, 0, 12),
+        bx(0.34, 0.46, 0.24, 0.26, 0, 0.04),
+        cyl(0.04, 0.04, 0.4, -0.18, 0.9, 0, 8),
+        bx(0.28, 0.05, 0.06, -0.05, 1.2, 0),
+      ], [bx(0.2, 0.06, 0.16, 0.26, 0.46, 0.04)])
+      if (k === 'sluice') return make(k, [
+        bx(0.14, 1.1, 0.28, -0.42, 0, 0),
+        bx(0.14, 1.1, 0.28, 0.42, 0, 0),
+        bx(0.98, 0.12, 0.26, 0, 1.04, 0),
+        bx(0.7, 0.65, 0.12, 0, 0.1, 0),
+      ], [bx(0.54, 0.1, 0.16, 0, 0.78, 0)])
+      if (k === 'chisel') return make(k, [
+        bx(0.95, 0.78, 0.62, 0, 0, 0),
+        cyl(0.22, 0.28, 0.2, 0, 0.78, 0, 8),
+      ], [bx(0.52, 0.08, 0.28, 0, 0.86, 0.12)])
+      if (k === 'aim') return make(k, [
+        cyl(0.12, 0.18, 0.92, 0, 0, 0, 10),
+        bx(0.55, 0.06, 0.55, 0, 0.02, 0),
+        flat(new THREE.CylinderGeometry(0.42, 0.08, 0.25, 14).rotateX(Math.PI / 2 - 0.4).translate(0, 1.14, 0)),
+      ], [cyl(0.08, 0.08, 0.06, 0, 1.16, 0.18, 10)])
+      if (k === 'tune') return make(k, [
+        bx(0.9, 0.82, 0.55, 0, 0, 0),
+        bx(0.1, 0.5, 0.1, -0.35, 0.82, 0),
+        bx(0.1, 0.5, 0.1, 0.35, 0.82, 0),
+        bx(0.8, 0.1, 0.16, 0, 1.28, 0),
+      ], [bx(0.58, 0.06, 0.24, 0, 0.84, 0.1)])
+      if (k === 'breach') return make(k, [
+        bx(0.9, 0.88, 0.62, 0, 0, 0),
+        bx(0.8, 0.54, 0.38, 0, 0.88, -0.08),
+      ], [bx(0.64, 0.38, 0.04, 0, 1.12, 0.12)])
+      if (k === 'switches' || k === 'wires' || k === 'key') return make(k, [
+        bx(0.82, 1.15, 0.46, 0, 0, 0),
+        bx(0.9, 0.08, 0.52, 0, 1.15, 0),
+      ], [bx(0.6, 0.38, 0.04, 0, 0.84, 0.23)])
+      return make(k, [
+        bx(1.05, 0.8, 0.65, 0, 0, 0),
+        bx(1.12, 0.07, 0.72, 0, 0.8, 0),
+        bx(0.7, 0.22, 0.34, 0, 0.87, -0.1),
+      ], [bx(0.62, 0.06, 0.24, 0, 0.88, 0.16)])
+    }
+  })() : undefined
   const consoles = m.stations.map(({ x, z, game }, station) => {
-    if (!props) return addConsole(x, z, at(x | 0, z | 0)!.color, { station })
+    const custom = props ?? cyberProps ?? moonProps
+    if (!custom) return addConsole(x, z, at(x | 0, z | 0)!.color, { station })
     const y = h(x, z) ?? 0
-    const p = props(game)
+    const p = custom(game)
     const color = at(x | 0, z | 0)!.color
     const screen = new THREE.Mesh(p.accent, new THREE.MeshBasicMaterial({ color }))
     screen.position.set(x, y, z)
