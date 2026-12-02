@@ -4,7 +4,7 @@ import { canvasTexture, rand } from './kit'
 // The painted look, for a map in daylight (the jungle): its lamps and fires lit in the shader instead of by three's
 // lights, a haze that warms toward the sun, and tree crowns of leaf dabs, each crown shaded as one soft ball.
 
-const LAMPS = 16 // at most; a map with more lights than this keeps the first LAMPS
+const LAMPS = 32 // at most (a bit each); a map with more lights than this keeps the first LAMPS
 const REACH_RES = 1 // texels per m in the map of which lamps reach where
 
 // lamps(p, n): the light the lamps cast on a surface at world position p, facing n. The same falloff as a three
@@ -12,9 +12,9 @@ const REACH_RES = 1 // texels per m in the map of which lamps reach where
 // lamp's reach: a map baked at load (seen from above, a bit per lamp) says which lamps reach each spot, so there it costs
 // one texture read, and near a lamp only the lamps marked there are checked. Their colour and intensity are uniforms: a
 // lamp dims, flickers or goes out without anything recompiling.
-const LAMPS_GLSL = /* glsl */ `
-  uniform vec4 lampAt[${LAMPS}]; // where (xyz) and how far it reaches (w)
-  uniform vec3 lampCol[${LAMPS}]; // colour times intensity
+const lampsGlsl = (n: number) => /* glsl */ `
+  uniform vec4 lampAt[${n}]; // where (xyz) and how far it reaches (w)
+  uniform vec3 lampCol[${n}]; // colour times intensity
   uniform highp usampler2D lampReach;
   uniform vec2 lampReachAt; // the map's corner (x, z)
   uniform vec3 airSun, airTint, airLow;
@@ -24,7 +24,7 @@ const LAMPS_GLSL = /* glsl */ `
     uint near = texelFetch( lampReach, c, 0 ).r;
     if ( near == 0u ) return vec3( 0.0 );
     vec3 sum = vec3(0.0);
-    for (int i = 0; i < ${LAMPS}; i++) {
+    for (int i = 0; i < ${n}; i++) {
       if ( ( near & ( 1u << uint( i ) ) ) == 0u ) continue;
       vec3 v = lampAt[i].xyz - p;
       float d2 = dot(v, v), r2 = lampAt[i].w * lampAt[i].w;
@@ -79,9 +79,9 @@ function reachMap(lamps: THREE.PointLight[]) {
 // update() copies their colour and intensity into the uniforms each frame. Glowing (basic) materials are left alone.
 export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun: THREE.Vector3, tint: THREE.Color, low: THREE.Color) {
   if (lights.length > LAMPS) console.warn(`${lights.length} lamps, only ${LAMPS} drawn`)
-  const used = lights.slice(0, LAMPS)
-  const at = Array.from({ length: LAMPS }, (_, i) => (used[i] ? new THREE.Vector4(...used[i].position.toArray(), used[i].distance) : new THREE.Vector4()))
-  const col = Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0))
+  const used = lights.slice(0, LAMPS), n = Math.max(1, used.length), glsl = lampsGlsl(n)
+  const at = Array.from({ length: n }, (_, i) => (used[i] ? new THREE.Vector4(...used[i].position.toArray(), used[i].distance) : new THREE.Vector4()))
+  const col = Array.from({ length: n }, () => new THREE.Color(0, 0, 0))
   const reach = reachMap(used)
   const uniforms = { lampAt: { value: at }, lampCol: { value: col }, lampReach: { value: reach.texture }, lampReachAt: { value: new THREE.Vector2(reach.x, reach.z) }, airSun: { value: sun }, airTint: { value: tint }, airLow: { value: low } }
   const done = new Set<THREE.Material>()
@@ -96,7 +96,7 @@ export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun:
         own.call(mat, shader, renderer)
         Object.assign(shader.uniforms, uniforms)
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', `#include <common>\n${LAMPS_GLSL}`)
+          .replace('#include <common>', `#include <common>\n${glsl}`)
           .replace(
             '#include <lights_fragment_end>',
             `#include <lights_fragment_end>
@@ -105,7 +105,7 @@ export function paintLights(group: THREE.Group, lights: THREE.PointLight[], sun:
           .replace('#include <fog_fragment>', AIR_GLSL)
           .replace('void main() {', AIR_PARS)
       }
-      mat.customProgramCacheKey = () => `${key}|painted`
+      mat.customProgramCacheKey = () => `${key}|painted${n}`
       mat.userData.dispose = [...(mat.userData.dispose ?? []), reach.texture] // world.ts frees it with the map
     }
   })

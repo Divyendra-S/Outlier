@@ -56,7 +56,7 @@ Every light in the scene is evaluated in the shader of every lit material.
   `world/kit.ts`, and bloom makes it read as light. Add a real light only where a room needs lighting.
 - Maps have 12–19 point lights now. Don't push that much higher.
 - The jungle and the town have none: their room lights and fires are `lamps()` in their shaders (`paintLights()` in `world/painted.ts`,
-  `shade` on the theme), up to 16 (the town uses 15), read back from the same `PointLight` objects each frame (so `main.ts` dims and
+  `shade` on the theme), up to 32 (the town uses 15, the jungle 12), read back from the same `PointLight` objects each frame (so `main.ts` dims and
   flickers them as usual) but never added to the scene. A new light on those maps goes in that list, not into the scene.
 
 ### Shaders and materials
