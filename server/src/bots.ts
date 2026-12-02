@@ -33,6 +33,8 @@ type Brain = {
 }
 type Snap = { t: number; at: Map<string, P & { alive: boolean }> }
 type Mind = { phase: Room['phase']; stage?: string; brains: Map<string, Brain>; history: Snap[]; bodies: Set<string>; accused?: string; accusedAt: number }
+// snap: a meeting was called, so everyone's been seated and has to be told where. Nothing else: it pulls whoever's running
+// back to where the server last heard they were.
 export type Effects = { sync: boolean; snap: boolean; killed: [victim: string, by: string][]; pages: [to: string, from: string, text: string][] }
 
 const minds = new WeakMap<Room, Mind>()
@@ -282,7 +284,7 @@ export function stepBots(r: Room, now: number): Effects {
       const ring = m.vents.flatMap((_, i) => (i !== p.vent ? [i] : []))
       if (!b.hopped && ring.length) r.vent(p.id, ring[(Math.random() * ring.length) | 0]), (b.hopped = true), (b.busy = now + rand(800, 1600))
       else r.vent(p.id, null), (b.hopped = false), done()
-      fx.sync = fx.snap = true
+      fx.sync = true
       continue
     }
 
@@ -347,7 +349,7 @@ export function stepBots(r: Room, now: number): Effects {
                 fx.killed.push([t.id, p.id])
                 fx.sync = true
                 const v = m.vents.findIndex(v => dist(v, p) <= REACH)
-                if (v >= 0 && r.vent(p.id, v)) (b.busy = now + rand(800, 1500)), (fx.snap = true)
+                if (v >= 0 && r.vent(p.id, v)) b.busy = now + rand(800, 1500)
                 else done()
                 continue
               }
