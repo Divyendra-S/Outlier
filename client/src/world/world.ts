@@ -37,8 +37,8 @@ export function buildWorld(id: MapId) {
   const [base, vary] = m.land
   const ground = (i: number, j: number) => cell(i, j)?.y ?? base + Math.floor(hash(Math.floor(i / 6), Math.floor(j / 6)) * (vary / 3 + 1)) * 3
   const surface = (i: number, j: number, x: number, z: number) => {
-    const a = at(i, j)
-    return a ? height(a, x, z) : ground(i, j)
+    const a = cell(i, j)
+    return a && (isFloor(a) || a.hills) ? height(a, x, z) : ground(i, j) // hills: what stands on a field (a house, a tree), the ground carrying on under it
   }
 
   // Grid corners, smoothed: where three of the four cells round a corner are one kind (floor, water, land) and the
@@ -57,6 +57,7 @@ export function buildWorld(id: MapId) {
   const edges: Kit['edges'] = []
   const drops: { a: P; b: P; lo: P; hi: P; n: P }[] = []
   const faces: { a: P; b: P; lo: P; hi: P; n: P; top: { area?: Area; room?: Area; y: number; water: boolean; cave: boolean; lintel?: boolean } }[] = []
+  const land: Area = { name: '', color: 0, x: 0, z: 0, w: 0, d: 0, y: 99, kind: 'land' } // whatever a cave's hill is
   const caveTop = (a: Area | undefined, x: number, z: number) => (a?.kind === 'cave' ? height(a, x, z) + CAVE_H : -Infinity)
   const pair = (i: number, j: number, i2: number, j2: number, a: P, b: P, n: P) => {
     const A = at(i, j), B = at(i2, j2)
@@ -73,10 +74,17 @@ export function buildWorld(id: MapId) {
       drops.push({ a, b, lo: [Math.min(sA[0], sB[0]), Math.min(sA[1], sB[1])], hi: [Math.max(sA[0], sB[0]), Math.max(sA[1], sB[1])], n: sA[0] + sA[1] > sB[0] + sB[1] ? n : [-n[0], -n[1]] })
     }
     // The lintel over a cave mouth
-    if (A && B && (A.kind === 'cave') !== (B.kind === 'cave')) {
+    if (A && B && (A.kind === 'cave') !== (B.kind === 'cave') && (A.over ?? B.over) === undefined) {
       const c = A.kind === 'cave' ? A : B
       const lo: P = [height(c, ...a) + CAVE_H, height(c, ...b) + CAVE_H]
-      faces.push({ a, b, lo, hi: [lo[0] + 2.5, lo[1] + 2.5], n: c === A ? n : [-n[0], -n[1]], top: { y: lo[0] + 2.5, water: false, cave: true, lintel: true } })
+      faces.push({ a, b, lo, hi: [lo[0] + 2.5, lo[1] + 2.5], n: c === A ? n : [-n[0], -n[1]], top: { room: c, y: lo[0] + 2.5, water: false, cave: true, lintel: true } })
+    }
+    // A cave inside a hill: the hill's face over its mouth (and wherever the ground round it is lower)
+    const lid = A?.over !== undefined ? A : B
+    if (lid?.over !== undefined && A?.over !== B?.over) {
+      const by = lid === A ? sB : sA, y = lid.over
+      const lo: P = [Math.max(by[0], height(lid, ...a) + CAVE_H), Math.max(by[1], height(lid, ...b) + CAVE_H)]
+      if (Math.min(...lo) < y - 0.02) faces.push({ a, b, lo, hi: [y, y], n: lid === A ? n : [-n[0], -n[1]], top: { area: land, y, water: false, cave: false } })
     }
     const up = sA[0] + sA[1] > sB[0] + sB[1] // A is the higher side
     const cave = A?.kind === 'cave' || B?.kind === 'cave'
@@ -134,6 +142,7 @@ export function buildWorld(id: MapId) {
       const pts = ring.map(([x, z]) => [x, surface(i, j, x, z) + (cell(i, j) ? 0 : relief(x, z)), z])
       const uvs = ring.map(([x, z]) => [x, z])
       tops.quad(a ? theme.floor(a) : cell(i, j)?.kind === 'water' ? theme.water : theme.ground, pts, uvs)
+      if (a?.over !== undefined) tops.quad(theme.ground, ring.map(([x, z]) => [x, a.over!, z]), uvs) // the hill over it
       if (a?.kind === 'cave') roofs.quad(roof(a), pts.map(([x, y, z]) => [x, y + CAVE_H, z]).reverse(), uvs.reverse()) // facing down
     }
   // Sides: cliffs, banks, building fronts, ledges, the waterfall. Wound to face the lower side.
@@ -169,12 +178,14 @@ export function buildWorld(id: MapId) {
   group.traverse(o => o instanceof THREE.PointLight && o.userData.intensity !== undefined && !lights.includes(o) && lights.push(o))
   const moon = new THREE.DirectionalLight(theme.moon.color, theme.moon.intensity)
   moon.target.position.set(W / 2, 0, D / 2)
-  moon.position.set(...theme.moon.dir).multiplyScalar(80).add(moon.target.position)
+  const r = Math.hypot(W, D) / 2 + 2 // the whole map, whichever way the light comes from
+  const big = r > 90 // (the town) its light further off, its shadow map sharper, to take it all in
+  const off = big ? r + 25 : 80
+  moon.position.set(...theme.moon.dir).multiplyScalar(off).add(moon.target.position)
   moon.castShadow = true
   const s = moon.shadow
-  s.mapSize.set(2048, 2048) // drawn once per map, so the sharper map costs nothing per frame
-  const r = Math.hypot(W, D) / 2 + 2 // the whole map, whichever way the light comes from
-  Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 200 })
+  s.mapSize.setScalar(big ? 3072 : 2048) // drawn once per map, so the sharper map costs nothing per frame
+  Object.assign(s.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: big ? off + r + 25 : 200 })
   s.camera.updateProjectionMatrix()
   s.camera.layers.enableAll() // and everything on other layers (set aside past the haze, as the jungle's far trees): a redraw keeps their shadows
   s.bias = -0.0005

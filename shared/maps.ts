@@ -5,7 +5,8 @@ import { AIRLOCKS, type Minigame, type Sabotage } from './types'
 // a rect, an oval, or a trail (everything within r of a line of points). Rooms and trails are floor; water and land
 // are not, and the floor's edge against them is a wall. Rooms are flat at `y`; a trail's height runs along its points,
 // so trails are the ramps and stairs between levels. Where two floors meet more than STEP apart there's a ledge:
-// you can drop off it but not climb it.
+// you can drop off it but not climb it. On an open map the ground between the lanes is floor too (a field, last in the
+// list, so everything else wins): you walk where you like, round the walls, houses and trees that stand on it (makeGrid).
 export interface Area {
   name: string // rooms by name (an L-shaped room is two areas with one name, the first being the main one); 'Hall' for trails; '' for water and land
   color: number
@@ -14,7 +15,10 @@ export interface Area {
   oval?: boolean
   path?: number[][] // a trail's points, [x, z, y]
   r?: number // a trail's half-width
-  kind?: 'cave' | 'bridge' | 'water' | 'land' // cave: roofed over; bridge: planks on posts; water and land: not floor
+  kind?: 'cave' | 'bridge' | 'water' | 'land' | 'field' // cave: roofed over; bridge: planks on posts; water and land: not floor; field: open ground
+  hills?: number[][] // hills under it, [x, z, r, R, h]: h m up for r m round the middle, sloping down to nothing by R
+  walled?: number // how much of its edge on a field is walled off, a stretch at a time (1: all of it, but at the map's gates). None: you walk on and off it anywhere
+  over?: number // a cave inside a hill: how high the hill's top is over it
   // vacuum: outside on the Moon (a suit on, lunar gravity, you can hop); lock: an airlock, the one way between vacuum
   // and the pressurized base, where the suits hang. No zone: pressurized, with gravity plating underfoot.
   zone?: 'vacuum' | 'lock'
@@ -56,6 +60,10 @@ export interface GameMap {
   story?: 'crash' | 'balloon'
   sight?: number // m: clear air, no fog: you see this far whoever you are, not as far as the host's vision settings say (lights out still closes in)
   riddles: { room: string; text: string }[] // the riddle stations' bank: each answer is a room, where the cache is hidden
+  // What stands on a field (kind 'field'), and stops you there:
+  houses?: number[][] // [x, z, w, d, facing, storeys]: its middle, how wide (along its front) and deep; which way its front looks, degrees (0 north, 90 west, 180 south, 270 east)
+  gates?: number[][] // ways through the walls of the rooms walled all round, [x, z]
+  woods?: number[][] // where trees stand thick, [x, z, rx, rz, share]: an oval, how much of it they fill (0: nothing grows there)
 }
 export const STEP = 0.5 // m: the highest step you can walk up
 export const LUNAR_G = 1.62 // m/s², outside on the Moon
@@ -83,6 +91,11 @@ const arc = (cx: number, cz: number, R: number, a0: number, a1: number, y0: numb
     return [cx + R * Math.cos(a), cz + R * Math.sin(a), y0 + ((y1 - y0) * i) / n]
   })
 const street = (r: number, points: number[][], kind?: Area['kind']) => line('Hall', HALL, r, points, kind)
+const walled = (a: Area, walled = 1): Area => ({ ...a, walled })
+// The town's hills, under its field and its lanes (the stone circle stands on the first), and its lanes: field walls or
+// hedges along `wall` of them.
+const HILLS = [[32, 22, 7, 13, 2], [66, 13, 1, 9, 1.4], [73, 22, 0, 9, 1.6], [34, 74, 0, 8, 1.5], [6, 46, 0, 9, 1.6], [100, 92, 0, 1, 0], [146, 50, 0, 8, 1.2], [116, 72, 0, 8, 1.4], [158, 34, 0, 7, 1.2], [5, 26, 0, 8, 1.4]]
+const lane = (r: number, points: number[][], wall = 0.45, kind?: Area['kind']): Area => ({ ...street(r, points, kind), hills: HILLS, walled: wall })
 const outside = (a: Area): Area => ({ ...a, zone: 'vacuum' })
 const airlock = (a: Area): Area => ({ ...a, zone: 'lock' })
 const tube = (r: number, points: number[][]) => line('Hall', 0x9ab8d8, r, points, 'cave') // a glass tunnel between modules
@@ -527,13 +540,16 @@ export const MAPS: Record<MapId, GameMap> = {
     ],
     lift: { x: 66.5, z: 34, stops: [[66.5, 31.9], [66.5, 35.8]], to: 'the oasis' }, // the well hoist, down into the catacombs
   },
-  // ~100 x 100 m: Hollowmere, a village in a green hollow on a summer morning. Limestone cliffs wall it in to the north
-  // and east (a beck pours off them into the millpond); meadows and wooded hills roll away west; the mere lies along the
-  // south. Lanes and field paths join the green to the windmill, the watermill under the falls, the quarry in the
-  // cliffs' corner, the abbey ruin and its churchyard, the inn (roofed: a cave), the market, the orchard, the
-  // allotments, the lakeside and its jetty, and the old beacon tower over the mere, its top up a stair wound round it,
-  // high enough to see the whole valley from. The cliffs are land (after the floors, so the floors win); the hills
-  // are the theme's relief (town.ts).
+  // ~165 x 115 m: Hollowmere, a village in a green hollow on a summer morning, and the vale next to it. All open: the
+  // meadows between the lanes are a field, walked wherever the walls, houses and trees leave room. Limestone cliffs
+  // wall it in to the north and east (a beck pours off them into the millpond); wooded hills roll away west; the mere
+  // lies along the south, with an island in it. The village: the green, the market, the school and the smithy; round
+  // it the windmill on its rise, the watermill under the falls, the quarry in the cliffs' corner, a stone circle on its
+  // hill, the abbey ruin and its churchyard, the inn, the orchard, the allotments, the lakeside and its jetty, and the old
+  // beacon tower, high enough to see it all from. A crag stands between the two vales: go round it by the farm lane or
+  // the shore, or through it by the grotto. Past it: the farm, the railway halt (its train in), the woods and the
+  // charcoal burners' camp, and the castle on its own crag. The cliffs are land (after the floors, so the floors win);
+  // the hills past the field are the theme's relief (town.ts).
   town: {
     title: 'Hollowmere',
     story: 'balloon',
@@ -543,37 +559,80 @@ export const MAPS: Record<MapId, GameMap> = {
     areas: [
       oval('', WATER, 52, 4.6, 5.6, 2.7, -0.4, 'water'), // the millpond, under the falls
       line('', WATER, 1.6, [[52, -60, 15.8], [52, 1.2, 15.8]], 'water'), // the beck on the cliff top, pouring over into it
+      oval('', WATER, 154, 43, 5, 3.6, -0.4, 'water'), // the farm's duck pond
       rect('Square', 0xe8c878, 42, 34, 20, 16),
-      oval('Watermill', 0x70b8d8, 52, 14, 7, 5),
-      rect('Windmill', 0xf0d878, 8, 4, 18, 12),
+      walled(oval('Watermill', 0x70b8d8, 52, 14, 7, 5)),
+      walled(rect('Windmill', 0xf0d878, 8, 4, 18, 12)),
       rect('Quarry', 0xd8c0a0, 74, 3, 22, 15),
-      rect('Chapel', 0xb8a8f0, 13, 29, 12, 17),
-      rect('Inn', 0xf0a060, 76, 25, 18, 14, 0, 'cave'), // a beamed hall under its own roof
-      oval('Cemetery', 0xa8c8b8, 14, 60, 10, 7.5),
+      walled(rect('Chapel', 0xb8a8f0, 13, 29, 12, 17)),
+      walled(rect('Inn', 0xf0a060, 76, 25, 18, 14, 0, 'cave')), // a beamed hall under its own roof
+      walled(oval('Cemetery', 0xa8c8b8, 14, 60, 10, 7.5)),
       rect('Market', 0xf0a878, 40, 56, 22, 12),
-      rect('Orchard', 0xc8e070, 80, 47, 14, 12),
-      rect('Allotments', 0xa8d870, 6, 72, 22, 12),
+      walled(rect('Orchard', 0xc8e070, 80, 47, 14, 12)),
+      walled(rect('Allotments', 0xa8d870, 6, 72, 22, 12)),
       oval('Lakeside', 0x88c8e8, 56, 80, 13, 7),
       oval('Lookout', 0xd8d8e0, 90, 76, 4.5, 4.5, 19.5, 'bridge'), // the beacon tower's top
+      oval('Stones', 0xb8d0a0, 32, 22, 6, 6, 2), // the stone circle, on the level top of its hill
+      walled(rect('School', 0xe8a0a0, 69, 42, 10, 8, 0, 'cave')),
+      walled(rect('Smithy', 0xf08850, 68, 68, 10, 8, 0, 'cave')),
+      { ...walled(oval('Grotto', 0x80e0d8, 107, 32, 6, 5, 0, 'cave')), over: 14 }, // in the crag between the vales
+      rect('Farm', 0xe0c060, 118, 41, 18, 11),
+      rect('Castle', 0xc0b0d0, 128, 5, 18, 13, 9), // on its crag
+      rect('Station', 0xd08890, 128, 57, 20, 6, 0.9), // the platform; the line's along the south of it
+      oval('Woods', 0x90b060, 142, 79, 7.5, 5), // the charcoal burners' camp
+      oval('Island', 0xa0d8b0, 100, 108, 10, 7.5),
       street(1, [...arc(90, 76, 5.5, 180, -100, 0, 19.5, 28), ...arc(90, 76, 5.5, -100, -130, 19.5, 19.5, 3).slice(1)], 'bridge'), // the stair wound round the tower, to a landing
       line('Lakeside', 0x88c8e8, 1.1, [[57, 86.6], [57, 96.5]], 'bridge'), // the jetty, out over the mere
-      street(1.6, [[52, 33.6], [52, 18.6]]), // square - watermill
-      street(1.6, [[42.4, 42], [24.6, 40]]), // square - chapel
-      street(1.6, [[61.6, 38], [76.4, 32]]), // square - inn
-      street(2, [[51, 49.6], [51, 56.4]]), // square - market
-      street(1.5, [[45.4, 13], [25.6, 10]]), // watermill - windmill
-      street(1.5, [[58.6, 13], [74.4, 10]]), // watermill - quarry
-      street(1.4, [[17, 15.6], [19, 29.4]]), // windmill - chapel
-      street(1.4, [[86, 17.6], [86, 25.4]]), // quarry - inn
-      street(1.4, [[18, 45.6], [15, 53]]), // chapel - cemetery, under the lych gate
-      street(1.4, [[14, 67.4], [16, 72.4]]), // cemetery - allotments
-      street(1.5, [[27.6, 79], [43.4, 80]]), // allotments - lakeside
-      street(1.6, [[52, 67.6], [52, 73.4]]), // market - lakeside
-      street(1.3, [[23.6, 61], [40.4, 62]]), // cemetery - market, the back lane
-      street(1.5, [[61.6, 62], [80.4, 54]]), // market - orchard
-      street(1.4, [[87, 38.6], [87, 47.4]]), // inn - orchard
-      street(1.4, [[84, 58.6], [81.5, 77.4]]), // orchard - the tower's foot
-      street(1.5, [[68.6, 80], [84.6, 76.6]]), // lakeside - the tower's foot
+      { ...walled(street(1.3, [[100.6, 32], [103, 32]], 'cave')), over: 14 }, // the grotto's mouths: to the village...
+      { ...walled(street(1.3, [[111, 32], [114.4, 32]], 'cave')), over: 14 }, // ...and to the farm
+      lane(1.6, [[52, 33.6], [52, 18.6]]), // square - watermill
+      lane(1.6, [[42.4, 42], [24.6, 40]]), // square - chapel
+      lane(1.6, [[61.6, 38], [76.4, 32]]), // square - inn
+      lane(1.5, [[61.6, 45], [69.4, 46]]), // square - school
+      lane(2, [[51, 49.6], [51, 56.4]]), // square - market
+      lane(1.5, [[45.4, 13], [25.6, 10]]), // watermill - windmill
+      lane(1.5, [[58.6, 13], [74.4, 10]]), // watermill - quarry
+      lane(1.4, [[17, 15.6], [19, 29.4]]), // windmill - chapel
+      lane(1.4, [[86, 17.6], [86, 25.4]]), // quarry - inn
+      lane(1.4, [[18, 45.6], [15, 53]]), // chapel - cemetery, under the lych gate
+      lane(1.4, [[14, 67.4], [16, 72.4]]), // cemetery - allotments
+      lane(1.5, [[27.6, 79], [43.4, 80]]), // allotments - lakeside
+      lane(1.6, [[52, 67.6], [52, 73.4]]), // market - lakeside
+      lane(1.3, [[23.6, 61], [40.4, 62]]), // cemetery - market, the back lane
+      lane(1.5, [[61.6, 62], [80.4, 54]]), // market - orchard
+      lane(1.4, [[61.6, 65.4], [68.4, 71]]), // market - smithy
+      lane(1.4, [[77.6, 73], [82, 74]]), // smithy - the tower's foot
+      lane(1.3, [[78.6, 48], [80.4, 49.4]]), // school - orchard
+      lane(1.4, [[87, 38.6], [87, 47.4]]), // inn - orchard
+      lane(1.4, [[84, 58.6], [81.5, 77.4]]), // orchard - the tower's foot
+      lane(1.5, [[68.6, 80], [84.6, 76.6]]), // lakeside - the tower's foot
+      lane(1.3, [[93.6, 32], [100.8, 32]], 0), // inn - grotto
+      lane(1.3, [[114, 32], [117, 39], [119, 42]], 0), // grotto - farm
+      lane(1.5, [[93.6, 56], [104, 52], [118.4, 47]]), // orchard - farm, through the gap
+      lane(1.4, [[79.6, 80.4], [85, 85.4], [100, 85.4], [116, 83], [134.8, 80]], 0.2), // the tower's foot - woods, along the shore
+      lane(1.4, [[127, 51.6], [124, 56], [124, 60]]), // farm - station, to the ramp up its platform...
+      lane(1.4, [[124, 60, 0], [128.4, 60, 0.9]], 0), // ...and up it
+      lane(1.4, [[138, 51, 0], [139, 54.6, 0], [139, 57.4, 0.9]], 0), // the steps up the back of it
+      lane(1.4, [[151.6, 60, 0], [147.6, 60, 0.9]], 0), // and the ramp at its far end, down to...
+      lane(1.4, [[151.6, 60], [155, 63], [155, 68], [147, 76]], 0), // ...the crossing, and over the line to the woods
+      lane(1.4, [[124, 60], [124, 69], [122, 82]], 0.2), // station - the shore path, past the buffers
+      lane(1.6, [[135.4, 43, 0], [146, 37, 1], [153, 28, 3.4], [153, 17, 6.4], [147, 12, 9], [145.4, 12, 9]], 0), // farm - castle, the track up its crag
+      lane(1.2, [[118, 27, 0], [119.6, 17, 4.6], [124, 12, 7.6], [128.4, 11, 9]], 0), // grotto - castle, the steep way up
+      lane(1.2, [[97, 86], [99, 101]], 0, 'bridge'), // the shore - the island, two boardwalks over the mere
+      lane(1.2, [[125, 86], [108.6, 106.6]], 0, 'bridge'),
+      // Landmarks on the field (flat land: the theme puts something solid on each)
+      land(rect('', 0, 13.5, -1, 7, 4.8)), // the windmill
+      land(rect('', 0, 55.4, 0, 10.6, 8.4)), // the watermill's house and wheel
+      land(rect('', 0, 73.4, 0, 5.2, 3)), // the lime kiln
+      land(oval('', 0, 90, 76, 6.9, 6.9)), // the beacon tower and its stair
+      land(rect('', 0, -1, 56, 5, 7)), // the mausoleum
+      land(rect('', 0, 1, 74, 4.5, 5)), // the shed
+      land(rect('', 0, 9, 25.4, 4, 3.6)), // the abbey's bell tower
+      land(rect('', 0, 64.6, 85, 4, 3)), // the boat on the bank
+      land(rect('', 0, 128, 33, 10, 7)), // the barn
+      land(rect('', 0, 129, 63, 22, 3.4)), // the train
+      land(rect('', 0, 125, 63, 2, 3.4)), // the buffers
+      land(rect('', 0, 152.6, 55, 3.6, 3.6)), // the signal box
       // The cliffs: limestone, in bays and buttresses, a step lower where the quarry has cut into them
       land(rect('', 0, 70, -6, 36, 6.6, 4.5)), // the quarry's lower bench...
       land(rect('', 0, 96.6, -6, 9, 26, 4.5)),
@@ -582,11 +641,51 @@ export const MAPS: Record<MapId, GameMap> = {
       land(oval('', 0, 52, -2.2, 7.5, 4.2, 16)), // round the falls
       land(oval('', 0, 40, -3.5, 9, 4.8, 16)),
       land(oval('', 0, 63, -4, 8, 5, 16)),
-      land(rect('', 0, 28, -60, 160, 54.5, 16)), // the north cliffs
-      land(oval('', 0, 103, 34, 4.5, 10, 14)),
-      land(oval('', 0, 104.5, 52, 5, 9.5, 14)),
-      land(rect('', 0, 106, -60, 80, 128, 14)), // the east cliffs
-      rect('', WATER, -60, 88, 260, 130, -0.4, 'water'), // the mere
+      land(rect('', 0, 106, -60, 8, 80, 14)), // the crag between the vales, out from the north cliffs...
+      land(oval('', 0, 107.5, 31, 8.5, 12.5, 14)), // ...the grotto under this end of it
+      land(oval('', 0, 107, 67, 5.5, 8, 12.5)), // and the rest of it, across the gap
+      land(oval('', 0, 137, 11.5, 16, 13.5, 9)), // the castle's crag
+      land(oval('', 0, 124, -4, 9, 5, 16)),
+      land(oval('', 0, 156, -3, 8, 6, 16)),
+      land(rect('', 0, 28, -60, 260, 54.5, 16)), // the north cliffs
+      land(oval('', 0, 165, 27, 5.5, 11, 14)),
+      land(oval('', 0, 166, 52, 4.6, 8, 14)),
+      land(oval('', 0, 165, 78, 5, 9, 14)),
+      land(rect('', 0, 163, -60, 130, 152, 14)), // the east cliffs...
+      land(oval('', 0, 173, 92, 9, 10, 14)), // ...down into the mere in steps, a stack off their end
+      land(oval('', 0, 166.5, 95, 5, 6.5, 9)),
+      land(oval('', 0, 168, 104, 4, 3.5, 5)),
+      land(oval('', 0, 160.5, 105, 1.7, 1.7, 6)),
+      rect('', WATER, -60, 88, 340, 160, -0.4, 'water'), // the mere
+      { ...rect('Hall', TRAIL, 1, 1, 162, 87, 0, 'field'), hills: HILLS },
+    ],
+    houses: [
+      [45.7, 29.9, 7, 5.8, 180, 2], [58.6, 29.9, 7.4, 5.8, 180, 3], // round the green: north...
+      [37.9, 36.1, 5.8, 5.8, 270, 3], [37.9, 47.1, 6.2, 5.8, 270, 2], // ...west...
+      [66.1, 51.2, 5.8, 5.6, 90, 2], [67.6, 29.2, 6.8, 5.4, 180, 2], // ...east...
+      [44.8, 53.1, 6.4, 4.4, 0, 2], [58, 53.1, 7.6, 4.4, 0, 2], // ...and between it and the market
+      [35.9, 57.1, 5.4, 5.8, 270, 2], [35.9, 67.1, 5.8, 5.8, 270, 3], [44.6, 71.8, 6.6, 4.8, 0, 2], // round the market
+      [46.1, 23, 5.8, 5.6, 270, 1], [58, 22.8, 6, 5.6, 90, 2], // up the lane to the watermill
+      [31.2, 35.2, 6, 5.2, 180, 1], [31.4, 46.4, 6.4, 5.4, 0, 2], // along the lane to the abbey
+      [73.4, 62.7, 6.6, 5.2, 0, 1], // on the orchard lane
+      [123.4, 36.8, 7.6, 5.8, 180, 2], // the farmhouse
+      [132.8, 54.2, 7, 4.4, 180, 1], // the station house, its front on the platform
+    ],
+    gates: [
+      [26.5, 14], [15, 16.5], [7.5, 9], // the windmill's yard
+      [46.5, 18], [58, 17.6], // the watermill's
+      [12.5, 43], [25.5, 35.5], // breaches in the abbey's walls
+      [7, 66.4], [21.8, 54], // the churchyard
+      [83, 46.5], [94.5, 49], [88, 59.5], // the orchard
+      [28.5, 75], [10, 84.5], [5.5, 82], // the allotments
+    ],
+    woods: [
+      [141, 78, 25, 11, 0.8], // round the burners' camp
+      [157, 26, 7, 10, 0.5], [118, 12, 7, 12, 0.5], // under the castle's crag
+      [5, 33, 6, 12, 0.55], [28, 70, 8, 5, 0.45], [70, 20, 8, 4, 0.45], // copses round the village
+      [100, 108, 10, 8, 0.3], // the island
+      [97, 66, 4, 6, 0.6],
+      [160, 64.9, 8, 2.8, 0], // the line, to its tunnel
     ],
     // Village work, each game what the job really is. No card swipes or crank wheels (the fiddly ones). The team
     // tasks' halves are neighbours (a short walk, not across the valley); the chains are a walk with something in hand.
@@ -615,6 +714,24 @@ export const MAPS: Record<MapId, GameMap> = {
       { room: 'Lakeside', name: 'Fill the lantern on the jetty', game: 'fuel', x: 57, z: 95.6 },
       { room: 'Lookout', name: 'Spot the balloon through the telescope', game: 'aim', x: 86.6, z: 76 },
       { room: 'Lookout', name: 'Light the beacon fire', game: 'stoke', x: 90, z: 72.8, visual: 'beacon' },
+      { room: 'Stones', name: 'Match the marks on the standing stones', game: 'glyphs', x: 32, z: 17.8 },
+      { room: 'Stones', name: 'Read the riddle on the fallen stone', game: 'riddle', x: 28.6, z: 25 },
+      { room: 'School', name: 'Read the safe code off the blackboard', game: 'readout', x: 72, z: 42.6, duo: "Open the smith's safe" },
+      { room: 'School', name: 'Put the class register in order', game: 'order', x: 76, z: 49.4 },
+      { room: 'Smithy', name: "Open the smith's safe", game: 'keypad', x: 72, z: 75.4, duo: 'Read the safe code off the blackboard' },
+      { room: 'Smithy', name: 'Work the forge bellows', game: 'stoke', x: 73, z: 68.6 },
+      { room: 'Farm', name: 'Fill the horse trough', game: 'pump', x: 120, z: 51.4 },
+      { room: 'Farm', name: 'Hold the gate while the sheep come in', game: 'hold', x: 130, z: 41.6 },
+      { room: 'Station', name: 'Signal the up train on the block bell', game: 'simon', x: 143, z: 57.6 },
+      { room: 'Station', name: 'Set the points for the siding', game: 'switches', x: 145, z: 62.4 },
+      { room: 'Castle', name: "Clean the moss off the founders' stone", game: 'scrub', x: 137, z: 5.6 },
+      { room: 'Castle', name: "Turn the constable's key to the treasury", game: 'key', x: 130, z: 17.4, duo: "Turn the smugglers' key to the treasury" },
+      { room: 'Grotto', name: "Turn the smugglers' key to the treasury", game: 'key', x: 107, z: 36, duo: "Turn the constable's key to the treasury" },
+      { room: 'Grotto', name: 'Chip a geode out of the grotto wall', game: 'chisel', x: 107, z: 28 },
+      { room: 'Woods', name: 'Draw a can of pine tar', game: 'pump', x: 145, z: 82, next: "Tar the old ferry's hull", carry: 'canister' },
+      { room: 'Woods', name: 'Keep the charcoal kiln burning', game: 'stoke', x: 142, z: 75 },
+      { room: 'Island', name: "Tar the old ferry's hull", game: 'fuel', x: 105, z: 111 },
+      { room: 'Island', name: 'Lift the gate on the eel trap', game: 'sluice', x: 93, z: 110 },
     ],
     riddles: [
       { room: 'Chapel', text: 'No roof and no monks, yet the faithful still come: only the ivy kneels at the altar.' },
@@ -628,6 +745,15 @@ export const MAPS: Record<MapId, GameMap> = {
       { room: 'Windmill', text: 'Four arms and no hands, I turn all day in the wind on the edge of the meadow.' },
       { room: 'Orchard', text: 'Apples on the boughs and bees in their boxes, humming in the grass.' },
       { room: 'Lakeside', text: 'Boats on the shingle and willows in the water, where the jetty runs out over the mere.' },
+      { room: 'Stones', text: 'Older than the abbey and the mill, we stand in a ring on the hill and have never once danced.' },
+      { room: 'School', text: 'Chalk and slates and a bell at nine: half the valley learned its letters in me.' },
+      { room: 'Smithy', text: 'Iron goes in cold and comes out ringing, and every horse in the valley knows my door.' },
+      { room: 'Farm', text: 'Hens in the yard and hay to the rafters, and I am up before the sun.' },
+      { room: 'Station', text: 'The iron road ends here, and the kettle on wheels sits and sighs.' },
+      { room: 'Castle', text: 'I kept two valleys safe for five hundred years, and now only the jackdaws keep me.' },
+      { room: 'Grotto', text: 'Walk in under the hill, where the walls glitter and the water drips in the dark.' },
+      { room: 'Woods', text: 'Smoke among the trees and nothing on fire: we burn it slow, and we burn it black.' },
+      { room: 'Island', text: 'Two ways over the planks to me, or else you would have to swim.' },
     ],
     vents: [ // the old drains and culverts
       { room: 'Square', x: 60.5, z: 35.5 },
@@ -641,6 +767,15 @@ export const MAPS: Record<MapId, GameMap> = {
       { room: 'Orchard', x: 92.5, z: 57.5 },
       { room: 'Allotments', x: 26.5, z: 73.5 },
       { room: 'Lakeside', x: 47.5, z: 77.5 },
+      { room: 'Stones', x: 35.5, z: 19.5 },
+      { room: 'School', x: 69.5, z: 49.5 },
+      { room: 'Smithy', x: 77.5, z: 68.5 },
+      { room: 'Farm', x: 135.5, z: 50.5 },
+      { room: 'Station', x: 128.5, z: 62.5 },
+      { room: 'Castle', x: 144.5, z: 16.5 },
+      { room: 'Grotto', x: 103.5, z: 30.5 },
+      { room: 'Woods', x: 137.5, z: 81.5 },
+      { room: 'Island', x: 100.5, z: 113.5 },
     ],
     fixes: [
       { kind: 'lights', room: 'Inn', name: 'Reset the lamp switches', game: 'switches', x: 93.2, z: 37 },
@@ -729,11 +864,22 @@ function leg(path: number[][], i: number, x: number, z: number) {
   return [Math.hypot(ax + t * dx - x, az + t * dz - z), ay + t * (by - ay)] as const
 }
 export const covers = (a: Area, x: number, z: number) =>
-  a.path ? near(a.path, x, z).d <= a.r!
+  x < a.x || z < a.z || x > a.x + a.w || z > a.z + a.d ? false
+  : a.path ? near(a.path, x, z).d <= a.r!
   : a.oval ? ((x - a.x - a.w / 2) / (a.w / 2)) ** 2 + ((z - a.z - a.d / 2) / (a.d / 2)) ** 2 <= 1
   : x >= a.x && x < a.x + a.w && z >= a.z && z < a.z + a.d
-// An area's floor (or surface) height at a point: flat, or along the trail.
-export const height = (a: Area, x: number, z: number) => (a.path ? near(a.path, x, z).y : a.y)
+// An area's floor (or surface) height at a point: flat, or along the trail, and up over any hills.
+export const height = (a: Area, x: number, z: number) => (a.path ? near(a.path, x, z).y : a.y) + (a.hills ? rise(a.hills, x, z) : 0)
+function rise(hills: number[][], x: number, z: number) {
+  let y = 0
+  for (const [hx, hz, r, R, h] of hills) {
+    const d = Math.hypot(x - hx, z - hz)
+    if (d >= R) continue
+    const t = Math.min(1, (R - d) / (R - r))
+    y += h * t * t * (3 - 2 * t)
+  }
+  return y
+}
 
 export type Grid = ReturnType<typeof makeGrid>
 const grids = new WeakMap<GameMap, Grid>()
@@ -751,5 +897,67 @@ function makeGrid(m: GameMap) {
     const a = at(Math.floor(x), Math.floor(z))
     return a && height(a, x, z)
   }
-  return { W, D, cell, at, h }
+  const field = m.areas.find(a => a.kind === 'field')
+  return { W, D, cell, at, h, ...(field ? stand(m, field, cells, W, D) : { stands: () => undefined, plants: [] }) }
+}
+
+// What stands on a field, in its cells: they stop being floor (the ground carries on under them), so nobody (no bot
+// either) walks through. Houses and their front gardens; walls along the edges of the floors that have them; trees and
+// bushes, with room to walk between any two. Worked out from the map alone, so it's the same for everyone.
+export type Stands = 'house' | 'wall' | 'tree'
+export interface Plant { x: number; z: number; tree: boolean; wood: boolean } // tree: or a bush; wood: one of a wood's
+const noise = (x: number, z: number, k: number) => {
+  let n = Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(k, 1442695041)
+  n = Math.imul(n ^ (n >>> 13), 1274126177)
+  return ((n ^ (n >>> 16)) >>> 0) / 2 ** 32
+}
+function stand(m: GameMap, field: Area, cells: (Area | undefined)[], W: number, D: number) {
+  const what = new Map<number, Stands>()
+  const ground: Area = { ...field, name: '', kind: 'land' }
+  const open = (x: number, z: number) => x >= 0 && z >= 0 && x < W && z < D && cells[x + z * W] === field
+  const round = (x: number, z: number, r: number, f: (x: number, z: number) => boolean | undefined) => {
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if ((dx || dz) && f(x + dx, z + dz)) return true
+    return false
+  }
+  const each = (f: (x: number, z: number) => Stands | false | undefined) => {
+    const put: [number, Stands][] = []
+    for (let z = 0; z < D; z++)
+      for (let x = 0; x < W; x++) {
+        const s = open(x, z) && f(x, z)
+        if (s) put.push([x + z * W, s])
+      }
+    for (const [c, s] of put) (cells[c] = ground), what.set(c, s)
+  }
+  const houses = (m.houses ?? []).map(([x, z, w, d, facing]) => ({ x, z, w, d, c: Math.cos((facing * Math.PI) / 180), s: Math.sin((facing * Math.PI) / 180) }))
+  each((x, z) => {
+    for (const o of houses) {
+      const dx = x + 0.5 - o.x, dz = z + 0.5 - o.z, u = dx * o.c - dz * o.s, v = dx * o.s + dz * o.c // v: back from its front
+      if (Math.abs(u) < o.w / 2 + 0.55 && v < o.d / 2 + 0.55 && v > -o.d / 2 - 1.3) return 'house'
+    }
+  })
+  const gate = (x: number, z: number) => m.gates?.some(([gx, gz]) => Math.hypot(x + 0.5 - gx, z + 0.5 - gz) < 1.8)
+  each((x, z) => {
+    const by = (nx: number, nz: number) => {
+      const a = nx < 0 || nz < 0 || nx >= W || nz >= D ? undefined : cells[nx + nz * W]
+      return !!a?.walled && isFloor(a) && (a.walled === 1 ? !gate(x, z) : noise(Math.floor(x / 5), Math.floor(z / 5), 1) < a.walled)
+    }
+    return !rise(field.hills ?? [], x + 0.5, z + 0.5) && round(x, z, 1, by) && 'wall'
+  })
+  // Trees and bushes: one to a 3 m square at most, off the middle of it
+  const plants: Plant[] = []
+  const keep = [...m.stations, ...m.fixes, ...m.vents, ...m.screens, ...(m.gates ?? []).map(([x, z]) => ({ x, z }))]
+  for (let j = 0; j < D; j += 3)
+    for (let i = 0; i < W; i += 3) {
+      const x = i + Math.floor(noise(i, j, 2) * 3), z = j + Math.floor(noise(i, j, 3) * 3)
+      if (!open(x, z) || round(x, z, 1, (a, b) => !open(a, b)) || keep.some(p => Math.hypot(p.x - x - 0.5, p.z - z - 0.5) < 3)) continue
+      const shares = (m.woods ?? []).filter(([wx, wz, rx, rz]) => ((x + 0.5 - wx) / rx) ** 2 + ((z + 0.5 - wz) / rz) ** 2 < 1).map(w => w[4])
+      if (shares.includes(0)) continue
+      const wood = Math.max(0, ...shares)
+      const n = noise(i, j, 4), tree = n < (wood || 0.035)
+      if (!tree && n > (wood || 0.035) + 0.04) continue
+      cells[x + z * W] = ground
+      what.set(x + z * W, 'tree')
+      plants.push({ x: x + 0.5, z: z + 0.5, tree, wood: tree && wood > 0 })
+    }
+  return { stands: (x: number, z: number) => (x < 0 || z < 0 || x >= W ? undefined : what.get(x + z * W)), plants }
 }

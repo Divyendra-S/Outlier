@@ -56,7 +56,7 @@ Every light in the scene is evaluated in the shader of every lit material.
   `world/kit.ts`, and bloom makes it read as light. Add a real light only where a room needs lighting.
 - Maps have 12–19 point lights now. Don't push that much higher.
 - The jungle and the town have none: their room lights and fires are `lamps()` in their shaders (`paintLights()` in `world/painted.ts`,
-  `shade` on the theme), up to 32 (the town uses 15, the jungle 12), read back from the same `PointLight` objects each frame (so `main.ts` dims and
+  `shade` on the theme), up to 32 (the town uses 27, the jungle 12), read back from the same `PointLight` objects each frame (so `main.ts` dims and
   flickers them as usual) but never added to the scene. A new light on those maps goes in that list, not into the scene.
 
 ### Shaders and materials
@@ -101,13 +101,26 @@ zero-length vector.
   (their shadows survive a redraw), and show cheap stand-ins in their place so the sky doesn't show through. Use
   layers for this, not `visible = false`: a hidden mesh drops out of the next shadow redraw.
 - The town has no fog (`sight` on its map in `shared/maps.ts`; only "lights out" brings one in), so most of it is in
-  view from the green, its trees in full: about 850k triangles a frame, 1.2 ms more than with the fog. Nothing there is
+  view from the green, its trees in full: 0.7–1.05M triangles a frame. Nothing there is
   hidden by distance, so check what you add from across the map, and from the lookout.
 - Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
 - Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group
   (textures, materials, render targets) has to be disposed on a map change too.
-- Moon and the town are the heaviest maps (about 620 and 800 meshes, 300 and 345 shadow casters; most of the town's
+- Moon and the town are the heaviest maps (about 620 and 980 meshes, 300 and 460 shadow casters; most of the town's
   are its woods' tiles and their stand-ins). Test on both.
+
+### The town's open ground
+
+The town is open: its last area (`kind: 'field'`, named Hall) makes floor of all the ground nothing else takes. What
+stands on it is data in `shared/maps.ts` (`houses`, `gates`, `woods`, lane walls, `hills`), and `grid()` works out from
+that alone which cells are blocked (`stands`) and where each tree grows (`plants`). The server, the bots, the 3D world
+and the minimap all read the same answer, so nobody walks through a house on one screen that's there on another.
+
+- Put a house, wall or tree there, not just in `town.ts`: what's only drawn isn't in the bots' way.
+- Small solid props (`solid()` in `world/vale.ts`, where the outlying places are built) do block players but not bots:
+  keep them off the lanes and don't close a gap with one.
+- `maps.test.ts` checks that all the ground can be reached and that no house overlaps a place.
+- The sun's shadow map is 3072 px for a map this size (`big` in `world.ts`), 2048 for the others.
 
 ### Per-frame code
 

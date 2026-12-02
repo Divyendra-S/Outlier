@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { mainRects, type Area } from '../../../shared/maps'
+import { height, mainRects, type Area } from '../../../shared/maps'
 import { nature } from '../sound'
 import { balloon } from './balloon'
 import { meadow } from './grass'
 import { CAVE_H, canvasTexture, glow, hash, instances, seeded, skybox, slats, tiled, type Kit, type Theme } from './kit'
 import { dabCrown, dabMaterial, paintLights } from './painted'
 import { Builder, LOOK, fence, house, lookMaterial, pieceMaterial, townUniforms } from './pieces'
+import { vale } from './vale'
 
 type P = [number, number]
 type XYZ = [number, number, number]
@@ -18,7 +19,6 @@ const SUN = new THREE.Vector3(-0.5, 0.42, 0.76).normalize() // low in the south-
 const SUNLIGHT = new THREE.Color(0xffefd8).multiplyScalar(3)
 const LOW_AIR = new THREE.Color(0.86, 0.94, 0.86) // the haze low down, against the meadows and woods: a little greener (painted.ts)
 const IRON = '#2a2c2c'
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const FLOWERS = ['#e8506a', '#f2c84a', '#f4f0f0', '#c86ad8', '#f08a3a', '#5a8ae8']
 const smooth = THREE.MathUtils.smoothstep
 // value noise, 0 to 1, about a unit across
@@ -30,13 +30,19 @@ const vnoise = (x: number, z: number) => {
   const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1)
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
-// The village: houses stand round the green and the market and along the lanes near them. Past it the lanes are field
-// tracks between dry-stone walls and hedgerows, and the meadows are open.
+// The village: hedges and cobbles round the green and the market. Past it the lanes are field tracks between stretches
+// of dry-stone wall and hedgerow.
 const village = (x: number, z: number) => Math.hypot(x - 52, z - 42) < 23 || Math.hypot(x - 51, z - 62) < 16
-// The rooms houses front onto. No house stands within 3 cells of the others.
-const STREET = new Set(['Hall', 'Square', 'Market'])
-// What stands along a room's edge where no house fronts it
-const DRESS: Record<string, string> = { Square: 'railing', Market: 'railing', Windmill: 'rails', Orchard: 'rails', Allotments: 'picket', Chapel: 'chapel', Cemetery: 'cemetery', Watermill: 'drystone', Lakeside: 'reeds' }
+// What stands along a room's edge
+const DRESS: Record<string, string> = { Windmill: 'rails', Orchard: 'rails', Allotments: 'picket', Chapel: 'chapel', Cemetery: 'cemetery', Watermill: 'drystone', Lakeside: 'reeds', Island: 'reeds', Castle: 'castle', Grotto: 'none' }
+// The rooms under a roof of their own: their walls outside (the ground floor; over it, boards, plaster or more stone), the
+// roof's tiles
+const HALLS: Record<string, { low: string; up: number; upper: string; beams?: string; tiles: string; ridge: string }> = {
+  Inn: { low: '#a49a86', up: LOOK.plaster, upper: '#e8decb', beams: '#4a3322', tiles: '#8a4a30', ridge: '#6e3a26' },
+  School: { low: '#b4a88e', up: LOOK.brick, upper: '#9a5a44', tiles: '#5a6068', ridge: '#484e56' },
+  Smithy: { low: '#8e877a', up: LOOK.boards, upper: '#5e4c3a', beams: '#3a2c20', tiles: '#6a4a38', ridge: '#523828' },
+}
+const boarded = (a: Area) => a.kind === 'bridge' && !(a.path ?? [[0, 0, a.y]]).some(p => p[2] > 1) // a jetty or a boardwalk, not the tower
 // A frame turned by yaw about (x, z): local (u, y, v) to the world, its front toward -v (as house() turns its own)
 const frame = (x: number, z: number, yaw: number) => {
   const c = Math.cos(yaw), s = Math.sin(yaw)
@@ -50,8 +56,11 @@ const frame = (x: number, z: number, yaw: number) => {
 // them field tracks between dry-stone walls and hedgerows, wildflowers in the grass. Each place its own: the market
 // cross and the fountain, the windmill, the watermill under the falls, the quarry cut into the cliffs, the abbey ruin
 // and its churchyard, the inn, the orchard and its hives, the allotments, the lakeside and its jetty, and the old beacon
-// tower over the mere, from whose top the whole valley shows.
-export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, colliders, spots, rng }: Kit): Theme {
+// tower over the mere, from whose top the whole valley shows. The rest is vale.ts: the stone circle, the school, the
+// smithy, and the next vale's farm, station, castle, grotto, woods and island.
+// The meadows are floor (the map's field). Where its houses, walls and trees stand is the map's too (shared/maps.ts
+// stands, plants): the same for the server and its bots. They're only drawn here.
+export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, group, colliders, spots, rng }: Kit): Theme {
   const vr = seeded(4242) // for what's only looked at: the same village on every screen
   const R = (a: number, b: number) => a + vr() * (b - a)
   const pick = <T,>(a: readonly T[]) => a[Math.floor(vr() * a.length)]
@@ -89,12 +98,24 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     Cemetery: turf,
     Orchard: turf,
     Lakeside: turf,
+    Stones: turf,
+    School: lookMaterial(LOOK.boards, '#8a6a4a'),
+    Smithy: lookMaterial(LOOK.paving, '#6e675c'),
+    Grotto: lookMaterial(LOOK.earth, '#7e8684'),
+    Farm: lookMaterial(LOOK.earth, '#8e7656'),
+    Castle: lookMaterial(LOOK.paving, '#9c968a'),
+    Station: lookMaterial(LOOK.paving, '#a8a294'),
+    Woods: lookMaterial(LOOK.earth, '#6a5a42'),
+    Island: turf,
   }
-  const deck = lookMaterial(LOOK.boards, '#7a6448') // the jetty
+  const deck = lookMaterial(LOOK.boards, '#7a6448') // the jetty, the boardwalks
   const cliff = lookMaterial(LOOK.rock, '#b4ac98')
   const cut = lookMaterial(LOOK.rock, '#d2cab4') // the quarry's faces, freshly cut
   const bank = lookMaterial(LOOK.rock, '#8a8474')
-  const limewash = lookMaterial(LOOK.stone, '#d8d0c0') // the inn's walls inside, and over its doors outside
+  const limewash = lookMaterial(LOOK.stone, '#d8d0c0') // the inn's and the school's walls inside
+  const sooty = lookMaterial(LOOK.stone, '#7e7468') // the smithy's
+  const damp = lookMaterial(LOOK.rock, '#7c8684') // the grotto's
+  const FRONTS = Object.fromEntries(Object.entries(HALLS).map(([name, S]) => [name, lookMaterial(S.up, S.upper)])) // over the halls' doors, outside
   const ceiling = lookMaterial(LOOK.boards, '#8a6a4a')
   // Water: clear and green-blue, the sky in it at a glance (the backdrop is its reflection: no extra pass), ripples
   // drifting in its normals. A normal map that tiles: the slope of a sum of waves with whole numbers of crests across.
@@ -127,74 +148,34 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   const solids: THREE.BufferGeometry[] = []
   const solid = (x: number, z: number, w: number, d: number, hh: number, yaw = 0, y = 0) => void solids.push(new THREE.BoxGeometry(w, hh, d).rotateY(yaw).translate(x, y + hh / 2, z))
 
-  // ---- The plan round the floors, out past the grid: what's taken by houses and landmarks, what's near a house, and
-  // where no house may stand. Cells (i, j) from -margin.
+  // ---- The plan round the floors, out past the grid. Cells (i, j) from -margin. Steps (4-way) from each to the nearest
+  // anything (floor, water, cliff), up to 60.
   const GW = W + 2 * margin, GD = D + 2 * margin, N = GW * GD
   const idx = (i: number, j: number) => (i < -margin || j < -margin || i >= W + margin || j >= D + margin ? -1 : i + margin + (j + margin) * GW)
-  const taken = new Uint8Array(N) // 1: a house or landmark stands on it; 2: a front garden
-  const near = new Uint8Array(N) // a house's roof is close: no tree
-  const banned = new Uint8Array(N)
-  const isLand = (i: number, j: number) => idx(i, j) >= 0 && !cell(i, j) // open ground: no floor, water or cliff
-  // Every cell under a rectangle (w along its u, d along v, turned by yaw), padded round it and more in front (-v).
-  // Stops at the first cell `f` says no to.
-  const over = (cx: number, cz: number, w: number, d: number, yaw: number, pad: number, front: number, f: (i: number, j: number) => boolean | void) => {
-    const c = Math.cos(yaw), s = Math.sin(yaw), su = w + 2 * pad, sv = d + pad + front, nu = Math.ceil(su / 0.5), nv = Math.ceil(sv / 0.5)
-    for (let a = 0; a <= nu; a++)
-      for (let b = 0; b <= nv; b++) {
-        const uu = -w / 2 - pad + (su * a) / nu, vv = -d / 2 - front + (sv * b) / nv
-        if (f(Math.floor(cx + uu * c + vv * s), Math.floor(cz - uu * s + vv * c)) === false) return false
-      }
-    return true
-  }
-  const reserve = (x0: number, z0: number, x1: number, z1: number) => {
-    for (let j = Math.floor(z0); j < Math.ceil(z1); j++)
-      for (let i = Math.floor(x0); i < Math.ceil(x1); i++) {
-        const k = idx(i, j)
-        if (k >= 0) (taken[k] = 1), (near[k] = 1)
-      }
-  }
-  for (let j = 0; j < D; j++)
-    for (let i = 0; i < W; i++) {
-      const a = at(i, j)
-      if (!a || (STREET.has(a.name) && a.kind !== 'bridge')) continue
-      for (let dj = -3; dj <= 3; dj++)
-        for (let di = -3; di <= 3; di++) {
-          const k = idx(i + di, j + dj)
-          if (k >= 0) banned[k] = 1
-        }
-    }
-  // The landmarks' ground, before any house or tree takes it
-  for (const r of [
-    [13.5, -3.5, 20.5, 3.8], // the windmill
-    [57.6, 0.6, 66, 8.4], // the watermill's house and wheel
-    [73.4, -0.5, 78.6, 3], // the lime kiln
-    [82, 68, 98, 84], // the beacon tower and its stair
-    [-1, 56, 5, 63], [1, 73.5, 5.5, 79], [9, 25.5, 13, 29.2], [65.4, 84.4, 67.4, 88.4], // the mausoleum, the shed, the bell tower, the boat on the bank
-  ]) reserve(r[0], r[1], r[2], r[3])
-  // Steps (4-way) from each cell to the nearest floor, up to 12; and to the nearest anything (floor, water, cliff), up to 60
-  const bfs = (from: (i: number, j: number) => boolean, cap: number) => {
-    const d = new Uint8Array(N).fill(255), queue: number[] = []
-    for (let j = -margin; j < D + margin; j++) for (let i = -margin; i < W + margin; i++) if (from(i, j)) (d[idx(i, j)] = 0), queue.push(i, j)
+  const away = new Uint8Array(N).fill(255)
+  {
+    const queue: number[] = []
+    for (let j = -margin; j < D + margin; j++) for (let i = -margin; i < W + margin; i++) if (cell(i, j)) (away[idx(i, j)] = 0), queue.push(i, j)
     for (let q = 0; q < queue.length; q += 2) {
-      const i = queue[q], j = queue[q + 1], s = d[idx(i, j)]
-      if (s >= cap) continue
-      for (const [di, dj] of SIDES) {
+      const i = queue[q], j = queue[q + 1], s = away[idx(i, j)]
+      if (s >= 60) continue
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const k = idx(i + di, j + dj)
-        if (k >= 0 && d[k] > s + 1) (d[k] = s + 1), queue.push(i + di, j + dj)
+        if (k >= 0 && away[k] > s + 1) (away[k] = s + 1), queue.push(i + di, j + dj)
       }
     }
-    return d
   }
-  const dist = bfs((i, j) => !!at(i, j), 12)
-  const away = bfs((i, j) => !!cell(i, j), 60)
 
   // ---- The lie of the land (the theme's relief, which world.ts lifts open ground by): level for a few metres round
   // everything (floors, water, the cliffs' feet: the kit's rule), then rolling up into hills, higher to the west.
-  // Worked out at every grid corner once.
+  // Worked out at every grid corner once; and the field's own hills with it.
   const CW = GW + 1
-  const lift = new Float32Array(CW * (GD + 1))
+  const lift = new Float32Array(CW * (GD + 1)), swell = new Float32Array(CW * (GD + 1))
+  const field = m.areas.find(a => a.kind === 'field')!
   for (let j = -margin; j <= D + margin; j++)
     for (let i = -margin; i <= W + margin; i++) {
+      const q = i + margin + (j + margin) * CW
+      swell[q] = height(field, i, j)
       let d = 255
       for (const [a, b] of [[i - 1, j - 1], [i, j - 1], [i - 1, j], [i, j]]) {
         const k = idx(a, b)
@@ -202,68 +183,36 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
       }
       if (d < 5) continue
       const roll = 1.6 + 4.6 * vnoise(i * 0.021 + 3.1, j * 0.021 + 0.7) + 1.8 * vnoise(i * 0.07 + 9, j * 0.07)
-      lift[i + margin + (j + margin) * CW] = smooth(d, 5, 30) * (roll + 9 * smooth(-i + 0.35 * j, -10, 55))
+      lift[q] = smooth(d, 5, 30) * (roll + 9 * smooth(-i + 0.35 * j, -10, 55))
     }
-  const relief = (x: number, z: number) => {
-    const i = Math.round(x), j = Math.round(z)
-    return i < -margin || j < -margin || i > W + margin || j > D + margin ? 0 : lift[i + margin + (j + margin) * CW]
-  }
+  const corner = (of: Float32Array, i: number, j: number) => (i < -margin || j < -margin || i > W + margin || j > D + margin ? 0 : of[i + margin + (j + margin) * CW])
+  const relief = (x: number, z: number) => corner(lift, Math.round(x), Math.round(z))
   // The ground's height anywhere: a floor's, the water's or a cliff's top, or open ground (as world.ts draws it)
   const groundAt = (x: number, z: number) => {
     const i = Math.floor(x), j = Math.floor(z), a = cell(i, j)
-    if (a) return h(x, z) ?? a.y
-    const fx = x - i, fz = z - j
-    return relief(i, j) * (1 - fx) * (1 - fz) + relief(i + 1, j) * fx * (1 - fz) + relief(i, j + 1) * (1 - fx) * fz + relief(i + 1, j + 1) * fx * fz
+    if (a && (!a.hills || a.path)) return h(x, z) ?? a.y
+    const of = a ? swell : lift, fx = x - i, fz = z - j
+    return corner(of, i, j) * (1 - fx) * (1 - fz) + corner(of, i + 1, j) * fx * (1 - fz) + corner(of, i, j + 1) * (1 - fx) * fz + corner(of, i + 1, j + 1) * fx * fz
   }
 
-  // ---- Houses: round the green and the market and along the lanes near them, each fronting the floor, the door onto
-  // it, a garden's width back from it. All lived in: lamps by the doors, flowers in the window boxes.
+  // ---- The houses, where the map has them, all lived in: lamps by the doors, flowers in the window boxes and (below)
+  // the front gardens
   const doorLamps: THREE.Vector3[] = []
-  const order = walls.slice()
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(vr() * (i + 1))
-    ;[order[i], order[j]] = [order[j], order[i]]
-  }
-  const [sx, sz] = mid(room('Square')), [mx, mz] = mid(room('Market'))
-  for (const s of order) {
-    if (!village(s.x + 0.5, s.z + 0.5) || banned[idx(s.x, s.z)] || taken[idx(s.x, s.z)]) continue
-    const ang = Math.round(Math.atan2(s.away[1], s.away[0]) / (Math.PI / 4)) * (Math.PI / 4)
-    const ax = Math.cos(ang), az = Math.sin(ang) // away from the floor
-    let edge = 0 // back to the floor's edge
-    while (edge < 1.5 && !at(Math.floor(s.x + 0.5 - ax * edge), Math.floor(s.z + 0.5 - az * edge))) edge += 0.05
-    if (edge >= 1.5) continue
-    const yaw = Math.atan2(ax, az), busy = Math.hypot(s.x - sx, s.z - sz) < 16 || Math.hypot(s.x - mx, s.z - mz) < 12
-    for (const w of [R(7, 9), R(5.6, 7), 4.8]) {
-      const d = R(5.2, 7), set = R(0.85, 1.3), k = set - edge + d / 2
-      const cx = s.x + 0.5 + ax * k, cz = s.z + 0.5 + az * k
-      if (!over(cx, cz, w, d, yaw, 0.3, 0.85, (i, j) => isLand(i, j) && !taken[idx(i, j)] && !banned[idx(i, j)])) continue
-      over(cx, cz, w, d, yaw, 0.6, 0.6, (i, j) => void (taken[idx(i, j)] = 1))
-      const gv = -d / 2 - (set + 0.5) / 2 // its front garden, to the floor
-      over(cx + Math.sin(yaw) * gv, cz + Math.cos(yaw) * gv, w, set + 0.5, yaw, 0, 0, (i, j) => {
-        const q = idx(i, j)
-        if (q >= 0 && !taken[q]) taken[q] = 2
-      })
-      over(cx, cz, w, d, yaw, 2.4, 2.4, (i, j) => {
-        const q = idx(i, j)
-        if (q >= 0) near[q] = 1
-      })
-      let g = Infinity // it stands on the lowest of its ground (its plinth goes down to it)
-      over(cx, cz, w, d, yaw, 0, 0, (i, j) => void (g = Math.min(g, groundAt(i + 0.5, j + 0.5))))
-      house(B, doorLamps, vr, cx, cz, w, d, -yaw / (Math.PI / 2), g, busy ? (vr() < 0.5 ? 3 : 2) : vr() < 0.3 ? 1 : 2, 'lived')
-      break
-    }
-  }
+  const [mx, mz] = mid(room('Market'))
+  for (const [x, z, w, d, facing, floors] of m.houses!) house(B, doorLamps, vr, x, z, w, d, -facing / 90, 0, floors, 'lived')
 
-  // ---- What stands along the floor's edge where no house fronts it. The edges are chained into straight runs (the same
+  // ---- What stands along the floor's edge. The edges are chained into straight runs (the same
   // way, the same room, the same dressing), so a wall's courses carry on along it.
   type Seg = Kit['edges'][number] & { kind: string }
   const kindOf = (e: Kit['edges'][number]) => {
     const cxm = (e.a[0] + e.b[0]) / 2, czm = (e.a[1] + e.b[1]) / 2
-    const i = Math.floor(cxm - e.n[0] * 0.5), j = Math.floor(czm - e.n[1] * 0.5)
-    if (e.area.kind === 'cave') return 'inn'
-    if (e.area.kind === 'bridge') return e.area.name === 'Lakeside' ? 'jetty' : 'parapet'
-    if (cell(i, j)?.kind === 'water') return 'bank'
-    if (taken[idx(i, j)]) return 'kerb' // a house's garden, or a landmark: it's wall enough
+    const i = Math.floor(cxm - e.n[0] * 0.5), j = Math.floor(czm - e.n[1] * 0.5), c = cell(i, j), s = stands(i, j)
+    if (e.area.kind === 'cave') return HALLS[e.area.name] ? 'hall' : 'none'
+    if (e.area.kind === 'bridge') return boarded(e.area) ? 'jetty' : 'parapet'
+    if (c?.kind === 'water') return e.area.name === 'Watermill' || c.oval && c.z < 20 ? 'bank' : 'reeds'
+    if (e.area.kind === 'field') return !c ? 'drystone' : c.kind === 'land' && c.y > 1 ? 'scree' : 'none' // out at the parish's edge, or under a cliff; what stands on it is dressed from its other side
+    if (e.area.name === 'Castle') return 'castle'
+    if (s === 'house' || (c?.kind === 'land' && !s)) return e.area.name === 'Station' || (c && c.y > 1 && e.area.name !== 'Quarry') ? 'none' : 'kerb' // a house's garden, a landmark: it's wall enough
     if (e.area.name === 'Hall') return village(cxm, czm) ? 'hedge' : hash(Math.floor(cxm / 9), Math.floor(czm / 9)) < 0.55 ? 'drystone' : 'hedgerow'
     return DRESS[e.area.name] ?? 'kerb'
   }
@@ -321,6 +270,33 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     const { a, b, n, ya, yb } = r, yaw = yawOf(a, b), L = Math.hypot(b[0] - a[0], b[1] - a[1])
     const foot = r.out - 0.2
     switch (r.kind) {
+      case 'scree': // what's come off the cliffs, at their foot
+        every(r, 1.5, (x, z) => {
+          if (vr() < 0.55) return
+          const k = R(0.3, 0.9), o = R(-0.1, 0.45)
+          B.shape(LOOK.rock, pick(['#b4ac98', '#a8a08c', '#beb6a2']), new THREE.DodecahedronGeometry(k, 0).scale(1, R(0.5, 0.8), 1), x + n[0] * (o - k * 0.5), k * 0.15, z + n[1] * (o - k * 0.5), R(0, 6))
+          if (vr() < 0.3) bush(x - n[0] * 0.2, 0, z - n[1] * 0.2, R(0.5, 0.8))
+        })
+        break
+      case 'castle': {
+        // The castle's curtain wall: its walk and battlements, broken down in places; arrow slits
+        const nb = Math.max(1, Math.round(L / 3)), C = '#9a9488'
+        for (let k = 0; k < nb; k++) {
+          const p0 = lerp(a, b, k / nb), p1 = lerp(a, b, (k + 1) / nb), H = vr() < 0.22 ? R(1.6, 2.6) : R(3.6, 4)
+          along(vr() < 0.3 ? LOOK.ivy : LOOK.stone, C, p0, p1, n, 0.65, ya - 1, yb - 1, H + 1, 1.2, 0.06)
+          if (H < 3) {
+            for (let q = 0; q < 3; q++) B.block(LOOK.stone, C, R(0.4, 0.8), R(0.3, 0.5), R(0.4, 0.7), [p0[0] - n[0] * R(0.4, 1) + (p1[0] - p0[0]) * R(0.2, 0.8), ya + H + R(0, 0.15), p0[1] - n[1] * R(0.4, 1) + (p1[1] - p0[1]) * R(0.2, 0.8)], yaw + R(-0.3, 0.3), 0, R(-0.15, 0.15))
+            continue
+          }
+          for (const t of [0.22, 0.72]) {
+            const c = lerp(p0, p1, t)
+            B.block(LOOK.stone, C, 0.8, 0.75, 0.5, [c[0] - n[0] * 1.0, ya + H + 0.35, c[1] - n[1] * 1.0], yaw)
+          }
+          const c = lerp(p0, p1, 0.5)
+          B.block(LOOK.plain, '#1e1c1a', 0.16, 1.1, 1.26, [c[0] - n[0] * 0.65, ya + 1.9, c[1] - n[1] * 0.65], yaw)
+        }
+        break
+      }
       case 'kerb':
         along(LOOK.stone, '#9a9284', a, b, n, 0.15, foot, foot, ya + 0.3 - r.out + 0.2, 0.3, 0.3)
         break
@@ -391,21 +367,33 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
         along(LOOK.stone, '#ada592', a, b, n, 0.25, ya - 0.3, yb - 0.3, 1.35, 0.5, 0.5)
         if (Math.abs(yb - ya) < 0.05 && ya > 19) every(r, 1.3, (x, z, y) => B.block(LOOK.stone, '#b4ac98', 0.65, 0.6, 0.5, [x - n[0] * 0.25, y + 1.35, z - n[1] * 0.25], yaw))
         break
-      case 'inn': {
-        // the inn from outside: stone to the first floor, limewash and timbers above, windows down every wall. Just
-        // clear of the walls world.ts draws inside, so the two don't fight.
-        const top = ya + CAVE_H + 2.5, o = 0.38
-        along(LOOK.stone, '#a49a86', a, b, n, o, foot, foot, CAVE_H + 0.3 - foot, 0.7, 0.7)
-        along(LOOK.plaster, '#e8decb', a, b, n, o, ya + CAVE_H + 0.1, yb + CAVE_H + 0.1, top - CAVE_H - 0.1, 0.62, 0.62)
-        for (const y of [CAVE_H + 0.1, top - 0.12]) along(LOOK.timber, '#4a3322', a, b, n, o + 0.33, ya + y - 0.1, yb + y - 0.1, 0.2, 0.08, 0.08)
-        every(r, 1.4, (x, z) => B.block(LOOK.timber, '#4a3322', 0.16, top - CAVE_H - 0.2, 0.06, [x - n[0] * (o + 0.33), (CAVE_H + top) / 2, z - n[1] * (o + 0.33)], yaw))
-        every(r, 3.2, (x, z) => {
+      case 'hall': {
+        // a hall from outside: stone to the first floor, what's over it, windows down every wall. Just clear of the walls
+        // world.ts draws inside, so the two don't fight.
+        const S = HALLS[r.area.name], top = ya + CAVE_H + 2.5, o = 0.38
+        along(LOOK.stone, S.low, a, b, n, o, foot, foot, CAVE_H + 0.3 - foot, 0.7, 0.7)
+        along(S.up, S.upper, a, b, n, o, ya + CAVE_H + 0.1, yb + CAVE_H + 0.1, top - CAVE_H - 0.1, 0.62, 0.62)
+        if (S.beams) {
+          for (const y of [CAVE_H + 0.1, top - 0.12]) along(LOOK.timber, S.beams, a, b, n, o + 0.33, ya + y - 0.1, yb + y - 0.1, 0.2, 0.08, 0.08)
+          every(r, 1.4, (x, z) => B.block(LOOK.timber, S.beams!, 0.16, top - CAVE_H - 0.2, 0.06, [x - n[0] * (o + 0.33), (CAVE_H + top) / 2, z - n[1] * (o + 0.33)], yaw))
+        }
+        if (L > 1.7) every(r, 3.2, (x, z) => { // (none on the corners)
           B.block(LOOK.glass, '#e4dccb', 1.0, 1.3, 0.12, [x - n[0] * (o + 0.35), 1.75, z - n[1] * (o + 0.35)], yaw)
           B.block(LOOK.stone, '#c0b8a6', 1.2, 0.1, 0.24, [x - n[0] * (o + 0.41), 1.05, z - n[1] * (o + 0.41)], yaw)
-          if (vr() < 0.6) B.block(LOOK.glass, '#e4dccb', 0.8, 0.9, 0.12, [x - n[0] * (o + 0.35), CAVE_H + 1.25, z - n[1] * (o + 0.35)], yaw)
+          if (r.area.name === 'Inn' && vr() < 0.6) B.block(LOOK.glass, '#e4dccb', 0.8, 0.9, 0.12, [x - n[0] * (o + 0.35), CAVE_H + 1.25, z - n[1] * (o + 0.35)], yaw)
         })
         break
       }
+    }
+  }
+
+  // The front gardens: flowers either side of the door, a shrub or two
+  for (const [x, z, w, d, facing] of m.houses!) {
+    const F = frame(x, z, (facing * Math.PI) / 180)
+    for (let u = -w / 2 + 0.4; u < w / 2 - 0.3; u += 0.5) {
+      const p = F(u, 0, -d / 2 - R(0.35, 0.95))
+      if (vr() < 0.16) bush(p[0], 0.05, p[2], R(0.35, 0.55))
+      else for (let k = 0; k < 2; k++) bloom(p[0] + R(-0.2, 0.2), R(0.15, 0.32), p[2] + R(-0.2, 0.2))
     }
   }
 
@@ -558,17 +546,24 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   // hearth), its sign out over the lane
   const chimneys: XYZ[] = []
   {
-    const r = room('Inn'), x0 = r.x - 0.76, x1 = r.x + r.w + 0.76, z0 = r.z - 0.76, z1 = r.z + r.d + 0.76, top = CAVE_H + 2.5
-    const zc = (z0 + z1) / 2, half = (z1 - z0) / 2 + 0.5, pitch = THREE.MathUtils.degToRad(32), rise = half * Math.tan(pitch), L = half / Math.cos(pitch)
-    for (const s of [-1, 1]) B.block(LOOK.tile, '#8a4a30', x1 - x0 + 1.0, 0.18, L, [(x0 + x1) / 2, top + rise / 2, zc + (s * half) / 2], s < 0 ? Math.PI : 0, pitch)
-    B.box(LOOK.tile, '#6e3a26', x0 - 0.5, top + rise - 0.05, zc - 0.22, x1 + 0.5, top + rise + 0.2, zc + 0.22)
-    const tri = new THREE.Shape([new THREE.Vector2(-(z1 - z0) / 2, 0), new THREE.Vector2((z1 - z0) / 2, 0), new THREE.Vector2(0, rise - 0.3)])
-    for (const gx of [x0 + 0.1, x1 - 0.1]) B.shape(LOOK.plaster, '#e8decb', new THREE.ExtrudeGeometry(tri, { depth: 0.2, bevelEnabled: false }).translate(0, 0, -0.1), gx, top, zc, Math.PI / 2)
-    for (const cx of [x0 + 3, x1 - 3]) {
-      B.box(LOOK.brick, '#8a4a38', cx - 0.45, top + rise * 0.4, zc + 1.2, cx + 0.45, top + rise + 1.2, zc + 2.1)
-      B.box(LOOK.stone, '#8a8274', cx - 0.55, top + rise + 1.2, zc + 1.1, cx + 0.55, top + rise + 1.35, zc + 2.2)
-      chimneys.push([cx, top + rise + 1.4, zc + 1.65])
+    // A hall's roof, over its walls' tops, and its two gables; a chimney where asked
+    const roofed = (name: string, stacks: number[], pitch = THREE.MathUtils.degToRad(32)) => {
+      const S = HALLS[name], r = room(name), x0 = r.x - 0.76, x1 = r.x + r.w + 0.76, z0 = r.z - 0.76, z1 = r.z + r.d + 0.76, top = CAVE_H + 2.5
+      const zc = (z0 + z1) / 2, half = (z1 - z0) / 2 + 0.5, rise = half * Math.tan(pitch), L = half / Math.cos(pitch)
+      for (const s of [-1, 1]) B.block(LOOK.tile, S.tiles, x1 - x0 + 1.0, 0.18, L, [(x0 + x1) / 2, top + rise / 2, zc + (s * half) / 2], s < 0 ? Math.PI : 0, pitch)
+      B.box(LOOK.tile, S.ridge, x0 - 0.5, top + rise - 0.05, zc - 0.22, x1 + 0.5, top + rise + 0.2, zc + 0.22)
+      const tri = new THREE.Shape([new THREE.Vector2(-(z1 - z0) / 2, 0), new THREE.Vector2((z1 - z0) / 2, 0), new THREE.Vector2(0, rise - 0.3)])
+      for (const gx of [x0 + 0.1, x1 - 0.1]) B.shape(S.up, S.upper, new THREE.ExtrudeGeometry(tri, { depth: 0.2, bevelEnabled: false }).translate(0, 0, -0.1), gx, top, zc, Math.PI / 2)
+      for (const cx of stacks) {
+        B.box(LOOK.brick, '#8a4a38', cx - 0.45, top + rise * 0.4, zc + 1.2, cx + 0.45, top + rise + 1.2, zc + 2.1)
+        B.box(LOOK.stone, '#8a8274', cx - 0.55, top + rise + 1.2, zc + 1.1, cx + 0.55, top + rise + 1.35, zc + 2.2)
+        chimneys.push([cx, top + rise + 1.4, zc + 1.65])
+      }
     }
+    const r = room('Inn'), x0 = r.x - 0.76
+    roofed('Inn', [x0 + 3, r.x + r.w - 2.24])
+    roofed('Smithy', [73])
+    roofed('School', [], THREE.MathUtils.degToRad(40))
     for (let x = r.x + 1; x < r.x + r.w; x += 2) B.box(LOOK.timber, '#4a3322', x - 0.12, CAVE_H - 0.22, r.z, x + 0.12, CAVE_H, r.z + r.d)
     for (const z of [29.6, 34.4]) {
       B.box(LOOK.boards, '#6a4a30', 79.4, 0.74, z - 0.45, 84.6, 0.8, z + 0.45)
@@ -689,12 +684,12 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   }
 
   // ---- Benches (the lakeside's, looking out over the mere, and along the rooms' walls)
-  const bench = (x: number, z: number, yaw: number) => {
+  const bench = (x: number, z: number, yaw: number, y = 0) => {
     const F = frame(x, z, yaw)
-    B.block(LOOK.boards, '#7a5a3e', 1.6, 0.06, 0.45, F(0, 0.45, 0), yaw)
-    B.block(LOOK.boards, '#7a5a3e', 1.6, 0.4, 0.05, F(0, 0.75, 0.22), yaw)
-    for (const s of [-1, 1]) B.block(LOOK.iron, IRON, 0.06, 0.9, 0.5, F(s * 0.75, 0.45, 0), yaw)
-    solid(x, z, 1.7, 0.6, 0.9, yaw)
+    B.block(LOOK.boards, '#7a5a3e', 1.6, 0.06, 0.45, F(0, y + 0.45, 0), yaw)
+    B.block(LOOK.boards, '#7a5a3e', 1.6, 0.4, 0.05, F(0, y + 0.75, 0.22), yaw)
+    for (const s of [-1, 1]) B.block(LOOK.iron, IRON, 0.06, 0.9, 0.5, F(s * 0.75, y + 0.45, 0), yaw)
+    solid(x, z, 1.7, 0.6, 0.9, yaw, y)
   }
   // ---- The lakeside: benches, rowing boats (one drawn up on the bank, two at the jetty)
   {
@@ -719,8 +714,11 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     boat(54.9, -0.55, 94.2, -0.05, '#e8e0cc')
     for (const z of [90.5, 94.8]) B.shape(LOOK.timber, '#4a3a2a', new THREE.CylinderGeometry(0.1, 0.1, 0.5, 8), 57.9, 0.2, z)
   }
-  // the mere under the jetty's boards (the cells under it are the jetty's, so nothing else draws there)
-  const underJetty = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 12).rotateX(-Math.PI / 2).translate(57, -0.4, 91.6), water)
+  // the mere under the jetty's and the boardwalks' boards (the cells under them are theirs, so nothing else draws there)
+  const underBoards = new THREE.Mesh(mergeGeometries(m.areas.filter(a => a.path && boarded(a)).map(a => {
+    const [[ax, az], [bx, bz]] = a.path!, L = Math.hypot(bx - ax, bz - az)
+    return new THREE.PlaneGeometry(L + 1, a.r! * 2 + 1.2).rotateX(-Math.PI / 2).rotateY(Math.atan2(-(bz - az), bx - ax)).translate((ax + bx) / 2, -0.4, (az + bz) / 2)
+  })), water)
 
   // ---- The beacon tower: rings of stone up to its top, a stair of stone wound round it (each step masonry down to the
   // ground, so it's solid all the way round), the beacon's iron basket on top (the telescope is
@@ -758,42 +756,42 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   }
 
   // ---- Props along the rooms' walls (Kit spots: the same for everyone, and solid)
-  const KITS: Record<string, string[]> = { Square: ['bench', 'tub'], Market: ['crates', 'sacks', 'baskets'], Quarry: ['blocks', 'crates', 'blocks'], Inn: ['barrels', 'crates'], Watermill: ['sacks', 'millstone'], Windmill: ['sacks', 'hay', 'millstone'], Allotments: ['barrels', 'sacks'], Lakeside: ['bench'], Orchard: ['baskets'], Chapel: ['rubble'] }
+  const KITS: Record<string, string[]> = { Square: ['bench', 'tub'], Market: ['crates', 'sacks', 'baskets'], Quarry: ['blocks', 'crates', 'blocks'], Inn: ['barrels', 'crates'], Watermill: ['sacks', 'millstone'], Windmill: ['sacks', 'hay', 'millstone'], Allotments: ['barrels', 'sacks'], Lakeside: ['bench'], Orchard: ['baskets'], Chapel: ['rubble'], Smithy: ['barrels', 'crates'], Farm: ['hay', 'sacks', 'hay'], Castle: ['rubble', 'barrels'], School: ['crates'] }
   for (const s of spots) {
     const kit = KITS[s.area.name]
     if (!kit) continue
-    const kind = kit[Math.floor(rng() * kit.length)], yaw = Math.atan2(s.wall[0], s.wall[1]), F = frame(s.x, s.z, yaw)
+    const kind = kit[Math.floor(rng() * kit.length)], yaw = Math.atan2(s.wall[0], s.wall[1]), base = s.area.y, G = frame(s.x, s.z, yaw), F = (u: number, y: number, v: number) => G(u, base + y, v)
     if (kind === 'crates') {
       B.block(LOOK.boards, '#8a7050', 0.8, 0.8, 0.8, F(0, 0.4, 0), yaw + R(-0.2, 0.2))
       if (vr() < 0.5) B.block(LOOK.boards, '#7a6244', 0.6, 0.6, 0.6, F(0.05, 1.1, 0.05), yaw + R(-0.4, 0.4))
-      solid(s.x, s.z, 1, 1, 1.4, yaw)
+      solid(s.x, s.z, 1, 1, 1.4, yaw, base)
     } else if (kind === 'barrels') {
       for (const [uu, v] of [[-0.3, 0.1], [0.32, 0.05], [0, -0.42]].slice(0, 2 + (vr() < 0.5 ? 1 : 0))) B.shape(LOOK.boards, pick(['#6a4a2e', '#7a5636']), new THREE.CylinderGeometry(0.29, 0.29, 0.9, 12), ...F(uu, 0.45, v))
-      solid(s.x, s.z, 1.2, 1.2, 0.95, yaw)
+      solid(s.x, s.z, 1.2, 1.2, 0.95, yaw, base)
     } else if (kind === 'sacks') {
       for (let k = 0; k < 5; k++) B.block(LOOK.canvas, '#d8ccac', 0.6, 0.24, 0.38, F(k < 3 ? -0.62 + k * 0.62 : -0.31 + (k - 3) * 0.62, 0.12 + (k < 3 ? 0 : 0.22), 0), yaw + R(-0.1, 0.1))
-      solid(s.x, s.z, 1.9, 0.6, 0.6, yaw)
-    } else if (kind === 'bench') bench(s.x, s.z, yaw)
+      solid(s.x, s.z, 1.9, 0.6, 0.6, yaw, base)
+    } else if (kind === 'bench') bench(s.x, s.z, yaw, base)
     else if (kind === 'tub' || kind === 'baskets') {
       const n = kind === 'tub' ? 1 : 2
       for (let k = 0; k < n; k++) {
         const p = F(n > 1 ? (k - 0.5) * 0.7 : 0, 0, 0), col = pick(['#c8302a', '#d8b838', '#6aa83a'])
-        B.shape(LOOK.boards, kind === 'tub' ? '#6a4e34' : '#a08050', new THREE.CylinderGeometry(0.32, 0.26, 0.4, 10), p[0], 0.2, p[2])
-        for (let i = 0; i < 7; i++) kind === 'tub' ? bloom(p[0] + R(-0.2, 0.2), 0.45, p[2] + R(-0.2, 0.2)) : fruit.push({ p: V(p[0] + R(-0.15, 0.15), 0.42, p[2] + R(-0.15, 0.15)), c: new THREE.Color(col) })
+        B.shape(LOOK.boards, kind === 'tub' ? '#6a4e34' : '#a08050', new THREE.CylinderGeometry(0.32, 0.26, 0.4, 10), p[0], p[1] + 0.2, p[2])
+        for (let i = 0; i < 7; i++) kind === 'tub' ? bloom(p[0] + R(-0.2, 0.2), p[1] + 0.45, p[2] + R(-0.2, 0.2)) : fruit.push({ p: V(p[0] + R(-0.15, 0.15), p[1] + 0.42, p[2] + R(-0.15, 0.15)), c: new THREE.Color(col) })
       }
-      solid(s.x, s.z, 1.3, 0.8, 0.5, yaw)
+      solid(s.x, s.z, 1.3, 0.8, 0.5, yaw, base)
     } else if (kind === 'blocks') {
       B.block(LOOK.stone, pick(['#d8d0bc', '#ccc4ae']), 1.2, 0.8, 0.8, F(0, 0.4, 0), yaw + R(-0.1, 0.1))
-      solid(s.x, s.z, 1.3, 1, 0.85, yaw)
+      solid(s.x, s.z, 1.3, 1, 0.85, yaw, base)
     } else if (kind === 'millstone') {
       B.shape(LOOK.stone, '#b0a898', new THREE.CylinderGeometry(0.7, 0.7, 0.25, 18).rotateX(Math.PI / 2), ...F(0, 0.68, 0.1), yaw, -0.15)
-      solid(s.x, s.z, 1.5, 0.6, 1.4, yaw)
+      solid(s.x, s.z, 1.5, 0.6, 1.4, yaw, base)
     } else if (kind === 'hay') {
       for (const [uu, y] of [[-0.45, 0.3], [0.45, 0.3], [0, 0.9]]) B.block(LOOK.canvas, '#d8c070', 0.85, 0.55, 0.5, F(uu, y, 0), yaw + R(-0.08, 0.08))
-      solid(s.x, s.z, 1.8, 0.6, 1.2, yaw)
+      solid(s.x, s.z, 1.8, 0.6, 1.2, yaw, base)
     } else if (kind === 'rubble') {
       for (let k = 0; k < 6; k++) B.block(LOOK.stone, '#a8a090', R(0.25, 0.55), R(0.15, 0.35), R(0.25, 0.55), F(R(-0.5, 0.5), R(0.05, 0.25), R(-0.4, 0.4)), R(0, 3), R(-0.3, 0.3), R(-0.3, 0.3))
-      solid(s.x, s.z, 1.2, 1.1, 0.45, yaw)
+      solid(s.x, s.z, 1.2, 1.1, 0.45, yaw, base)
     }
   }
 
@@ -814,6 +812,10 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   const beacon = room('Lookout')
   fire(beacon.x + beacon.w / 2, beacon.y + 1.4, beacon.z + beacon.d / 2, 1.5, 3, 9)
 
+  // ---- The rest of the places (vale.ts)
+  const crystals: List = [], puffs: [number, number, number, number, number, number][] = []
+  vale({ B, vr, R, pick, frame, solid, bush, bloom, bench, ring, fire, glass, crystals, puffs, lit: LIT, dim: DIM, keep: [...m.stations, ...m.fixes, ...m.screens, ...m.vents], groundAt, cell })
+
   // Smoke from the inn's chimneys and the kiln, and the spray at the foot of the falls: soft puffs, pale
   const puff = canvasTexture(64, 64, g => {
     const s = g.createRadialGradient(32, 32, 0, 32, 32, 32)
@@ -824,7 +826,7 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   })
   const smoke: { s: THREE.Sprite; x: number; y: number; z: number; rate: number; phase: number; k: number; rise: number }[] = []
   const smokeMat = new THREE.SpriteMaterial({ map: puff, color: 0xe8e6e0, transparent: true, depthWrite: false, opacity: 0 })
-  for (const [x, y, z, k, n, rise] of [[...chimneys[0], 0.7, 5, 1], [76, 5.4, 1.1, 1, 6, 1], [52, 0.2, 2.6, 1.2, 6, 0.25]]) {
+  for (const [x, y, z, k, n, rise] of [[...chimneys[0], 0.7, 5, 1], [...chimneys[2], 0.8, 5, 1], [76, 5.4, 1.1, 1, 6, 1], [52, 0.2, 2.6, 1.2, 6, 0.25], ...puffs]) {
     for (let i = 0; i < n; i++) {
       const s = new THREE.Sprite(smokeMat.clone())
       group.add(s)
@@ -851,8 +853,10 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
         if (!village(px, pz)) continue
         for (const s of [side, -side]) {
           const x = px + nx * (a.r! + 0.55) * s, z = pz + nz * (a.r! + 0.55) * s
-          if (!isLand(Math.floor(x), Math.floor(z)) || taken[idx(Math.floor(x), Math.floor(z))]) continue
+          const c = cell(Math.floor(x), Math.floor(z))
+          if (!c?.hills || c.path || stands(Math.floor(x), Math.floor(z)) === 'house') continue
           lantern(x, z)
+          solid(x, z, 0.3, 0.3, 3.5)
           side = -s
           break
         }
@@ -894,33 +898,29 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     const lattice = (step: number, f: (x: number, z: number) => void) => {
       for (let z = -margin + 1; z < D + margin - 1; z += step) for (let x = -margin + 1; x < W + margin - 1; x += step) f(x + R(-0.4, 0.4) * step, z + R(-0.4, 0.4) * step)
     }
-    const free = (i: number, j: number) => isLand(i, j) && !taken[idx(i, j)] && !near[idx(i, j)]
-    // near the floors: garden trees in the village, a hedgerow tree now and then along the tracks
-    lattice(4.2, (x, z) => {
-      const i = Math.floor(x), j = Math.floor(z), k = idx(i, j)
-      if (k < 0 || dist[k] < 2 || dist[k] > 9 || !free(i, j) || vr() > (village(x, z) ? 0.45 : 0.16)) return
-      tree(x, z, Math.hypot(x - cx, z - cz) < 15 ? 'yew' : z > 84 ? 'willow' : 'broad')
-    })
-    // the woods, in patches up the hills, and along the cliffs' tops where they show from below
+    // on the field, where the map has them: yews by the churchyard, willows and alders by the water, pines in the woods
+    for (const t of plants) {
+      if (!t.tree) bush(t.x, groundAt(t.x, t.z) - 0.1, t.z, R(0.9, 1.4))
+      else tree(t.x, t.z, Math.hypot(t.x - cx, t.z - cz) < 15 ? 'yew' : t.z > 84 ? 'willow' : t.wood && vr() < (t.x > 110 ? 0.4 : 0.1) ? 'pine' : 'broad')
+    }
+    // past it, the woods: up the hills to the west, and along the cliffs' tops where they show from below
     lattice(3.3, (x, z) => {
       const i = Math.floor(x), j = Math.floor(z), k = idx(i, j)
       if (k < 0) return
       const c = cell(i, j)
       if (c) {
-        if (c.kind !== 'land' || c.y < 12) return
+        if (c.kind !== 'land' || c.y < 12 || c.hills) return
         let edge = 99
-        for (let d = 1; d < 14 && edge === 99; d++) for (const [di, dj] of SIDES) if (cell(i + di * d, j + dj * d)?.kind !== 'land' || cell(i + di * d, j + dj * d)!.y !== c.y) edge = d
+        for (let d = 1; d < 14 && edge === 99; d++)
+          for (const [di, dj] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+            const o = cell(i + di, j + dj)
+            if (o?.over === undefined && (o?.kind !== 'land' || o.y !== c.y)) edge = d
+          }
         if (edge >= 2 && edge <= 12 && vr() < 0.55) tree(x, z, vr() < 0.45 ? 'pine' : 'broad', true, c.y)
         return
       }
-      if (!free(i, j) || dist[k] < 9) return
-      if (vnoise(x * 0.045 + 2, z * 0.045 + 5) + 0.25 * smooth(away[k], 8, 30) < 0.62 || vr() > 0.8) return
+      if (away[k] < 2 || vnoise(x * 0.045 + 2, z * 0.045 + 5) + 0.3 * smooth(away[k], 2, 24) < 0.55 || vr() > 0.8) return
       tree(x, z, vr() < 0.3 ? 'pine' : 'broad', true)
-    })
-    // and bushes scattered over the meadows
-    lattice(6, (x, z) => {
-      const i = Math.floor(x), j = Math.floor(z), k = idx(i, j)
-      if (k >= 0 && free(i, j) && dist[k] > 3 && vr() < 0.2) bush(x, groundAt(x, z) - 0.1, z, R(0.8, 1.4))
     })
     for (const [x, z] of [[45.5, 82.2], [66.8, 79], [44.4, 76.4]]) {
       tree(x, z, 'willow')
@@ -969,13 +969,13 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     s.visible = false
     colliders.add(s)
   }
-  group.add(...B.meshes(pieces, 16), sails, wheel, bunting, underJetty, lit, new THREE.HemisphereLight(0xb4cce4, 0x5e6a40, 1.6))
+  group.add(instances(new THREE.ConeGeometry(0.16, 1, 5).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }), crystals), ...B.meshes(pieces, 16), sails, wheel, bunting, underBoards, lit, new THREE.HemisphereLight(0xb4cce4, 0x5e6a40, 1.6))
 
   // ---- Meadow grass over all the open ground and the cliffs' tops, the gardens, the churchyard, the orchard and the
   // lakeside; tufts along the tracks and in the paved rooms' corners; reeds along the shore. Kept clear round the table,
   // consoles, vents and props.
   const grass = (() => {
-    const keep = [[m.spawn.x, m.spawn.z, 2.6], ...[...m.stations, ...m.fixes, ...m.screens, ...m.vents].map(s => [s.x, s.z, 1]), ...spots.map(s => [s.x, s.z, 1.1])]
+    const keep = [[m.spawn.x, m.spawn.z, 2.6], ...[...m.stations, ...m.fixes, ...m.screens, ...m.vents].map(s => [s.x, s.z, 1]), ...spots.map(s => [s.x, s.z, 1.1]), ...fires.map(f => [f.light.position.x, f.light.position.z, 1.3])]
     const toLine = (a: Area, x: number, z: number) => {
       let best = Infinity
       for (let i = 1; i < a.path!.length; i++) {
@@ -986,19 +986,27 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
       return best
     }
     const around = (x: number, z: number, r: number, test: (x: number, z: number) => boolean) => [[r, 0], [-r, 0], [0, r], [0, -r]].some(([dx, dz]) => test(x + dx, z + dz))
+    const line = (x: number, z: number) => x > 123 && x < 164 && z > 63.2 && z < 66.6 // the railway
     const wet = (x: number, z: number) => cell(Math.floor(x), Math.floor(z))?.kind === 'water'
     const floorAt = (x: number, z: number) => at(Math.floor(x), Math.floor(z))
     return meadow({
       tall(x, z) {
         const i = Math.floor(x), j = Math.floor(z), c = cell(i, j)
-        if (!c) return taken[idx(i, j)] === 1 ? 0 : around(x, z, 1.4, wet) ? 1.9 : dist[idx(i, j)] <= 1 ? 1.2 : 1
-        if (c.kind === 'land') return c.y > 12 ? 0.9 : 0.5
+        if (!c) return around(x, z, 1.4, wet) ? 1.9 : 1
+        if (c.hills && !c.path) {
+          // the field: longer in patches, worn thin in the woods' shade, reeds by the water; none under the train or where you work
+          if (around(x, z, 1.1, wet)) return 1.7
+          if (!keep.every(([kx, kz, r]) => Math.hypot(x - kx, z - kz) > r) || line(x, z)) return 0
+          return (0.5 + 0.6 * vnoise(x * 0.13 + 4, z * 0.13 + 8)) * (stands(i, j) === 'wall' ? 1.4 : 1)
+        }
+        if (c.kind === 'land') return c.y > 12 ? 0.9 : c.y > 1 ? 0.5 : line(x, z) ? 0 : 0.6
         const a = floorAt(x, z)
-        if (!a || a.kind || !keep.every(([kx, kz, r]) => Math.hypot(x - kx, z - kz) > r)) return 0
-        if (a.name === 'Lakeside' || a.name === 'Orchard') return 0.9
-        if (a.name === 'Cemetery') return 0.4 // mown
+        if (!a || a.kind || a.name === 'Station' || !keep.every(([kx, kz, r]) => Math.hypot(x - kx, z - kz) > r)) return 0
+        if (a.name === 'Lakeside' || a.name === 'Orchard' || a.name === 'Island') return 0.8
+        if (a.name === 'Cemetery' || a.name === 'Stones') return 0.4 // mown, or grazed
+        if (a.name === 'Woods') return around(x, z, 1.3, (x, z) => !floorAt(x, z) || floorAt(x, z)!.kind === 'field') ? 0.5 : 0
         if (a.path) return 1.1 * smooth(toLine(a, x, z), a.r! * 0.55, a.r! * 0.98)
-        return around(x, z, 0.9, (x, z) => !floorAt(x, z)) ? 0.55 : 0
+        return around(x, z, 0.9, (x, z) => !floorAt(x, z) || floorAt(x, z)!.kind === 'field') ? 0.5 : 0
       },
       floor: groundAt,
       box: [-30, -30, W + 30, D + 30],
@@ -1045,11 +1053,11 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     clear: 0.65, // no haze anywhere in the valley (`sight` in shared/maps.ts), but when the fog rolls in
     backdrop,
     moon: { color: 0xffefd8, intensity: 3, dir: SUN.toArray() as [number, number, number] }, // the sun
-    floor: a => (a.name === 'Lakeside' && a.kind === 'bridge' ? deck : a.kind === 'bridge' ? paving : a.name === 'Hall' ? (village(...mid(a)) ? cobbles : track) : FLOORS[a.name] ?? cobbles),
+    floor: a => (a.kind === 'field' ? turf : boarded(a) ? deck : a.kind === 'bridge' ? paving : a.over !== undefined ? FLOORS.Grotto : a.name === 'Hall' ? (village(...mid(a)) ? cobbles : track) : FLOORS[a.name] ?? cobbles),
     ground: turf,
     water,
-    side: top => (top.water ? fall : top.area?.kind === 'bridge' ? null : top.cave || top.lintel ? limewash : top.area?.kind === 'land' ? (top.y < 10 ? cut : cliff) : bank),
-    roof: ceiling,
+    side: top => (top.water ? fall : top.area?.kind === 'bridge' ? null : top.lintel && FRONTS[top.room?.name ?? ''] ? FRONTS[top.room!.name] : top.cave || top.lintel ? (top.room?.name === 'Smithy' ? sooty : top.room?.over !== undefined ? damp : limewash) : top.area?.kind === 'land' ? (top.y < 10 && !top.area.oval ? cut : cliff) : top.area?.name === 'Station' ? paving : bank),
+    roof: a => (a.over !== undefined ? FLOORS.Grotto : ceiling),
     metal: lookMaterial(LOOK.iron, '#3e4a40', { metalness: 0.35 }),
     hatch: new THREE.MeshStandardMaterial({ map: slats('#5a5448', '#14120e'), roughness: 0.6, metalness: 0.4 }), // drain grates
     table,
