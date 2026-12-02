@@ -1,13 +1,11 @@
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { canvasTexture, glow } from './kit'
+import { blankGeometry, fetchModel, pixel } from './model'
 
 // The helicopter: a UH-1B (vehicles/huey.glb, LICENSE.txt), on the jungle's pad and in its story. One of them a map: the
 // crash flies the same one that's then found wrecked (story.ts). In metres, its skids on y 0, the mast on the y axis,
 // nose to -z.
-//
-// Everything's built at once with blank textures and nothing to draw, so its shaders compile with the map's; the model is
-// fetched the first time a map wants it and slips into the same meshes and materials when it arrives (`ready`).
+// Everything's built at once, and the model slips into it when it's fetched (`ready`; model.ts).
 export const MAST = new THREE.Vector3(0, 3.129, 0) // the rotor's hub
 export const ENGINE = new THREE.Vector3(0, 2.3, 1.1) // under the cowling behind it: where it smokes
 // The cabin: the floor, the benches' tops, their middles (facing each other), and the doorways' middle, out at the side.
@@ -16,32 +14,8 @@ export const DISC = 18 // rad/s: from here on the blades are too fast to see, an
 const BLADE = 6.31 // m, from the hub to the tip
 
 type Part = 'hull' | 'cabin' | 'doors' | 'slideL' | 'slideR' | 'rotor' | 'bladeA' | 'bladeB' | 'stubA' | 'stubB' | 'snapA' | 'snapB' | 'tail' | 'glass' | 'glassL' | 'glassR'
-type Model = { geo: Map<string, THREE.BufferGeometry>; mat: Map<string, THREE.MeshStandardMaterial> }
-let model: Promise<Model> | undefined
-// Fetch the model (once; again if that failed).
-function fetchModel() {
-  return (model ??= new GLTFLoader().loadAsync(new URL('../vehicles/huey.glb', import.meta.url).href).then(
-    gltf => {
-      const m: Model = { geo: new Map(), mat: new Map() }
-      gltf.scene.traverse(o => {
-        if (!(o instanceof THREE.Mesh)) return
-        m.geo.set(o.name, o.geometry)
-        m.mat.set(o.material.name, o.material)
-      })
-      return m
-    },
-    e => {
-      model = undefined
-      throw e
-    },
-  ))
-}
+const HUEY = new URL('../vehicles/huey.glb', import.meta.url).href
 
-const pixel = (...rgba: number[]) => {
-  const t = new THREE.DataTexture(new Uint8Array(rgba), 1, 1)
-  t.needsUpdate = true
-  return t
-}
 // Scorched and sooty round the engine and in patches all over, as far as `soot` says (0 clean, 1 burnt out); and its
 // paint always a little uneven, so it holds up close to.
 const SOOT_PARS = /* glsl */ `
@@ -94,9 +68,7 @@ export function helicopter(sky: THREE.Texture) {
   }
   const glass = new THREE.MeshStandardMaterial({ color: 0x1c2624, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.38, envMap: sky, envMapIntensity: 1.3, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false })
 
-  // Nothing to draw yet, but with what the shaders ask for.
-  const blank = new THREE.BufferGeometry()
-  for (const [k, n] of [['position', 3], ['normal', 3], ['uv', 2]] as const) blank.setAttribute(k, new THREE.Float32BufferAttribute(new Float32Array(3 * n), n))
+  const blank = blankGeometry()
   const filled: [THREE.Mesh, Part][] = []
   const part = (name: Part, mat: THREE.Material, parent: THREE.Object3D = body) => {
     const mesh = new THREE.Mesh(blank, mat)
@@ -184,7 +156,7 @@ export function helicopter(sky: THREE.Texture) {
   const lamp = light(0xffc878, 0.035, 0, 1.93, -1.0)
   const running = [light(0xff1818, 0.05, -1.01, 1.87, -1.55), light(0x18ff38, 0.05, 1.01, 1.87, -1.55), light(0xffffff, 0.05, 0, 3.27, 7.83)]
 
-  const ready = fetchModel().then(
+  const ready = fetchModel(HUEY).then(
     m => {
       for (const [mesh, name] of filled) mesh.geometry = m.geo.get(name) ?? blank
       for (const [name, mat] of skins) {
