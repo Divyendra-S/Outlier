@@ -608,6 +608,7 @@ const rigCtx = (station: number, title: string): Ctx => ({
   eye: camera.position,
   look: v => camera.getWorldDirection(v),
   earth: world.cine?.earth,
+  balloon: world.balloon?.group,
 })
 const TOGETHER = new Set(['key', 'readout', 'keypad', 'riddle'])
 function useStation(i: number) {

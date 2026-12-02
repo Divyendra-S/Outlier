@@ -36,6 +36,7 @@ export type Ctx = {
   eye: THREE.Vector3 // where you look from (live)
   look: (into: THREE.Vector3) => THREE.Vector3 // which way you look
   earth?: THREE.Vector3 // the Moon: which way Earth hangs in the sky
+  balloon?: THREE.Object3D // the town: the balloon over the mere, as you see it
 }
 export interface Rig {
   group: THREE.Group
@@ -819,14 +820,17 @@ const scrub: Make = (c, done) => {
 }
 
 // ---- Aim: look through the scope and hold the crosshair on something real in the sky --------------------------------
-// The Moon's dish finds Earth itself; the rest find a thing that's put up there for you (a satellite, a comet, a bird,
-// a drone), drifting. Far off (70 m) and past the fog, so only the zoom shows it.
+// The Moon's dish finds Earth itself, the town's telescope the balloon everyone came in by; the rest find a thing that's
+// put up there for you (a satellite, a comet, a plane, a drone), drifting. Far off (70 m) and past the fog, so only the
+// zoom shows it.
 function target(c: Ctx, k: Kit): { obj?: THREE.Object3D; label: string; dir: (t: number) => THREE.Vector3 } {
   const az0 = Math.random() * Math.PI * 2
   const el = 0.32 + Math.random() * 0.4
   const D = 70
   const at = (az: number, e: number) => new THREE.Vector3(Math.sin(az) * Math.cos(e), Math.sin(e), -Math.cos(az) * Math.cos(e))
   if (c.map === 'moon' && /dish/i.test(c.title) && c.earth) return { label: 'Earth', dir: () => c.earth!.clone().normalize() }
+  const { balloon } = c, to = new THREE.Vector3()
+  if (balloon) return { label: 'the balloon', dir: () => balloon.localToWorld(to.set(0, 9, 0)).sub(c.eye).normalize() }
   const g = new THREE.Group()
   const glow = (col: number, size: number) => {
     const sp = new THREE.Sprite(k.keep(new THREE.SpriteMaterial({ color: col, fog: false, depthWrite: false, blending: THREE.AdditiveBlending, map: dotTexture(), toneMapped: false })))
@@ -860,23 +864,6 @@ function target(c: Ctx, k: Kit): { obj?: THREE.Object3D; label: string; dir: (t:
       g.userData.flap = (t: number) => (blink.visible = Math.sin(t * 7) > 0)
       move = t => at(az0 + t * 0.04, 0.34 + Math.sin(t * 0.3) * 0.04)
     }
-  } else if (c.map === 'town') {
-    // a hot-air balloon: a striped envelope, a wicker basket, its burner flaring; drifting low over the valley
-    label = 'the balloon'
-    const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 4 })
-    const cg = cv.getContext('2d')!
-    for (let i = 0; i < 8; i++) (cg.fillStyle = i % 2 ? '#f2e6c8' : '#d8462a'), cg.fillRect(i * 8, 0, 8, 4)
-    const stripes = k.keep(new THREE.CanvasTexture(cv))
-    stripes.colorSpace = THREE.SRGBColorSpace
-    g.add(k.mesh(new THREE.SphereGeometry(2, 16, 12).scale(1, 1.2, 1), k.flat(0xffffff, { map: stripes, fog: false })))
-    g.add(k.mesh(new THREE.ConeGeometry(1.2, 1.4, 16, 1, true).rotateX(Math.PI), k.flat(0xd8462a, { fog: false, side: THREE.DoubleSide }), 0, -2.4, 0))
-    g.add(k.mesh(new THREE.BoxGeometry(0.8, 0.6, 0.8), k.flat(0x7a5a32, { fog: false }), 0, -3.7, 0))
-    const burner = glow(0xffa040, 0.9)
-    burner.position.y = -3.2
-    g.add(burner)
-    g.userData.flap = (t: number) => burner.scale.setScalar(Math.sin(t * 2.3) > 0.6 ? 1.6 : 0.6)
-    g.scale.setScalar(1.5)
-    move = t => at(az0 + t * 0.01, 0.2 + el * 0.25 + Math.sin(t * 0.3) * 0.02)
   } else if (c.map === 'moon' && /telescope/i.test(c.title)) {
     label = 'the comet'
     g.add(glow(0xe8f4ff, 2.4))
