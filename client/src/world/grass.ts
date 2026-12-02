@@ -28,8 +28,10 @@ export function meadow(o: {
   floor: (x: number, z: number) => number // the ground's height there
   box: [x0: number, z0: number, x1: number, z1: number] // a rectangle round all of it
   colors?: number[] // the flowers' (five)
+  greens?: THREE.ColorRepresentation[] // the grass's two greens and the reeds'
 }) {
   const { tall, floor, box: [x0, z0, x1, z1], colors = [0xff8ac8, 0xffffff, 0xffe070, 0xc8a0ff, 0xff6a5a] } = o
+  const [gA, gB, gR] = o.greens?.map(c => new THREE.Color(c)) ?? [new THREE.Color().setHSL(0.3, 0.52, 0.17), new THREE.Color().setHSL(0.26, 0.52, 0.22), new THREE.Color().setHSL(0.21, 0.32, 0.25)]
   // The map: the ground's height (r) and how tall the grass is (g). None where the ground breaks off (a blade would
   // stand halfway up a cliff between two texels).
   const w = Math.ceil((x1 - x0) * RES), d = Math.ceil((z1 - z0) * RES)
@@ -54,9 +56,9 @@ export function meadow(o: {
     haze: { value: 1e4 }, // the fog's far end, m
     field: { value: field },
     fieldBox: { value: new THREE.Vector4(x0, z0, RES / w, RES / d) },
-    grassA: { value: new THREE.Color().setHSL(0.3, 0.52, 0.17) },
-    grassB: { value: new THREE.Color().setHSL(0.26, 0.52, 0.22) },
-    reeds: { value: new THREE.Color().setHSL(0.21, 0.32, 0.25) },
+    grassA: { value: gA },
+    grassB: { value: gB },
+    reeds: { value: gR },
     petals: { value: colors.slice(0, 5).map(c => new THREE.Color(c)) },
   }
 
