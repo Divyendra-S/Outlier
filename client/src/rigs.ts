@@ -379,8 +379,8 @@ function carve(g: CanvasRenderingContext2D, w: number, d: string[], stone: strin
 }
 const glyphs: Make = (c, done) => {
   const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
-  const stone = c.map === 'jungle' ? '#8a7a5c' : c.map === 'desert' ? '#b0905e' : c.map === 'moon' ? '#6a6e78' : '#3a3f4c'
-  const groove = c.map === 'jungle' ? '#2a1c0c' : c.map === 'desert' ? '#3a2610' : '#0a0c10'
+  const stone = c.map === 'jungle' ? '#8a7a5c' : c.map === 'desert' ? '#b0905e' : c.map === 'moon' ? '#6a6e78' : c.map === 'town' ? '#b4ab94' : '#3a3f4c'
+  const groove = c.map === 'jungle' ? '#2a1c0c' : c.map === 'desert' ? '#3a2610' : c.map === 'town' ? '#3a3024' : '#0a0c10'
   const tile = (size: number, x: number, y: number) => {
     const s = k.screen(size, size, x, y, 192)
     const m = k.mesh(new THREE.BoxGeometry(size + 0.012, size + 0.012, 0.03), k.std(0x3a3328, { emissiveIntensity: 0.1 }), x, y, 0.015)
@@ -1011,6 +1011,7 @@ const readout: Make = (c, done) => {
   const scr = k.screen(0.74, 0.4, 0, -0.025, 900)
   group.add(scr.mesh)
   c.read()
+  const slate = c.map === 'town' // chalked on a slate, not sent
   let t = 0, won = false, was = ''
   return rig(k, group, [], dt => {
     t += dt
@@ -1027,10 +1028,10 @@ const readout: Make = (c, done) => {
       g.fillRect(0, 0, w, h)
       for (let y = 0; y < h; y += 4) (g.fillStyle = '#ffffff06'), g.fillRect(0, y, w, 1) // scanlines
       if (gone) return write(g, 'CODE ACCEPTED', w / 2, h / 2, h * 0.14, k.pal.ok, { font: DISPLAY, weight: 800 })
-      write(g, 'TRANSMISSION', w / 2, h * 0.11, h * 0.07, k.pal.dim)
-      if (!code) write(g, 'DECRYPTING' + '.'.repeat(Math.floor(t * 3) % 4), w / 2, h * 0.42, h * 0.11, k.pal.warn)
+      write(g, slate ? 'CHALKED ON THE SLATE' : 'TRANSMISSION', w / 2, h * 0.11, h * 0.07, k.pal.dim)
+      if (!code) write(g, (slate ? 'READING' : 'DECRYPTING') + '.'.repeat(Math.floor(t * 3) % 4), w / 2, h * 0.42, h * 0.11, k.pal.warn)
       else write(g, code, w / 2, h * 0.42, h * 0.3, k.pal.ink, { font: DISPLAY, weight: 800 })
-      const tell = d!.solo ? `${name} is gone: the code went through on its own` : `Tell ${name}: their keypad is in ${c.room(d!.other)}`
+      const tell = d!.solo ? `${name} is gone: the code went through on its own` : `Tell ${name}: their ${slate ? 'lock' : 'keypad'} is in ${c.room(d!.other)}`
       write(g, tell, w / 2, h * 0.73, h * 0.055, k.pal.ink, { max: w * 0.92 })
       if (d!.wrong) write(g, `⚠ A WRONG CODE WAS ENTERED ×${d!.wrong}`, w / 2, h * 0.87, h * 0.06, k.pal.bad, { max: w * 0.92 })
       else write(g, 'talk, or press [Y] to page them', w / 2, h * 0.87, h * 0.05, k.pal.dim)
@@ -1109,7 +1110,7 @@ const riddle: Make = (c, done) => {
   const scr = k.screen(0.74, 0.42, 0, -0.025, 900)
   group.add(scr.mesh)
   if (!c.hunt()) c.read()
-  const paper = c.map === 'jungle'
+  const paper = c.map === 'jungle' || c.map === 'town'
   let was: string | undefined
   return rig(k, group, [], () => {
     const h0 = c.hunt()
@@ -1257,7 +1258,7 @@ const tune: Make = (c, done) => {
       g.fillRect(24, h * 0.84, w - 48, 14)
       g.fillStyle = aligned || won ? k.pal.ok : k.pal.ink
       g.fillRect(24, h * 0.84, (w - 48) * lock, 14)
-      write(g, won ? 'SIGNAL LOCKED' : aligned ? 'HOLD STEADY…' : 'MATCH RESCUE WAVEFORM', w / 2, h * 0.1, h * 0.08, won || aligned ? k.pal.ok : k.pal.ink)
+      write(g, won ? 'SIGNAL LOCKED' : aligned ? 'HOLD STEADY…' : c.map === 'town' ? 'FIND THE BROADCAST' : 'MATCH RESCUE WAVEFORM', w / 2, h * 0.1, h * 0.08, won || aligned ? k.pal.ok : k.pal.ink)
     })
   }, () => (c.map === 'jungle' ? '[Drag] FREQ & GAIN · boosts radio to all (1 random player misses it)' : '[Drag] FREQ and GAIN knobs until the waves match'))
   return r
