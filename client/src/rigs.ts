@@ -727,6 +727,7 @@ const valve: Make = (c, done) => {
 const scrub: Make = (c, done) => {
   const k = kit(c.map), group = panel(c, k), parts: THREE.Object3D[] = []
   const PW = 0.74, PH = 0.36
+  const potatoes = /potato/i.test(c.title)
   const under = k.screen(PW, PH, 0, -0.005, 512)
   under.draw((g, w, h) => {
     if (c.map === 'moon' && /sample/i.test(c.title)) {
@@ -734,6 +735,32 @@ const scrub: Make = (c, done) => {
       g.fillStyle = '#8f8c86'
       g.fillRect(0, 0, w, h)
       for (let i = 0; i < 900; i++) (g.fillStyle = Math.random() < 0.2 ? '#e8ecf2' : `rgba(40,38,34,${Math.random() * 0.4})`), g.fillRect(Math.random() * w, Math.random() * h, 3, 3)
+      return
+    }
+    if (c.map === 'town' && potatoes) {
+      // a bed of dark soil, potatoes in it
+      g.fillStyle = '#4a3422'
+      g.fillRect(0, 0, w, h)
+      for (let i = 0; i < 700; i++) (g.fillStyle = `rgba(20,12,6,${Math.random() * 0.4})`), g.fillRect(Math.random() * w, Math.random() * h, 3, 3)
+      for (let i = 0; i < 12; i++) {
+        const x = w * (0.1 + (i % 6) * 0.16 + (Math.random() - 0.5) * 0.04), y = h * (0.3 + ((i / 6) | 0) * 0.42 + (Math.random() - 0.5) * 0.1), a = Math.random() * 3
+        for (const [dx, dy, k, col] of [[0, 0, 1, '#8a6436'], [-0.006, -0.012, 0.72, '#b48a52'], [-0.01, -0.02, 0.4, '#cba268']] as const) {
+          g.fillStyle = col
+          g.beginPath()
+          g.ellipse(x + dx * w, y + dy * h, w * 0.058 * k, h * 0.085 * k, a, 0, Math.PI * 2)
+          g.fill()
+        }
+        g.fillStyle = '#5a3e20' // eyes
+        for (let e = 0; e < 3; e++) g.fillRect(x + (Math.random() - 0.5) * w * 0.07, y + (Math.random() - 0.5) * h * 0.1, 3, 3)
+      }
+      return
+    }
+    if (c.map === 'town') {
+      // a headstone: pale limestone, the names cut in it
+      g.fillStyle = '#c8c0ac'
+      g.fillRect(0, 0, w, h)
+      for (let i = 0; i < 900; i++) (g.fillStyle = `rgba(80,70,56,${Math.random() * 0.18})`), g.fillRect(Math.random() * w, Math.random() * h, 3, 3)
+      ;['IN LOVING MEMORY OF', 'AGNES & THOMAS HALE', 'OF THIS PARISH', '1802 · 1871'].forEach((t, i) => write(g, t, w / 2, h * (0.2 + i * 0.2), h * (i === 1 ? 0.13 : 0.09), '#4a4034', { font: 'Georgia, serif' }))
       return
     }
     // a solar cell or a sight glass: deep blue, silver lines, a sheen
@@ -753,7 +780,7 @@ const scrub: Make = (c, done) => {
   const d = dust.g
   ;(dust.mesh.material as THREE.MeshBasicMaterial).transparent = true
   dust.mesh.position.z = 0.004
-  const grime = c.map === 'jungle' ? ['#5a5a3a', '42,46,24', '120,120,80'] : c.map === 'cyberpunk' ? ['#3a3530', '20,18,16', '90,80,70'] : c.map === 'desert' ? ['#b89868', '120,90,50', '226,200,150'] : ['#8a8478', '60,56,50', '170,164,150']
+  const grime = c.map === 'jungle' ? ['#5a5a3a', '42,46,24', '120,120,80'] : c.map === 'cyberpunk' ? ['#3a3530', '20,18,16', '90,80,70'] : c.map === 'desert' ? ['#b89868', '120,90,50', '226,200,150'] : c.map === 'town' ? (potatoes ? ['#3a2a1c', '30,20,12', '96,70,46'] : ['#4a5a2a', '36,52,18', '120,140,60']) : ['#8a8478', '60,56,50', '170,164,150']
   dust.draw((g, w, h) => {
     g.fillStyle = grime[0]
     g.fillRect(0, 0, w, h)
@@ -786,9 +813,9 @@ const scrub: Make = (c, done) => {
     let left = 0, n = 0
     for (let i = 3; i < a.length; i += 4 * 37) (n += 1), (left += a[i] > 60 ? 1 : 0)
     clean = 1 - left / n
-    s.show(`${Math.round(clean * 100)}% CLEAN`, '', clean > 0.95 ? k.pal.ok : k.pal.ink)
-    if (clean > 0.95) (won = true), s.show('CLEAN', '', k.pal.ok), setTimeout(done, 450)
-  }, () => 'Hold [Click] and sweep the crosshair over it to wipe the grime off')
+    s.show(`${Math.round(clean * 100)}% ${potatoes ? 'DUG' : 'CLEAN'}`, '', clean > 0.95 ? k.pal.ok : k.pal.ink)
+    if (clean > 0.95) (won = true), s.show(potatoes ? 'ALL DUG UP' : 'CLEAN', '', k.pal.ok), setTimeout(done, 450)
+  }, () => `Hold [Click] and sweep the crosshair over it to ${potatoes ? 'dig the soil away' : c.map === 'town' ? 'scrub the moss off' : 'wipe the grime off'}`)
 }
 
 // ---- Aim: look through the scope and hold the crosshair on something real in the sky --------------------------------
