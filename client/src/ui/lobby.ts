@@ -17,7 +17,7 @@ const BLURB: Record<MapId, string> = {
   cyberpunk: 'Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic.',
   jungle: 'Your chopper went down in a misty river valley. Fix it and fly out, if the saboteur lets you. Meadows, a waterfall, rope bridges, a treehouse.',
   moon: 'A base on the lunar south pole. Glass tunnels under the Milky Way, a ship on the pad, an ice mine. Suit up to go outside.',
-  town: 'Hollowmere, a village in a green valley on a summer morning. You come in by hot-air balloon. A watermill under the falls, a windmill, the quarry in the cliffs, the abbey ruin, and the old beacon tower over the mere.',
+  town: 'Hollowmere, a village in a green valley on a summer morning. You come in by hot-air balloon. Roam the whole valley, meadows and all: the watermill under the falls, a stone circle, the beacon tower, and past the crag a farm, a castle, a steam train in at the halt, an island in the mere.',
   desert: "An expedition camp on the Nile at dusk. Climb inside the Great Pyramid, find the pharaoh's gold, and get lost in the catacombs under the dunes.",
 }
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
