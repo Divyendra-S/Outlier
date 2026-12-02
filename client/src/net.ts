@@ -15,7 +15,7 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 // An avatar is shown only while the server sends its position, so the living never see ghosts.
 // They're drawn a little in the past, between the two updates from the server either side of that moment: an even glide
 // at any frame rate, and through network jitter (updates bunching up, or one arriving late) too.
-const DELAY = 130 // ms behind the server: absorbs 2-3 ticks of jitter without feeling laggy
+const DELAY = 180 // ms behind the server: absorbs 3-4 ticks of jitter without feeling laggy
 let clock: number | undefined // our clock minus the server's, smoothed against jitter
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
 // skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in; look: the name and
@@ -159,8 +159,8 @@ socket.on('moves', (moves, at) => {
   const now = performance.now()
   const sample = now - at
   if (clock === undefined || Math.abs(sample - clock) > 1000) clock = sample
-  else if (sample < clock) clock += (sample - clock) * 0.15 // ease down smoothly instead of snapping `then` forward
-  else clock = Math.min(sample, clock + 0.5)
+  else if (sample < clock) clock += (sample - clock) * 0.08 // ease down smoothly instead of snapping `then` forward
+  else clock += Math.min(2, (sample - clock) * 0.04)
   const seen = new Set<string>()
   for (const [id, x, z, yaw, air = 0, suit = 0, carry = ''] of moves) {
     const a = avatars.get(id)
@@ -172,7 +172,7 @@ socket.on('moves', (moves, at) => {
     a.c.carry(carry || undefined)
     const g = a.c.group
     const last = a.snaps.at(-1)
-    if (!g.visible || !last || Math.hypot(x - last.x, z - last.z) > 3) {
+    if (!g.visible || !last || Math.hypot(x - last.x, z - last.z) > 6) {
       // appeared, or teleported (seated): there at once, not gliding over
       a.snaps = []
       g.position.set(x, (a.y = grid(MAPS[a.style]).h(x, z) ?? 0), z), g.rotation.set(0, yaw, 0), (g.visible = true)
@@ -208,7 +208,7 @@ export function updateAvatars(dt: number, t: number) {
     const f = THREE.MathUtils.clamp((then - A.t) / (B.t - A.t || 1), 0, 1) // holds the newest when updates run late
     const tx = A.x + (B.x - A.x) * f
     const tz = A.z + (B.z - A.z) * f
-    const glide = 1 - Math.exp(-20 * dt)
+    const glide = 1 - Math.exp(-12 * dt)
     const dx = (tx - g.position.x) * glide
     const dz = (tz - g.position.z) * glide
     g.position.x += dx
