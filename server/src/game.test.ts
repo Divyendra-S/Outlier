@@ -44,7 +44,7 @@ test('move: walking speed passes, teleports and garbage are rejected', () => {
   let { x, z } = p
   // walk at full speed for 2 s at 20 Hz
   for (let t = 50; t <= 2000; t += 50) assert.ok(r.move('a', (x += 0.2), z, 0, t), `step at ${t}ms`)
-  assert.equal(r.move('a', x + 6, z, 0, 2050), false) // teleport hack
+  assert.equal(r.move('a', x + 20, z, 0, 2050), false) // teleport hack
   assert.equal(r.move('a', NaN, z, 0, 2100), false)
   assert.equal(r.move('a', 'x' as any, z, 0, 2150), false)
   assert.equal(p.x, x) // position unchanged after rejections
@@ -73,10 +73,42 @@ test('move: a lag spike is followed at the speed cap, not snapped back', () => {
   for (let t = 50; t <= 1000; t += 50) r.move('a', (x += 0.2), p.z, 0, t)
   // 0.6 s without a packet, then the 12 queued up arrive at once: 2.4 m in no time
   for (let i = 0; i < 12; i++) assert.ok(r.move('a', (x += 0.2), p.z, 0, 1600), `queued move ${i}`)
-  assert.ok(p.x < x && p.x - x0 <= 4 * SPRINT * 1.25 * 1.6 + 1, 'never faster than the cap allows')
+  assert.ok(p.x - x0 <= 4 * SPRINT * (1.25 * 1.6 + 0.6), 'never faster than the cap allows')
   // walking on, the server catches up
   for (let t = 1650; t <= 4000; t += 50) assert.ok(r.move('a', (x += 0.2), p.z, 0, t))
   assert.ok(Math.abs(p.x - x) < 1e-9, 'caught up')
+})
+
+test('move: running over a long link that loses packets, you are never pulled back', () => {
+  for (const speed of [3, 4, 6]) {
+    const r = new Room('ABCD', 1)
+    r.join('a', 'A', 0)
+    r.setSettings('a', { speed })
+    const p = r.players.get('a')!
+    let x = p.x
+    // a minute of running, 20 packets a second; every 3 s one is lost, and it and all behind it come 0.4 to 0.9 s late
+    for (let t = 50, late = 0; t <= 60_000; t += 50) {
+      if (t % 3000 === 0) late = t + 400 + ((t / 3000) % 6) * 100
+      assert.ok(r.move('a', (x += speed * SPRINT * 0.05), p.z, 0, Math.max(t, late)), `${speed} m/s at ${t} ms`)
+    }
+    for (let t = 60_900; t <= 64_000; t += 50) r.move('a', x, p.z, 0, t)
+    assert.ok(Math.abs(p.x - x) < 1e-9, 'caught up')
+  }
+})
+
+test('move: put somewhere, what you sent before you heard of it neither moves you nor has you put there again', () => {
+  const r = new Room('ABCD', 1)
+  r.join('a', 'A', 0)
+  const p = r.players.get('a')!
+  const { x, z } = p
+  r.placed('a', 1000)
+  for (let t = 1050; t <= 1400; t += 50) assert.ok(r.move('a', x + 9 + t / 200, z, 0, t), 'ignored')
+  assert.equal(p.x, x)
+  assert.ok(r.move('a', x + 0.3, z, 0, 1450)) // there now, and walking on
+  assert.ok(r.move('a', x + 0.6, z, 0, 1500))
+  assert.equal(p.x, x + 0.6)
+  r.placed('a', 2000)
+  assert.equal(r.move('a', x + 40, z, 0, 2000 + 1500), false) // never heard: told again
 })
 
 // A started room with n players; returns it plus one saboteur and the crew ids.

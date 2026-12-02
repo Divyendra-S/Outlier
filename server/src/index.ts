@@ -48,7 +48,7 @@ const sync = (r: Room) => {
   for (const p of r.players.values()) if (!p.bot) io.to(p.id).emit('room', r.state(p.id, Date.now()))
 }
 const snapBack = (r: Room, id: string) => {
-  const p = r.players.get(id)
+  const p = r.placed(id, Date.now())
   if (p) io.to(id).emit('teleport', p.x, p.z)
 }
 const snapAll = (r: Room) => {

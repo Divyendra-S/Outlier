@@ -54,6 +54,7 @@ interface Player {
   yaw: number
   budget: number // metres this player may still move (token bucket for the speed cap)
   t: number // ms timestamp of the last budget refill
+  settle?: number // just put somewhere by the server: until this ms timestamp, or till they're there, old packets are ignored
   alive: boolean
   todo: Set<number> // unfinished task stations (fake ones for saboteurs)
   killAt: number // ms timestamp when this saboteur's next kill is ready
@@ -84,11 +85,12 @@ interface Player {
 // at the other (b, sb). Their halves leave both lists when it's done.
 type Duo = { kind: 'key' | 'code'; a: string; b: string; sa: number; sb: number; code: number[]; read: boolean; wrong: number; done: boolean }
 
-const BURST = 1 // m; absorbs network jitter (bunched packets) without allowing real speed hacks
-// m a client may report beyond what its budget allows before it's snapped back. Within it the server follows as far as
-// the budget lets it and catches up as the budget refills. After a lag spike the packets queued up arrive together,
-// faster than walking pace: without the leash a quarter-second hiccup snapped the player back (rubber-banding).
-const LEASH = 4
+// How far someone may move at once, and how far from where the server has them they may say they are, as seconds of
+// running at the host's speed (so a run is given as much room as a walk). One packet lost between here and a far server
+// holds up the rest for half a second or more, and then they all arrive together.
+const BURST = 0.6
+const LEASH = 2 // s; within it the server follows at the speed cap and catches up; beyond it they're put back
+const SETTLE = 1500 // ms after we move someone that packets sent before they heard of it are ignored, not answered with another
 const MAX_AIR = 3 // m: the highest a moon hop goes, with room to spare; more is a hacked client, drawn at this
 const SLACK = 1.5 // m between centres beyond your aim reach: target size + the lag of server positions
 const RANGE = REACH + SLACK
@@ -219,14 +221,26 @@ export class Room {
     if (![x, z, yaw].every(Number.isFinite)) return false
     p.air = typeof air === 'number' && Number.isFinite(air) ? Math.min(Math.max(air, 0), MAX_AIR) : 0
     p.suit = suit === true
-    p.budget = Math.min(p.budget + (this.settings.speed * SPRINT * 1.25 * (now - p.t)) / 1000, BURST) // fast enough for a sprint
+    const run = this.settings.speed * SPRINT // m/s
+    p.budget = Math.min(p.budget + (run * 1.25 * (now - p.t)) / 1000, run * BURST)
     p.t = now
     const d = Math.hypot(x - p.x, z - p.z)
-    if (d > p.budget + LEASH) return false
+    if (p.settle !== undefined) {
+      if (d > 1 && now < p.settle) return true
+      p.settle = undefined
+    }
+    if (d > p.budget + run * LEASH) return false
     const k = d > p.budget ? p.budget / d : 1
     Object.assign(p, { x: p.x + (x - p.x) * k, z: p.z + (z - p.z) * k, yaw, budget: p.budget - d * k })
     this.step(p)
     return true
+  }
+
+  // They're being told where they now are: what they send till they've heard is from before.
+  placed(id: string, now: number) {
+    const p = this.players.get(id)
+    if (p) p.settle = now + SETTLE
+    return p
   }
 
   // A boot print every PRINT_GAP m for the living out on the regolith, on the ground (a hop prints where it lands),
