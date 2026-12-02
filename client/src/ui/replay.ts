@@ -37,7 +37,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: object = {}, .
 function describe(r: Replay, e: ReplayEvent) {
   const name = (id?: string) => r.players.find(p => p.id === id)?.name ?? 'Someone'
   const what = (w?: string, room?: string) =>
-    ({ lights: 'the lights', comms: 'comms', meltdown: 'the reactor', flare: 'a solar flare', breach: `a hull breach in ${room}`, doors: `the ${room} doors`, lockout: 'the airlocks' })[w ?? ''] ?? w
+    ({ lights: 'the lights', comms: 'comms', meltdown: 'the reactor', flood: 'the sluices', flare: 'a solar flare', breach: `a hull breach in ${room}`, doors: `the ${room} doors`, lockout: 'the airlocks' })[w ?? ''] ?? w
   switch (e.kind) {
     case 'kill': return `${name(e.a)} killed ${name(e.b)}`
     case 'death': return `${name(e.b)} died in the ${e.what === 'flare' ? 'solar flare' : 'hull breach'}`

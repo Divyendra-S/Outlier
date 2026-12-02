@@ -356,7 +356,7 @@ let me: PlayerInfo | undefined
 let todo = new Set<number>()
 let killReadyAt = 0
 let sabReadyAt = 0
-let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach
+let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach, flood
 let doorsAt = 0
 let introEnd = 0 // a story map's opening cutscene: nobody walks till then (skipped or not, or rejoined during it)
 let fixOpen: number | undefined // the fix panel on screen
@@ -461,8 +461,8 @@ function aim() {
   report = living ? data.body : undefined
   button = living && !!data.button
   const s = state?.sabotage
-  fix = living && data.fix !== undefined && fixes(map.fixes[data.fix]) ? data.fix : undefined
-  const critical = s?.kind === 'meltdown' || s?.kind === 'flare' || s?.kind === 'breach'
+  fix = living && data.fix !== undefined && fixes(map.fixes[data.fix], data.fix) ? data.fix : undefined
+  const critical = s?.endIn !== undefined // a timed one
   screen = state && state.phase !== 'meeting' ? data.watch : undefined
   ride = data.lift && state?.phase !== 'meeting' && !player.lift.length ? liftRide() : undefined
   rack = !!data.suit && !player.ghost && state?.phase !== 'meeting'
@@ -479,7 +479,7 @@ function aim() {
     : victim ? `[Q] Kill ${victim.name}`
     : report ? '[R] Report body'
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
-    : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : 'meltdown'}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
+    : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : s.kind}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
     : vent >= 0 ? '[V] Vent'
     : found !== undefined ? '[E] Take what the riddle hid'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
@@ -527,15 +527,16 @@ function aim() {
     s?.kind === 'meltdown' && `MELTDOWN in ${secsTo(sabEndAt)}s: hold both ${where('meltdown')} panels at once (${s.held}/2)`,
     s?.kind === 'flare' && `SOLAR FLARE in ${secsTo(sabEndAt)}s: get inside, or into an airlock`,
     s?.kind === 'breach' && `HULL BREACH in ${s.room}: patch it in ${secsTo(sabEndAt)}s, or get out (a space suit protects you)`,
+    s?.kind === 'flood' && `FLOOD in ${secsTo(sabEndAt)}s: open the sluices at the ${map.fixes.filter(f => f.kind === 'flood').map(f => f.room).join(' and the ')} (${s.done?.length ?? 0}/2)`,
     d && (d.room === AIRLOCKS ? `Airlocks sealed (${secsTo(doorsAt)}s)` : `${d.room} doors locked (${secsTo(doorsAt)}s)`),
   ].filter(Boolean).join(' · '))
   alertBox.hidden = !playing || !alertBox.textContent
 }
 
-// A fix panel for what's broken right now (a breach: that module's panel).
-const fixes = (f: (typeof map.fixes)[number]) => {
+// A fix panel for what's broken right now (a breach: that module's panel; a flood: the sluices not yet opened).
+const fixes = (f: (typeof map.fixes)[number], i: number) => {
   const s = state?.sabotage
-  return f.kind === s?.kind && (!s.room || f.room === s.room)
+  return f.kind === s?.kind && (!s.room || f.room === s.room) && !s.done?.includes(i)
 }
 const lockout = () => state?.phase === 'playing' && state.doors?.room === AIRLOCKS
 
@@ -637,7 +638,7 @@ function openSabotage() {
     return d
   }
   const has = (k: Sabotage) => map.sabotages.includes(k)
-  const systems: [Sabotage, string][] = [['lights', 'Lights out'], ['meltdown', `${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`], ['comms', 'Comms down'], ['flare', 'Solar flare']]
+  const systems: [Sabotage, string][] = [['lights', 'Lights out'], ['meltdown', `${map.fixes.find(f => f.kind === 'meltdown')!.room} meltdown`], ['comms', 'Comms down'], ['flare', 'Solar flare'], ['flood', 'Flood the valley']]
   const breach = breachRooms(map)
   openTask(wait > 0 ? `Sabotage (ready in ${wait}s)` : 'Sabotage', [
     row(...systems.filter(([k]) => has(k)).map(([k, label]) => pick(label, k))),
@@ -973,7 +974,7 @@ socket.on('room', r => {
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing' && r.hunt?.station !== i // a read riddle: its answer's the way
   for (const c of world.consoles) lit(c, hint(c.userData.station)), (c.userData.marker.visible = hint(c.userData.station))
-  for (const c of world.fixes) lit(c, fixes(map.fixes[c.userData.fix]), 3), (c.userData.marker.visible = fixes(map.fixes[c.userData.fix]))
+  for (const c of world.fixes) lit(c, fixes(map.fixes[c.userData.fix], c.userData.fix), 3), (c.userData.marker.visible = fixes(map.fixes[c.userData.fix], c.userData.fix))
   mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(fixes))
   const leak = r.phase === 'playing' && s === 'breach' ? r.sabotage?.room : undefined
   for (const [room, mesh] of world.doors) mesh.visible = r.doors?.room === room || leak === room
@@ -1000,7 +1001,7 @@ socket.on('room', r => {
   else if (!storyOn()) world.wreck?.repair(r.winner === 'crew' ? 3 : 0)
   if (world.wreck) shadowsChanged() // its parts come and go
   document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
-  const alarm = r.phase === 'playing' && (s === 'meltdown' || s === 'flare' || s === 'breach')
+  const alarm = r.phase === 'playing' && r.sabotage?.endIn !== undefined // a timed one
   document.body.classList.toggle('alarm', alarm)
   if (alarm && !klaxon) klaxon = play('klaxon', undefined, 0.6, true)
   if (!alarm && klaxon) klaxon.stop(), (klaxon = undefined)
@@ -1017,7 +1018,7 @@ socket.on('room', r => {
     if (r.vent === undefined && old?.vent !== undefined) doneChoosing(), mapVent()
     if (r.vent !== undefined && old?.vent !== undefined) (pick = undefined), mapVent(map.vents[r.vent]) // arrived
   }
-  if (fixOpen !== undefined && map.fixes[fixOpen].kind !== s) dock.active ? leaveDock() : taskOpen() && resume() // someone else fixed it
+  if (fixOpen !== undefined && !fixes(map.fixes[fixOpen], fixOpen)) dock.active ? leaveDock() : taskOpen() && resume() // someone else fixed it
   if (r.phase !== prev) announce(r, prev)
 })
 socket.on('prints', (list, from) => prints?.add(list, from))

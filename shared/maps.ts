@@ -640,8 +640,11 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'comms', room: 'Watermill', name: 'Splice the telegraph wire', game: 'wires', x: 56, z: 11.6 },
       { kind: 'meltdown', room: 'Quarry', name: "Hold the crane's brake", x: 76, z: 17.4 },
       { kind: 'meltdown', room: 'Quarry', name: "Hold the crane's brake", x: 94, z: 17.4 },
+      // the flood: the beck's in spate, and both sluices must be opened (anyone, one at a time) before the valley's under
+      { kind: 'flood', room: 'Watermill', name: 'Open the millpond sluice', game: 'sluice', x: 48.5, z: 16.6 },
+      { kind: 'flood', room: 'Lakeside', name: 'Open the weir sluice', game: 'sluice', x: 62, z: 82.4 },
     ],
-    sabotages: ['lights', 'comms', 'meltdown'],
+    sabotages: ['lights', 'comms', 'meltdown', 'flood'],
     screens: [
       { kind: 'cams', room: 'Lookout', x: 93, z: 76 },
       { kind: 'admin', room: 'Inn', x: 90, z: 32 },

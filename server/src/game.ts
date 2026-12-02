@@ -106,7 +106,7 @@ export class Room {
   saboteurs = new Set<string>() // kept after they leave, so "every saboteur is gone" is checkable
   bodies: Body[] = []
   meeting?: { caller: string; body?: string; stage: Meeting['stage']; endAt: number; votes: Map<string, string>; ejected?: string }
-  broken?: { kind: Sabotage; endAt: number; room?: string } // endAt: the deadline of a timed one (meltdown, flare, breach), Infinity for the others; room: the breach
+  broken?: { kind: Sabotage; endAt: number; room?: string; done?: Set<number> } // endAt: the deadline of a timed one (meltdown, flare, breach, flood), Infinity for the others; room: the breach; done: the flood's sluices opened
   deaths: { id: string; cause: Death }[] = [] // flare and breach victims since the server last sent `killed` (index.ts drains it)
   // Boot prints on the regolith, [x, z, yaw, foot, …] (foot: 1 = left), the newest PRINT_CAP of them; `dropped` older ones are gone.
   prints: number[] = []
@@ -343,7 +343,7 @@ export class Room {
     const found = this.bodies.find(b => b.id === body)
     if (body !== null && !found) return 'No such body'
     if (body === null && !p.button) return 'Emergency meeting already used'
-    if (body === null && this.critical) return `Not during a ${this.broken!.kind === 'breach' ? 'hull breach' : this.broken!.kind === 'flare' ? 'solar flare' : 'meltdown'}`
+    if (body === null && this.critical) return `Not during a ${this.broken!.kind === 'breach' ? 'hull breach' : this.broken!.kind === 'flare' ? 'solar flare' : this.broken!.kind}`
     if (this.dist(p, found ?? this.m.spawn) > RANGE) return 'Too far'
     if (body === null) p.button = false
     this.keys.clear()
@@ -388,7 +388,7 @@ export class Room {
     if (this.doors && now >= this.doors.endAt) return (this.doors = undefined), true
     const b = this.broken
     if (this.phase === 'playing' && b && b.endAt <= now) {
-      if (b.kind === 'meltdown') return true // checkWin ends the round
+      if (b.kind === 'meltdown' || b.kind === 'flood') return true // checkWin ends the round
       // The flare hits everyone out on the regolith (an airlock is shelter); a breached module's air runs out on
       // whoever's in it without a suit.
       const { at } = grid(this.m)
@@ -466,8 +466,8 @@ export class Room {
       if (this.broken || !this.m.sabotages.includes(k)) return false
       if (k === 'flare' && this.doors?.room === AIRLOCKS) return false
       if (k === 'breach' && !breachRooms(this.m).includes(room as string)) return false
-      const ms = { meltdown: MELTDOWN_MS, flare: FLARE_MS, breach: BREACH_MS, lights: Infinity, comms: Infinity }[k]
-      this.broken = { kind: k, endAt: now + ms, ...(k === 'breach' && { room: room as string }) }
+      const ms = { meltdown: MELTDOWN_MS, flood: MELTDOWN_MS, flare: FLARE_MS, breach: BREACH_MS, lights: Infinity, comms: Infinity }[k]
+      this.broken = { kind: k, endAt: now + ms, ...(k === 'breach' && { room: room as string }), ...(k === 'flood' && { done: new Set<number>() }) }
       this.log('sabotage', { a: id, what: k, ...(k === 'breach' && { room: room as string }) })
     }
     this.sabAt = now + (kind === 'flare' ? FLARE_COOLDOWN : SAB_COOLDOWN)
@@ -485,6 +485,12 @@ export class Room {
     if (f.kind === 'meltdown') {
       this.holding.set(id, panel!)
       if (this.held() < 2) return true
+    }
+    if (b.done) {
+      // the flood: every sluice opened, one at a time, by anyone
+      if (b.done.has(panel!)) return letGo
+      b.done.add(panel!)
+      if (b.done.size < this.m.fixes.filter(o => o.kind === 'flood').length) return true
     }
     this.log('fix', { a: id, what: b.kind, room: b.room })
     this.broken = undefined
@@ -693,7 +699,7 @@ export class Room {
     if (this.phase !== 'playing') return false
     const alive = [...this.players.values()].filter(p => p.alive)
     const sabs = alive.filter(p => this.saboteurs.has(p.id)).length
-    const meltdown = this.broken?.kind === 'meltdown' && this.broken.endAt <= now // only the reactor going up wins it: a flare or breach running out kills, and that's all
+    const meltdown = (this.broken?.kind === 'meltdown' || this.broken?.kind === 'flood') && this.broken.endAt <= now // only the reactor going up (or the valley flooding) wins it: a flare or breach running out kills, and that's all
     if ((sabs && sabs >= alive.length - sabs) || meltdown) this.winner = 'saboteurs'
     else if (this.taskBar() === 1 || (this.saboteurs.size && !sabs)) this.winner = 'crew'
     if (!this.winner) return false
@@ -831,7 +837,7 @@ export class Room {
         voted: [...m.votes.keys()],
         ...(result && { votes: Object.fromEntries(m.votes), ejected: m.ejected, saboteur: this.settings.reveal ? this.saboteurs.has(m.ejected!) : undefined }),
       },
-      sabotage: s && { kind: s.kind, ...(s.endAt < Infinity && { endIn: Math.max(0, s.endAt - now) }), ...(s.kind === 'meltdown' && { held: this.held() }), ...(s.room && { room: s.room }) },
+      sabotage: s && { kind: s.kind, ...(s.endAt < Infinity && { endIn: Math.max(0, s.endAt - now) }), ...(s.kind === 'meltdown' && { held: this.held() }), ...(s.room && { room: s.room }), ...(s.done && { done: [...s.done] }) },
       doors: this.doors && { room: this.doors.room, endIn: Math.max(0, this.doors.endAt - now) },
       sabIn: this.saboteurs.has(viewer) ? Math.max(0, this.sabAt - now) : 0,
       introIn: Math.max(0, this.introAt - now),

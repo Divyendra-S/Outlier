@@ -52,8 +52,9 @@ export type Minigame = 'wires' | 'swipe' | 'hold' | 'simon' | 'switches' | 'glyp
 export const KEY_MS = 2000 // a duo's keys: both held this long
 export const CODE_LEN = 4 // a duo's code: this many digits, 1-9
 export const PAGE_LEN = 60 // a pager message's most characters
-// lights and comms stay broken till fixed; meltdown, flare and breach are timed (critical). Maps list theirs (sabotages).
-export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach'
+// lights and comms stay broken till fixed; meltdown, flare, breach and flood are timed (critical). Maps list theirs (sabotages).
+// flood (Hollowmere): open every sluice before time's up, or the valley floods and the saboteurs win.
+export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach' | 'flood'
 export type Death = 'flare' | 'breach' // killed by the station, not by a saboteur
 export function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
@@ -122,7 +123,7 @@ export interface RoomState {
   killIn: number // ms until your kill is ready
   button: boolean // you still have your emergency meeting
   meeting?: Meeting
-  sabotage?: { kind: Sabotage; endIn?: number; held?: number; room?: string } // timed ones: ms left; meltdown: panels held (of 2); breach: which module
+  sabotage?: { kind: Sabotage; endIn?: number; held?: number; room?: string; done?: number[] } // timed ones: ms left; meltdown: panels held (of 2); breach: which module; flood: the sluices opened (fix indices)
   doors?: { room: string; endIn: number } // locked by the saboteurs
   sabIn: number // saboteurs: ms until the next sabotage
   introIn: number // ms until the opening cutscene ends (a story map; 0 = none, or over)
