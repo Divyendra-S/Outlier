@@ -134,6 +134,14 @@ function rig(style: MapId): Rig {
       ...[-1, 1].map(x => part(new THREE.TorusGeometry(0.078, 0.012, 6, 16).rotateY(Math.PI / 2).translate(x * 0.12, Y(1.42), 0.22), { c: 0x3a2a1a, r: 0.8 })),
       part(cyl(0.055, 0.13, 14).translate(0.215, Y(0.86), 0.06), { c: 0x56603a, r: 0.6, m: 0.3 }),
     )
+  } else if (style === 'town') {
+    // a straw hat against the summer sun, a ribbon round it
+    const straw: Paint = { c: 0xd8bc78, r: 0.95 }
+    head.push(
+      part(cyl(0.262, 0.17, 20).translate(0, H + 0.18, 0), straw),
+      part(cyl(0.268, 0.045, 20).translate(0, H + 0.13, 0), { c: 0x3a5a8a, r: 0.8 }),
+      part(cyl(0.37, 0.02, 24, 0.39).translate(0, H + 0.1, 0), straw),
+    )
   } else {
     // a comms headset's mic; outside, a space suit: a glass bubble (the head turns inside it), the gold sun visor half
     // down (the eyes show under it), a collar ring, the life-support pack, two lamps
