@@ -23,6 +23,7 @@ const URLS: Partial<Record<(typeof SKINS)[number], string>> = {
   cyborg: new URL('./people/cyborg.glb', import.meta.url).href,
 }
 const TAU = Math.PI * 2
+export const ASTRONAUT = SKINS.indexOf('astronaut') // anyone in a space suit, outside on the Moon, is drawn as this
 export let STAND = 0 // standing: this frame of the walk's cycle and the one half a cycle on, half each
 
 type Template = { scene: THREE.Object3D; mat: THREE.MeshStandardMaterial; walk: THREE.AnimationClip; still: THREE.AnimationClip[] }

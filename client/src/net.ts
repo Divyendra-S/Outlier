@@ -3,7 +3,7 @@ import { io, type Socket } from 'socket.io-client'
 import { MAPS, grid, type MapId } from '../../shared/maps'
 import { COLORS, SPEED, type Body, type ClientToServer, type PlayerInfo, type ServerToClient } from '../../shared/types'
 import { STRIDE, ghostly, pose, type Character } from './character'
-import { hasFigure, person, want } from './figures'
+import { ASTRONAUT, hasFigure, person, want } from './figures'
 import { play } from './sound'
 
 // A secret per tab (survives a refresh, not a new tab): the server gives you your seat back for 30 s after a drop.
@@ -18,10 +18,33 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 const DELAY = 130 // ms behind the server: absorbs 2-3 ticks of jitter without feeling laggy
 let clock: number | undefined // our clock minus the server's, smoothed against jitter
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
-type Avatar = { c: Character; skin: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
+// skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in.
+type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
+
+// Who they're drawn as: in a space suit, the astronaut; else the figure they picked. Either only once it has arrived
+// (till then the crew, in the crew's own space suit).
+const lookOf = (a: Avatar) => (a.suit && hasFigure(ASTRONAUT) ? ASTRONAUT : hasFigure(a.pick) ? a.pick : 0)
+// Into the look they should have now (suiting up, coming back in, their figure arriving), in the old one's place.
+function dress(a: Avatar) {
+  const skin = lookOf(a)
+  if (skin === a.skin) return
+  let c = a.looks.get(skin)
+  if (!c) a.looks.set(skin, (c = person(a.style, a.color, a.data, skin)))
+  const old = a.c.group
+  c.group.position.copy(old.position), c.group.rotation.copy(old.rotation), (c.group.visible = old.visible)
+  c.group.add(a.tag)
+  c.suit.color.setHex(a.color)
+  c.suited(a.suit)
+  ghostly(c, a.ghost)
+  const layer = veiled.has(a.data.id) ? 1 : 0
+  c.group.traverse(o => o.layers.set(layer))
+  old.parent?.add(c.group)
+  old.removeFromParent()
+  Object.assign(a, { c, skin })
+}
 
 // A name tag: the name on a dark pill, a dot of their color. Below the bloom threshold, so tags don't glow.
 function nameTag(text: string, color: number, data: object) {
@@ -58,26 +81,21 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
     want(p.skin) // yours too: you're in the ending
     if (p.id === you) continue
     let a = avatars.get(p.id)
-    const skin = hasFigure(p.skin ?? 0) ? (p.skin ?? 0) : 0 // the crew till their figure has arrived
-    if (!a || a.skin !== skin) {
+    if (!a) {
       const data = { id: p.id } // for aiming (kills)
+      const pick = p.skin ?? 0
+      const skin = hasFigure(pick) ? pick : 0 // the crew till their figure has arrived
       const c = person(style, COLORS[p.color], data, skin)
-      c.group.add(nameTag(p.name, COLORS[p.color], data))
+      const tag = nameTag(p.name, COLORS[p.color], data)
+      c.group.add(tag)
       c.group.visible = false // until its first position arrives
-      if (a) {
-        // their figure came in (or they picked another): the new one takes the old one's place
-        const old = a.c.group
-        c.group.position.copy(old.position), c.group.rotation.copy(old.rotation), (c.group.visible = old.visible)
-        c.suited(a.suit)
-        scene.remove(old)
-        Object.assign(a, { c, skin })
-      }
       scene.add(c.group)
-      a ??= { c, skin, style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
+      a = { c, skin, pick, looks: new Map([[skin, c]]), tag, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
       avatars.set(p.id, a)
     }
-    a.c.suit.color.setHex(COLORS[p.color])
-    a.ghost = !!p.dead // other ghosts, as seen by a ghost
+    Object.assign(a, { pick: p.skin ?? 0, color: COLORS[p.color], ghost: !!p.dead }) // ghost: other ghosts, as seen by a ghost
+    dress(a) // their figure came in, or they picked another
+    a.c.suit.color.setHex(a.color)
     ghostly(a.c, a.ghost)
   }
 }
@@ -106,7 +124,8 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
   const added = list.filter(b => !bodies.has(b.id))
   for (const b of added) {
     want(b.skin)
-    const c = person(style, COLORS[b.color], { body: b.id }, b.skin) // for aiming (reports)
+    const out = vacuum(style, b.x, b.z) // killed outside: in their space suit
+    const c = person(style, COLORS[b.color], { body: b.id }, out && hasFigure(ASTRONAUT) ? ASTRONAUT : b.skin) // for aiming (reports)
     c.anim?.(1.3, 0.8, 0) // a figure: mid-stride, sprawled
     c.dead()
     c.legs[0].rotation.x = 0.3 // a knee up, one arm flung over the head, the other out to the side
@@ -116,7 +135,7 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
     const pivot = new THREE.Group().add(c.group)
     pivot.rotation.order = 'YXZ' // fall over backward first (face up: you see the crossed-out eyes), then face a random way
     pivot.rotation.y = Math.random() * Math.PI * 2
-    c.suited(vacuum(style, b.x, b.z))
+    c.suited(out)
     const y = grid(MAPS[style]).h(b.x, b.z) ?? 0
     pivot.position.set(b.x, y + 0.9, b.z)
     scene.add(pivot)
@@ -139,7 +158,8 @@ socket.on('moves', (moves, at) => {
     if (!a) continue
     seen.add(id)
     Object.assign(a, { x, z, yaw, suit: !!suit })
-    a.c.suited(!!suit)
+    dress(a) // suited up to go out, or back in
+    a.c.suited(a.suit)
     a.c.carry(carry || undefined)
     const g = a.c.group
     const last = a.snaps.at(-1)
