@@ -3,7 +3,7 @@ import {
   BREACH_MS,
   CODE_LEN,
   COLORS,
-  SKINS,
+  PICKABLE,
   DEFAULTS,
   DOORS_MS,
   INTRO_MS,
@@ -149,7 +149,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, skin: 0, yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
+    const p = { id, name, color, skin: PICKABLE[0], yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -175,7 +175,7 @@ export class Room {
   }
   setSkin(id: string, skin: number) {
     const p = this.players.get(id)
-    if (p && this.phase === 'lobby' && Number.isInteger(skin) && skin >= 0 && skin < SKINS.length) p.skin = skin
+    if (p && this.phase === 'lobby' && PICKABLE.includes(skin)) p.skin = skin
   }
 
   // Host, in the lobby. Everyone moves to the new map's table.
@@ -244,7 +244,7 @@ export class Room {
       const name = BOT_NAMES[i % BOT_NAMES.length] + (i < BOT_NAMES.length ? '' : ` ${(i / BOT_NAMES.length) | 0}`)
       if (taken.has(name)) continue
       this.join(`bot:${n++}`, name, now)
-      Object.assign(this.players.get(`bot:${n - 1}`)!, { bot: true, skin: (Math.random() * SKINS.length) | 0 })
+      Object.assign(this.players.get(`bot:${n - 1}`)!, { bot: true, skin: PICKABLE[(Math.random() * PICKABLE.length) | 0] })
     }
     this.phase = 'playing'
     const ids = shuffle([...this.players.keys()])

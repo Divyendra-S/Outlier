@@ -38,6 +38,7 @@
       .btn.solid:hover:not(:disabled) { background: var(--signal); border-color: var(--signal); }
       .link { padding: 4px 0; border: 0; border-bottom: 1px solid #ffffff55; border-radius: 0; background: none; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
       .link:hover:not(:disabled) { background: none; border-color: var(--signal); color: var(--signal); }
+      #fullscreen { position: absolute; bottom: 20px; right: 24px; }
 
       /* Title screen and lobby: a column on the left, the live map behind */
       #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 560px) 1fr; overflow-y: auto; background: linear-gradient(90deg, #060608f7 0%, #060608eb 38%, #06060899 60%, #06060800 85%); }
@@ -434,6 +435,7 @@
       </div>
     </div>
     <div id="overlay">
+      <button id="fullscreen" class="link" hidden>Full screen</button>
       <div class="col">
         <h1 class="title">OUT<span>LIER</span></h1>
         <p class="lede">Someone on your crew is a saboteur. Finish your tasks, report the bodies, vote them out before the lights go for good.<b>3–10 players · first person</b></p>

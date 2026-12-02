@@ -7,8 +7,10 @@ export const MIN_PLAYERS = 3 // override on the server with MIN_PLAYERS=1 for so
 // red, blue, green, yellow, purple, orange, cyan, pink, white, brown
 export const COLORS = [0xe53935, 0x1e88e5, 0x43a047, 0xfdd835, 0x8e24aa, 0xfb8c00, 0x00acc1, 0xf06292, 0xeeeeee, 0x6d4c41]
 // Who you look like to the others: the crew (built in code, client/src/character.ts) or one of the figures in
-// client/src/people/. Picked in the lobby; any number of players can be the same one.
+// client/src/people/. Any number of players can be the same one.
 export const SKINS = ['crew', 'astronaut', 'wizard', 'ninja', 'knight', 'cyborg'] as const
+// What the lobby offers (everyone starts as the first): just the ninja for now. The rest stay in SKINS, ready to offer again.
+export const PICKABLE = [SKINS.indexOf('ninja')]
 
 export const REACH = 2 // m along your aim, to use a panel
 export const INTRO_MS = 9000 // a story map's opening cutscene (the crash): nobody moves, kills or calls a meeting till it's over
