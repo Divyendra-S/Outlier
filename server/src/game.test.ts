@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN } from '../../shared/types'
+import { DEFAULTS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -73,7 +73,7 @@ test('move: a lag spike is followed at the speed cap, not snapped back', () => {
   for (let t = 50; t <= 1000; t += 50) r.move('a', (x += 0.2), p.z, 0, t)
   // 0.6 s without a packet, then the 12 queued up arrive at once: 2.4 m in no time
   for (let i = 0; i < 12; i++) assert.ok(r.move('a', (x += 0.2), p.z, 0, 1600), `queued move ${i}`)
-  assert.ok(p.x < x && p.x - x0 <= 4 * 1.25 * 1.6 + 1, 'never faster than the cap allows')
+  assert.ok(p.x < x && p.x - x0 <= 4 * SPRINT * 1.25 * 1.6 + 1, 'never faster than the cap allows')
   // walking on, the server catches up
   for (let t = 1650; t <= 4000; t += 50) assert.ok(r.move('a', (x += 0.2), p.z, 0, t))
   assert.ok(Math.abs(p.x - x) < 1e-9, 'caught up')

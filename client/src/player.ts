@@ -3,7 +3,7 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 import { Capsule } from 'three/addons/math/Capsule.js'
 import type { Octree } from 'three/addons/math/Octree.js'
 import { STEP } from '../../shared/maps'
-import { SPEED } from '../../shared/types'
+import { SPEED, SPRINT } from '../../shared/types'
 
 const RADIUS = 0.35
 const EYE = 1.6
@@ -92,7 +92,8 @@ export class Player {
     if (f || s) {
       this.camera.getWorldDirection(forward).setY(0).normalize()
       right.crossVectors(forward, this.camera.up)
-      move.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, s).setLength(this.speed * dt)
+      const run = k.has('ShiftLeft') || k.has('ShiftRight') ? SPRINT : 1
+      move.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, s).setLength(this.speed * run * dt)
       this.collider.translate(move)
     }
     // The body is a stack of spheres up the capsule, each pushed out of whatever it overlaps. (The octree's capsule test
