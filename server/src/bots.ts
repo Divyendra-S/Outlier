@@ -39,6 +39,7 @@ const minds = new WeakMap<Room, Mind>()
 const WITNESS = 8 // m from the victim: who a bot remembers being there
 const MEMORY = 10_000 // ms before a kill that a bot remembers
 const DARK = 3 // m: crew vision with the lights out (main.ts VISION.dark)
+const CLEAR = 25 // m: how far they make someone out where there's no fog (a map's `sight`)
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.z - b.z)
 
@@ -202,7 +203,7 @@ export function stepBots(r: Room, now: number): Effects {
   const m = r.m
   const { at } = grid(m)
   const zone = (p: P) => at(Math.floor(p.x), Math.floor(p.z))?.zone
-  const vision = (id: string) => (r.saboteurs.has(id) ? r.settings.saboteurVision : r.broken?.kind === 'lights' ? DARK : r.settings.crewVision)
+  const vision = (id: string) => (r.broken?.kind === 'lights' && !r.saboteurs.has(id) ? DARK : m.sight ? CLEAR : r.saboteurs.has(id) ? r.settings.saboteurVision : r.settings.crewVision)
   const living = [...r.players.values()].filter(p => p.alive && p.vent === undefined)
 
   // Remember where everyone was, twice a second, for the last ten seconds: who was near a body when it fell.
@@ -340,7 +341,7 @@ export function stepBots(r: Room, now: number): Effects {
           const t = crew[0]
           if (t) {
             const range = r.settings.killRange + 1
-            const witness = crew.some(o => o !== t && (sees(m, p, o, r.settings.saboteurVision) || sees(m, o, p, vision(o.id))))
+            const witness = crew.some(o => o !== t && (sees(m, p, o, vision(p.id)) || sees(m, o, p, vision(o.id))))
             if (dist(p, t) <= range && !witness) {
               if (!r.kill(p.id, t.id, now)) {
                 fx.killed.push([t.id, p.id])
