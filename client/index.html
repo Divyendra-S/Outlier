@@ -42,7 +42,8 @@
       #fullscreen { position: absolute; bottom: 20px; right: 24px; }
 
       /* Title screen and lobby: a column on the left, the live map behind */
-      #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 560px) 1fr; overflow-y: auto; background: linear-gradient(90deg, #060608f7 0%, #060608eb 38%, #06060899 60%, #06060800 85%); }
+      #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 560px) 1fr; overflow-y: auto; scrollbar-width: none; background: linear-gradient(90deg, #060608f7 0%, #060608eb 38%, #06060899 60%, #06060800 85%); }
+      #overlay::-webkit-scrollbar { display: none; }
       #overlay:has(#lobby:not([hidden])) { grid-template-columns: minmax(0, 860px) 1fr; background: linear-gradient(90deg, #060608f7 0%, #060608eb 55%, #06060899 72%, #06060800 92%); }
       .col { display: flex; flex-direction: column; gap: 34px; min-height: 100%; padding: 44px 56px 32px; box-sizing: border-box; }
       .title { margin: 0 0 -8px -4px; font: 900 clamp(80px, 11vw, 148px)/0.8 var(--display); letter-spacing: -0.01em; }
