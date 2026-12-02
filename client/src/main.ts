@@ -203,7 +203,7 @@ function load(id: MapId) {
   finish.uniforms.gain.value.set(...g.gain)
   finish.uniforms.saturation.value = g.saturation
   finish.uniforms.contrast.value = g.contrast
-  finish.uniforms.grain.value = g.grain ?? 0.1
+  finish.uniforms.grain.value = g.grain ?? 0
   painted(!!world.post)
   finish.uniforms.glow.value = world.post?.glow ?? 0
   finish.uniforms.shafts.value = 0
@@ -359,6 +359,9 @@ let todo = new Set<number>()
 let killReadyAt = 0
 let sabReadyAt = 0
 let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach, flood
+let surgeEndAt = 0 // undercity: grid surge deadline
+let surgeSplash = false
+let preCoolSplash = false
 let disguiseEnd = 0 // a saboteur's disguise wears off
 let doorsAt = 0
 let introEnd = 0 // a story map's opening cutscene: nobody walks till then (skipped or not, or rejoined during it)
@@ -536,6 +539,7 @@ function aim() {
     s?.kind === 'flood' && `FLOOD in ${secsTo(sabEndAt)}s: open the sluices at the ${map.fixes.filter(f => f.kind === 'flood').map(f => f.room).join(' and the ')} (${s.done?.length ?? 0}/2)`,
     state?.disguise && `Disguised as ${state.players.find(p => p.id === state!.disguise!.as)?.name} (${secsTo(disguiseEnd)}s)`,
     d && (d.room === AIRLOCKS ? `Airlocks sealed (${secsTo(doorsAt)}s)` : `${d.room} doors locked (${secsTo(doorsAt)}s)`),
+    surgeEndAt > performance.now() && `GRID SURGE: doors unlocked · visibility boosted (${secsTo(surgeEndAt)}s)`,
   ].filter(Boolean).join(' · '))
   alertBox.hidden = !playing || !alertBox.textContent
 }
@@ -968,6 +972,13 @@ socket.on('room', r => {
   killReadyAt = performance.now() + r.killIn
   sabReadyAt = performance.now() + r.sabIn
   sabEndAt = performance.now() + (r.sabotage?.endIn ?? 0)
+  surgeEndAt = r.surgeIn ? performance.now() + r.surgeIn : 0
+  const surging = r.phase === 'playing' && !!r.surgeIn
+  if (surging && !surgeSplash) splash('GRID SURGE', 'Doors unlocked · Crew visibility increased for 30s', '', 4000)
+  surgeSplash = surging
+  const preCooled = r.phase === 'playing' && !!r.preCool
+  if (preCooled && !preCoolSplash) splash('REACTOR PRE-COOLED', 'Meltdown cleared · Sabotage delayed +15s', '', 4000)
+  preCoolSplash = preCooled
   disguiseEnd = performance.now() + (r.disguise?.endIn ?? 0)
   doorsAt = performance.now() + (r.doors?.endIn ?? 0)
   introEnd = performance.now() + r.introIn
@@ -985,7 +996,8 @@ socket.on('room', r => {
   document.body.classList.toggle('ghost', player.ghost)
   const s = r.sabotage?.kind
   haze.setHex(s === 'lights' ? world.mist : world.sky) // lights out: the haze goes black too (in the jungle by day, a thick fog rolls in)
-  visionGoal = me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision
+  const boost = surging && !me?.saboteur && !me?.dead && s !== 'lights' ? 6 : 0
+  visionGoal = (me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision) + boost
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing' && r.hunt?.station !== i // a read riddle: its answer's the way
