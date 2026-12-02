@@ -49,6 +49,41 @@ for (const [id, m] of Object.entries(MAPS))
   })
 
 // Walking a trail (a ramp, a stair round a tower) the floor never jumps: a jump snaps the view up or drops you.
+// A map with open ground (a field): all of it can be walked to, what stands on it is out of the way, and it's the same
+// for the server, its bots and every screen (grid).
+for (const [id, m] of Object.entries(MAPS).filter(([, m]) => m.areas.some(a => a.kind === 'field')))
+  test(`map ${id}: the open ground is open, and its houses, walls and trees stand clear`, () => {
+    const { W, D, at, cell, stands, plants } = grid(m)
+    const seen = new Set([(m.spawn.x | 0) + (m.spawn.z | 0) * W])
+    for (const c of seen) {
+      const x = c % W, z = (c / W) | 0
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = at(x, z)!, b = at(x + dx, z + dz)
+        const ends = [-0.5, 0.5].map(s => [x + 0.5 + dx / 2 + dz * s, z + 0.5 + dz / 2 + dx * s])
+        if (b && ends.every(([ex, ez]) => Math.abs(height(a, ex, ez) - height(b, ex, ez)) <= STEP)) seen.add(x + dx + (z + dz) * W)
+      }
+    }
+    let open = 0, floor = 0
+    const lost: string[] = []
+    for (let z = 0; z < D; z++)
+      for (let x = 0; x < W; x++) {
+        if (stands(x, z)) assert.equal(at(x, z), undefined, `${stands(x, z)} at ${x},${z}: nobody walks through it`)
+        if (!at(x, z)) continue
+        floor++
+        if (at(x, z)!.kind === 'field') open++
+        if (!seen.has(x + z * W)) lost.push(`${x},${z}`)
+      }
+    assert.deepEqual(lost, [], 'walled in: no way out of it')
+    assert.ok(open > floor / 2, 'most of it is open ground')
+    for (const [x, z, w, d, facing] of m.houses ?? []) {
+      const [hx, hz] = facing % 180 ? [d / 2, w / 2] : [w / 2, d / 2]
+      for (let j = Math.floor(z - hz); j < z + hz; j++)
+        for (let i = Math.floor(x - hx); i < x + hx; i++) assert.ok(!at(i, j), `the house at ${x},${z} stands in ${at(i, j)?.name}`)
+    }
+    for (const [x, z] of m.gates ?? []) assert.ok(at(Math.floor(x), Math.floor(z)), `the gate at ${x},${z} is shut`)
+    for (const p of plants) assert.equal(cell(Math.floor(p.x), Math.floor(p.z))?.kind, 'land', `${p.x},${p.z}: a tree in the way`)
+  })
+
 for (const [id, m] of Object.entries(MAPS))
   test(`map ${id}: trails are smooth underfoot, round their bends too`, () => {
     const { W, D, at } = grid(m)
