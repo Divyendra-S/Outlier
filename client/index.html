@@ -63,6 +63,9 @@
       #error { min-height: 1.4em; margin: -12px 0 0; color: var(--signal); font-size: 12px; }
       .keys { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--dim); font-size: 11px; }
       .keys span { display: inline-flex; align-items: center; gap: 4px; }
+      .credit { flex-basis: 100%; font-size: 10px; opacity: 0.8; }
+      .credit a { color: inherit; }
+      .credit a:hover { color: var(--signal); }
 
       #lobby { display: grid; gap: 28px; }
       .code-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
@@ -525,6 +528,7 @@
         <footer class="keys">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Shift</kbd> run</span><span><kbd>E</kbd> use</span><span><kbd>R</kbd> report</span>
           <span><kbd>Q</kbd> kill (sheriff: shoot, medic: shield, detective: examine a body)</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
+          <small class="credit">Credits: helicopter based on <a href="https://sketchfab.com/3d-models/uh-1-b-with-half-modeled-cockpit-08d48d13e6ac46a6a2d3fcd68db41799" target="_blank" rel="noopener">“UH-1 B with (half modeled cockpit)”</a> by <a href="https://sketchfab.com/TonyWony" target="_blank" rel="noopener">TonyWony</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, changed for the game.</small>
         </footer>
       </div>
     </div>

@@ -1,0 +1,14 @@
+huey.glb: "UH-1 B with (half modeled cockpit)" by TonyWony, https://sketchfab.com/TonyWony
+          https://sketchfab.com/3d-models/uh-1-b-with-half-modeled-cockpit-08d48d13e6ac46a6a2d3fcd68db41799
+
+Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Commercial use is allowed. The author has to be credited, with the licence and a note of what was changed: the game does
+so in its menu (client/index.html, Credits). Keep that line for as long as this model ships.
+
+Downloaded 2026-12-02 from Objaverse, the open copy of Sketchfab's Creative Commons models
+(https://huggingface.co/datasets/allenai/objaverse, glbs/000-150/08d48d13e6ac46a6a2d3fcd68db41799.glb).
+
+Changed for the game: the rig taken out and the model split into the parts that move (rotor, its two blades, tail rotor,
+the sliding doors); turned nose to -z and scaled to metres, standing on y 0 with the mast on the y axis; glass put in its
+windows; the cabin's bench raised and a second one added facing it; repainted in olive drab, its "U.S ARMY" marking and
+red bands painted out for the game's own name; textures to WebP, the roughness maps at 512 px. 13,000 triangles.
