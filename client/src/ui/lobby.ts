@@ -142,7 +142,7 @@ const sliders = Object.entries(SETTINGS).map(([k, [label, , min, max, step]]) =>
   const row = Object.assign(document.createElement('label'), { className: 'set' })
   row.append(label, value, input)
   $('settings').append(row)
-  return { key, input, value }
+  return { key, row, input, value }
 })
 
 const AUDIO_CATS: [AudioCategory, string][] = [
@@ -225,7 +225,8 @@ export function renderRoom(r: RoomState) {
     c.ariaPressed = String(c.dataset.id === r.map)
     c.disabled = r.hostId !== r.you || r.phase !== 'lobby' // only the host picks
   }
-  for (const { key, input, value } of sliders) {
+  for (const { key, row, input, value } of sliders) {
+    row.hidden = !!MAPS[r.map].sight && (key === 'crewVision' || key === 'saboteurVision') // no fog there to set
     input.disabled = r.hostId !== r.you || r.phase !== 'lobby'
     if (document.activeElement !== input) input.value = String(r.settings[key]) // don't yank a slider the host is dragging
     value.textContent = show(key, r.settings[key])

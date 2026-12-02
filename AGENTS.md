@@ -100,6 +100,9 @@ zero-length vector.
   The jungle and the town move tiles past your haze to layer 1, which only the sun's shadow camera and the security cameras see
   (their shadows survive a redraw), and show cheap stand-ins in their place so the sky doesn't show through. Use
   layers for this, not `visible = false`: a hidden mesh drops out of the next shadow redraw.
+- The town has no fog (`sight` on its map in `shared/maps.ts`; only "lights out" brings one in), so most of it is in
+  view from the green, its trees in full: about 850k triangles a frame, 1.2 ms more than with the fog. Nothing there is
+  hidden by distance, so check what you add from across the map, and from the lookout.
 - Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
 - Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group
   (textures, materials, render targets) has to be disposed on a map change too.

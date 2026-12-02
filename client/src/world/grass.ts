@@ -12,9 +12,10 @@ import * as THREE from 'three'
 // past the fade or wholly in the fog (three skips those off screen). A blade in the fog is the fog's colour, as the
 // ground under it is: it's left out, and so it costs nothing.
 // Two layers of grass: thick, near, and a thinner one reaching further, drawn only when you can see that far (up the
-// lookout, as a ghost); and the flowers. The blades are solid triangles, not cut-out cards (those overdraw and defeat
-// early depth testing), cast no shadow (they move), and have normals pointing up, so the field is lit as one surface,
-// like the ground it grows from. Lambert, one shader program for all three; per frame only the time and your feet change.
+// lookout, as a ghost; in the town, always); and the flowers. The blades are solid triangles, not cut-out cards (those
+// overdraw and defeat early depth testing), cast no shadow (they move), and have normals pointing up, so the field is lit
+// as one surface, like the ground it grows from. Lambert, one shader program for all three; per frame only the time and
+// your feet change.
 const LAYERS = [
   { tile: 30, chunks: 10, per: 110, fade: [10, 14] }, // near: chunks a side, blades per m², fading out between these m (under half the tile)
   { tile: 72, chunks: 8, per: 28, fade: [24, 34], far: true },

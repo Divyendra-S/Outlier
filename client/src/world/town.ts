@@ -953,8 +953,9 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
     instances(new THREE.IcosahedronGeometry(0.075, 1), new THREE.MeshStandardMaterial({ roughness: 0.45 }), fruit),
     instances(new THREE.IcosahedronGeometry(0.06, 0), new THREE.MeshLambertMaterial(), blooms),
   )
-  // Foliage past the haze can't be seen: it moves to layer 1, which only the sun's shadow camera (and the security
-  // cameras) look at, so it isn't drawn for you but keeps its shadow; its stand-in shows instead (as the jungle's).
+  // When the fog's in (lights out), foliage past it can't be seen: it moves to layer 1, which only the sun's shadow
+  // camera (and the security cameras) look at, so it isn't drawn for you but keeps its shadow; its stand-in shows instead
+  // (as the jungle's).
   const hidden: { mesh: THREE.Object3D; far?: THREE.Object3D; x: number; z: number }[] = []
   for (const g of group.children)
     if (g.type === 'Group' && g.children.length && g.children.every(c => (c as THREE.InstancedMesh).isInstancedMesh))
@@ -1041,7 +1042,7 @@ export function town({ m, W, D, M: margin, at, cell, h, walls, edges, group, col
   return {
     sky: parseInt(FOG.slice(1), 16),
     mist: 0x9aa6a8, // lights out: a thick white fog rolls in off the mere
-    clear: 0.65, // clear air: sharp for most of your vision, melting into the sky at its edge
+    clear: 0.65, // no haze anywhere in the valley (`sight` in shared/maps.ts), but when the fog rolls in
     backdrop,
     moon: { color: 0xffefd8, intensity: 3, dir: SUN.toArray() as [number, number, number] }, // the sun
     floor: a => (a.name === 'Lakeside' && a.kind === 'bridge' ? deck : a.kind === 'bridge' ? paving : a.name === 'Hall' ? (village(...mid(a)) ? cobbles : track) : FLOORS[a.name] ?? cobbles),

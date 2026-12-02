@@ -54,6 +54,7 @@ export interface GameMap {
   // Every round opens with a cutscene (INTRO_MS; story.ts). crash: the helicopter goes down, and the tasks repair it.
   // balloon: everyone arrives by hot-air balloon.
   story?: 'crash' | 'balloon'
+  sight?: number // m: clear air, no fog: you see this far whoever you are, not as far as the host's vision settings say (lights out still closes in)
   riddles: { room: string; text: string }[] // the riddle stations' bank: each answer is a room, where the cache is hidden
 }
 export const STEP = 0.5 // m: the highest step you can walk up
@@ -536,6 +537,7 @@ export const MAPS: Record<MapId, GameMap> = {
   town: {
     title: 'Hollowmere',
     story: 'balloon',
+    sight: 400, // all of it
     spawn: { x: 52, z: 42 },
     land: [0, 0],
     areas: [

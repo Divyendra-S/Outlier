@@ -221,7 +221,7 @@ function load(id: MapId) {
   showMap(map)
   const { h } = grid(map)
   camViews = map.cams.map(c => {
-    const v = new THREE.PerspectiveCamera(80, 1, 0.05, 60)
+    const v = new THREE.PerspectiveCamera(80, 1, 0.05, map.sight ? 200 : 60)
     v.layers.enable(1) // what's set aside past your own haze (the jungle's far trees) is still there on camera
     v.position.set(c.x, h(c.x, c.z)! + 2.7, c.z)
     v.lookAt(c.lx, h(c.lx, c.lz)! + 0.6, c.lz)
@@ -688,7 +688,7 @@ function renderCams() {
   const w = innerWidth / 2
   const h = innerHeight / 2
   const far = fog.far
-  fog.far = 40
+  fog.far = map.sight ?? 40
   renderer.setScissorTest(true)
   camViews.forEach((v, i) => {
     const x = (i % 2) * w
@@ -901,10 +901,10 @@ renderer.setAnimationLoop(t => {
   // thirteen, and the haze only starts a good way out.
   // Lights out closes in over a second or so, and opens up again the same: a cut straight to black looked like a glitch.
   const ease = Math.min(1, dt * 2.5)
-  vision += (visionGoal - vision) * ease
+  vision += (map.sight ? Math.min(visionGoal - vision, vision) : visionGoal - vision) * ease // with no fog to go back to it lifts as it rolled in, not all at once
   fog.color.lerp(haze, ease)
   const high = THREE.MathUtils.smoothstep(camera.position.y, 30, 60)
-  fog.far = vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high)
+  fog.far = Math.min(vision * (1 + 6 * THREE.MathUtils.smoothstep(camera.position.y, 11, 19) + 6 * high), map.sight ?? Infinity)
   fog.near = Math.max(2, fog.far * world.clear) + fog.far * 0.4 * high // where it starts: the map's own (only its far end is your vision)
   if (storyAloft()) (fog.far = Math.max(fog.far, 160)), (fog.near = Math.max(fog.near, 20)) // over the jungle, the valley: see down to it
   const nextFar = Math.max(mapId === 'moon' ? 190 : 100, fog.far * 1.05) // the moon: its sky hangs at 160 m, past the ship
@@ -997,7 +997,7 @@ socket.on('room', r => {
   const s = r.sabotage?.kind
   haze.setHex(s === 'lights' ? world.mist : world.sky) // lights out: the haze goes black too (in the jungle by day, a thick fog rolls in)
   const boost = surging && !me?.saboteur && !me?.dead && s !== 'lights' ? 6 : 0
-  visionGoal = (me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : s === 'lights' ? VISION.dark : r.settings.crewVision) + boost
+  visionGoal = s === 'lights' && !me?.dead && !me?.saboteur ? VISION.dark : (map.sight ?? (me?.dead ? VISION.ghost : me?.saboteur ? r.settings.saboteurVision : r.settings.crewVision) + boost)
   const lit = (c: THREE.Object3D, on: boolean, k = 1.5) => c.userData.screen.material.color.setHex(c.userData.color).multiplyScalar(on ? k : 0.3)
   // Task hints: bright screens, a marker floating over each console, dots on the map. Comms down: none of them.
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing' && r.hunt?.station !== i // a read riddle: its answer's the way
