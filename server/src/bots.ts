@@ -87,12 +87,22 @@ function makeNav(m: GameMap): Nav {
   return { W, n: W * D, links, cell, centre, walkable }
 }
 // Work out every map's links before anyone plays: done on a bot's first steps, it held up the whole server (every room on
-// it) for a good part of a second, and everyone on screen froze and then jumped.
-export function warm() {
+// it) for a good part of a second, and everyone on screen froze and then jumped. A few ms at a time, once the server is
+// listening: the deploy gives it 2 s to answer, and this takes longer than that on the live one.
+export async function warm() {
+  let since = performance.now()
+  const rest = async () => {
+    if (performance.now() - since < 5) return
+    await new Promise(r => setImmediate(r))
+    since = performance.now()
+  }
   for (const m of Object.values(MAPS)) {
-    const { n, links } = nav(m), { W, at } = grid(m)
-    for (let c = 0; c < n; c++) if (at(c % W, (c / W) | 0)) links(c)
-    for (const s of m.stations) route(m, m.spawn, s)
+    const { n, W, links } = nav(m), { at } = grid(m)
+    for (let c = 0; c < n; c++) {
+      if (at(c % W, (c / W) | 0)) links(c)
+      if (c % 50 === 0) await rest()
+    }
+    for (const s of m.stations) route(m, m.spawn, s), await rest()
   }
 }
 

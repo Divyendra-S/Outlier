@@ -146,7 +146,7 @@ then arrive together. Test anything about movement over a link like that, at a r
 - Don't send `teleport` to people who weren't moved: it puts a runner back where the server last heard they were, 2 m or
   more behind. Send it through `snapBack()`, so packets already on their way are ignored (`placed()`).
 - A slow tick freezes every room on the server. Bots' ways are worked out in `bots.ts`: `warm()` does the one-off part
-  at startup, and a route on the biggest map takes up to ~4 ms.
+  at startup (after `listen`, in slices: the deploy fails if the server doesn't answer within 2 s), and a route on the biggest map takes up to ~4 ms.
 
 Players can look like one of the figures in `client/src/people/` (picked in the lobby, `figures.ts`): skinned glTF,
 fetched when someone in the room picks one, its shader warmed when it arrives (`onFigure` in `main.ts`). They came at

@@ -318,5 +318,7 @@ setInterval(() => {
   }
 }, 1000 / TICK_HZ)
 
-warm()
-http.listen(PORT, () => console.log(`http://localhost:${PORT}${MIN < MIN_PLAYERS ? ` (MIN_PLAYERS=${MIN})` : ''}`))
+http.listen(PORT, () => {
+  console.log(`http://localhost:${PORT}${MIN < MIN_PLAYERS ? ` (MIN_PLAYERS=${MIN})` : ''}`)
+  warm()
+})
