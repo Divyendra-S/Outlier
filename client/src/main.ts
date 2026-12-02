@@ -375,7 +375,7 @@ const toThem = new THREE.Vector3(), toward = new THREE.Vector3()
 const CENTER = new THREE.Vector2()
 let station: number | undefined // one of my unfinished tasks
 let found: number | undefined // a riddle's cache, under the crosshair
-let victim: PlayerInfo | undefined // someone I can kill right now
+let victim: PlayerInfo | undefined // someone I can kill right now (the sheriff: shoot)
 let report: string | undefined // a body I can report
 let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
@@ -447,13 +447,14 @@ function aim() {
   const living = playing && !me?.dead && performance.now() >= introEnd
   const prey = (id: string, at: THREE.Vector3) => {
     const p = state?.players.find(o => o.id === id)
-    if (!p || p.dead || p.saboteur) return false
+    if (!p || p.dead || (me?.saboteur && p.saboteur)) return false
     toThem.set(at.x, at.y + 1, at.z).sub(camera.position) // to their chest
     sight.set(camera.position, toward.copy(toThem).normalize())
     sight.far = toThem.length()
     return !sight.intersectObjects(world.colliders.children, true).length
   }
-  const killer = free && living && me?.saboteur && killIn <= 0
+  const role = me?.role
+  const killer = free && living && ((me?.saboteur && killIn <= 0) || (role === 'sheriff' && !state?.shot && killIn <= 0))
   const targetId = killer ? nearest(camera.position.x, camera.position.z, killRange, prey) : undefined
   const target = targetId ? state?.players.find(p => p.id === targetId) : undefined
   station = playing && todo.has(data.station) && state?.hunt?.station !== data.station ? data.station : undefined
@@ -477,7 +478,7 @@ function aim() {
     : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
     : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : pick !== undefined ? `Click: go to ${map.vents[pick].room} · [V] Climb out` : 'Click a room to go there · [V] Climb out')
-    : victim ? `[Q] Kill ${victim.name}`
+    : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : 'Kill'} ${victim.name}`
     : report ? '[R] Report body'
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
     : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : s.kind}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
@@ -739,7 +740,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && ride) player.ride(ride)
   else if (e.code === 'KeyE' && found !== undefined) socket.emit('task', found), play('task'), hide()
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
-  if (e.code === 'KeyQ' && victim) socket.emit('kill', victim.id), (punch = 1)
+  if (e.code === 'KeyQ' && victim) socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
 })
 addEventListener('keyup', e => {
@@ -1105,7 +1106,9 @@ function roleSplash(r: RoomState) {
     splash('SABOTEUR', allies.length ? `${story ? 'You brought it down. ' : ''}Your partner: ${allies.join(', ')}` : why, 'sab', 4000)
   } else {
     const n = saboteurCount(r.players.length, r.settings.saboteurs)
-    splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${n} saboteur${n === 1 ? ' is' : 's are'} among you.`, '', 4000)
+    const among = `${n} saboteur${n === 1 ? ' is' : 's are'} among you.`
+    if (me?.role === 'sheriff') splash('SHERIFF', `One shot [Q]. Hit a saboteur and they're out; hit a crewmate and you die instead. ${among}`, '', 5000)
+    else splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${among}`, '', 4000)
   }
 }
 
@@ -1122,6 +1125,8 @@ socket.on('killed', (by, cause) => {
   leaveDock()
   if (cause === 'flare') splash('CAUGHT IN THE FLARE', 'The radiation got you out on the regolith. Finish your tasks as a ghost.', 'sab', 4000)
   else if (cause === 'breach') splash('NO AIR', `${state?.sabotage?.room ?? 'The module'} lost its air with you in it. Finish your tasks as a ghost.`, 'sab', 4000)
+  else if (cause === 'shot') splash('SHOT', `${state?.players.find(p => p.id === by)?.name} was the sheriff.`, 'sab', 4000)
+  else if (cause === 'misfire') splash('WRONG CALL', `${state?.players.find(p => p.id === by)?.name} was crew, and the shot cost you your life. Finish your tasks as a ghost.`, 'sab', 4500)
   else splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
 })
 socket.on('teleport', (x, z) => {

@@ -41,6 +41,7 @@ function describe(r: Replay, e: ReplayEvent) {
   switch (e.kind) {
     case 'kill': return `${name(e.a)} killed ${name(e.b)}${e.what ? ' in disguise' : ''}`
     case 'death': return `${name(e.b)} died in the ${e.what === 'flare' ? 'solar flare' : 'hull breach'}`
+    case 'shoot': return e.what === 'hit' ? `${name(e.a)} shot ${name(e.b)}, a saboteur` : `${name(e.a)} shot at ${name(e.b)}, a crewmate, and died for it`
     case 'vent': return `${name(e.a)} ${e.what === 'in' ? 'went into a vent' : e.what === 'hop' ? 'crawled to another vent' : 'came out of a vent'}`
     case 'sabotage': return e.what === 'disguise' ? `${name(e.a)} disguised as ${name(e.b)}` : `${name(e.a)} sabotaged ${what(e.what, e.room)}`
     case 'fix': return `${name(e.a)} fixed ${what(e.what, e.room)}`
@@ -76,7 +77,7 @@ function build(r: Replay) {
     return { e, g }
   })
   const legend = r.players.map(p => {
-    const li = el('li', {}, el('i'), p.name + (p.bot ? ' (bot)' : ''), el('small', { textContent: p.saboteur ? 'Saboteur' : '' }))
+    const li = el('li', {}, el('i'), p.name + (p.bot ? ' (bot)' : ''), el('small', { textContent: p.saboteur ? 'Saboteur' : (p.role ?? '') }))
     li.style.setProperty('--c', hex(COLORS[p.color]))
     if (p.saboteur) li.classList.add('sab')
     return li

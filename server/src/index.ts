@@ -72,9 +72,9 @@ const checkWin = (r: Room) => {
   overs.set(r, setTimeout(() => toLobby(r), OVER_MS))
   if (r.replay) io.to(r.code).emit('replay', r.replay)
 }
-// Flare and breach victims: told they're dead, like a kill.
+// Flare, breach and the sheriff's victims: told they're dead, like a kill.
 const deaths = (r: Room) => {
-  for (const d of r.deaths.splice(0)) io.to(d.id).emit('killed', '', d.cause)
+  for (const d of r.deaths.splice(0)) io.to(d.id).emit('killed', d.by ?? '', d.cause)
 }
 // Visual tasks the crew just finished: everyone in the room sees them happen.
 const visuals = (r: Room) => {
@@ -197,6 +197,12 @@ io.on('connection', socket => {
   socket.on('kill', target => {
     if (!room || room.kill(me, String(target), Date.now())) return
     io.to(String(target)).emit('killed', me)
+    checkWin(room)
+    sync(room)
+  })
+  socket.on('shoot', target => {
+    if (!room || room.shoot(me, String(target), Date.now())) return
+    deaths(room)
     checkWin(room)
     sync(room)
   })

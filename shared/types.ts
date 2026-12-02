@@ -42,6 +42,7 @@ export const SETTINGS = {
   discuss: ['Discussion', 15, 0, 60, 5, 's'], // meeting: talk first, voting opens after this
   vote: ['Voting', 30, 10, 120, 5, 's'], // closes early once every living player has voted
   reveal: ['Eject reveals role', 1, 0, 1, 1, ''],
+  sheriff: ['Sheriff', 1, 0, 1, 1, ''], // a crewmate with one shot: a saboteur dies, a crewmate costs the sheriff their life
   bots: ['Bots', 0, 0, 6, 1, ''], // fill seats at the start: play or practise with fewer people
 } as const
 export type Settings = Record<keyof typeof SETTINGS, number>
@@ -56,7 +57,8 @@ export const PAGE_LEN = 60 // a pager message's most characters
 // lights and comms stay broken till fixed; meltdown, flare, breach and flood are timed (critical). Maps list theirs (sabotages).
 // flood (Hollowmere): open every sluice before time's up, or the valley floods and the saboteurs win.
 export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach' | 'flood'
-export type Death = 'flare' | 'breach' // killed by the station, not by a saboteur
+export type Death = 'flare' | 'breach' | 'shot' | 'misfire' // not a saboteur's kill: the station, or the sheriff's shot (misfire: the sheriff's own)
+export type Role = 'sheriff' // a crewmate's, if the host has them on
 export function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
     const j = (Math.random() * (i + 1)) | 0
@@ -72,6 +74,7 @@ export interface PlayerInfo {
   skin?: number // index into SKINS (none: the crew)
   // Only set when the viewer is allowed to know: saboteurs see each other, ghosts see ghosts, everyone at game over.
   saboteur?: boolean
+  role?: Role // yours; everyone's at game over
   dead?: boolean
   voice?: boolean // has voice chat on
   cam?: boolean // has webcam on (VHS video meet)
@@ -130,6 +133,7 @@ export interface RoomState {
   introIn: number // ms until the opening cutscene ends (a story map; 0 = none, or over)
   vent?: number // the vent you're hiding in
   disguise?: { as: string; endIn: number } // a saboteur: whose look you're wearing, for how long
+  shot?: boolean // the sheriff: your shot is spent
   winner?: 'crew' | 'saboteurs'
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
   duo?: DuoView // your team task, till it's done
@@ -179,16 +183,17 @@ export interface Replay {
   map: MapId
   winner?: 'crew' | 'saboteurs'
   step: number
-  players: { id: string; name: string; color: number; saboteur: boolean; bot?: boolean }[]
+  players: { id: string; name: string; color: number; saboteur: boolean; role?: Role; bot?: boolean }[]
   frames: number[]
   events: ReplayEvent[]
 }
 // t: ms of play. kill: a killed b (what 'disguised': in someone else's look); death: b died of `what` (flare/breach);
-// vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as b); fix:
-// a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody).
+// shoot: the sheriff a shot b (what 'hit': a saboteur; 'miss': a crewmate, and a died); vent: a went in, hopped or (what
+// 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as b); fix: a fixed `what`; meeting: a
+// called it (b: whose body); eject: b was voted out (none: nobody).
 export interface ReplayEvent {
   t: number
-  kind: 'kill' | 'death' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
+  kind: 'kill' | 'death' | 'shoot' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
   a?: string
   b?: string
   x?: number
@@ -203,7 +208,7 @@ export interface ServerToClient {
   room: (state: RoomState) => void
   moves: (moves: Move[], at: number) => void // at: the server's clock (ms, monotonic), for smooth interpolation
   teleport: (x: number, z: number) => void
-  killed: (by: string, cause?: Death) => void // by: the saboteur ('' for a flare or a breach)
+  killed: (by: string, cause?: Death) => void // by: the saboteur, or the sheriff (shot), or who they shot (misfire); '' for a flare or a breach
   prints: (list: number[], from: number) => void // boot prints [x, z, yaw, foot, …]; from: the first one's number this round (0: start afresh)
   replay: (r: Replay) => void // at game over, and on rejoining before the next round
   fx: (station: number, by: string) => void // a crewmate finished a visual task there: everyone sees it (never a saboteur's)
@@ -225,6 +230,7 @@ export interface ClientToServer {
   kick: (target: string) => void // host: remove a player from the room
   lobby: () => void // host, at game over: everyone back to the lobby now
   kill: (target: string) => void
+  shoot: (target: string) => void // the sheriff
   task: (station: number) => void
   meeting: (body: string | null) => void // report this body, or null = press the emergency button
   vote: (target: string | null) => void // null = skip

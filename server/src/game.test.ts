@@ -851,6 +851,34 @@ test('visual tasks: seen by everyone when a living crewmate does one; never when
   assert.equal(r.fxs.length, 1, 'ghosts are unseen')
 })
 
+test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the sheriff their life', () => {
+  for (const hit of [true, false]) {
+    const { r, sab, crew } = game(5)
+    const P = (id: string) => r.players.get(id)!
+    const sheriff = crew.find(id => P(id).role === 'sheriff')!
+    const other = crew.find(id => !P(id).role)!
+    assert.ok(sheriff, 'a sheriff, from the crew')
+    assert.equal(r.state(sheriff, 0).players.find(p => p.id === sheriff)!.role, 'sheriff')
+    assert.ok(!r.state(sab, 0).players.some(p => p.role), 'nobody else learns the roles')
+    Object.assign(P(sheriff), { x: 10, z: 10 })
+    Object.assign(P(other), { x: 11, z: 10 })
+    Object.assign(P(sab), { x: 10, z: 11 })
+    const target = hit ? sab : other
+    assert.equal(r.shoot(other, sab, 20_000), 'Not a sheriff with a shot')
+    assert.equal(r.shoot(sheriff, target, 5000), 'Not ready')
+    assert.equal(r.shoot(sheriff, target, 20_000), undefined)
+    assert.deepEqual([P(sab).alive, P(other).alive, P(sheriff).alive], hit ? [false, true, true] : [true, true, false])
+    assert.deepEqual(r.deaths, [hit ? { id: sab, cause: 'shot', by: sheriff } : { id: sheriff, cause: 'misfire', by: other }])
+    assert.equal(r.shoot(sheriff, other, 30_000), 'Not a sheriff with a shot', 'one shot')
+    if (!hit) continue
+    assert.ok(r.checkWin(20_000))
+    assert.equal(r.winner, 'crew')
+    const rp = r.replay!
+    assert.equal(rp.players.find(p => p.id === sheriff)!.role, 'sheriff')
+    assert.deepEqual(rp.events.map(e => [e.kind, e.what]), [['shoot', 'hit']])
+  }
+})
+
 test('disguise: a saboteur looks like someone else to everyone else for a while, and not past a meeting', () => {
   const { r, sab, crew } = game(5)
   const [a, b] = crew

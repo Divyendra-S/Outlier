@@ -34,6 +34,7 @@ import {
   type Move,
   type PlayerInfo,
   type Replay,
+  type Role,
   type ReplayEvent,
   type RoomState,
   type Sabotage,
@@ -70,6 +71,8 @@ interface Player {
   inbox?: string // the last page from their duo partner (bots read the code off it)
   pageAt: number // ms timestamp of their last page (spam limit)
   enterAt: number // ms timestamp of their last try at a keypad
+  role?: Role
+  shot?: boolean // the sheriff's shot is spent
   disguise?: { as: string; endAt: number } // a saboteur in someone else's look
 }
 // Two players, one task: a key at each station (both held at once for KEY_MS), or a code read at one (a, sa) and entered
@@ -109,7 +112,7 @@ export class Room {
   bodies: Body[] = []
   meeting?: { caller: string; body?: string; stage: Meeting['stage']; endAt: number; votes: Map<string, string>; ejected?: string }
   broken?: { kind: Sabotage; endAt: number; room?: string; done?: Set<number> } // endAt: the deadline of a timed one (meltdown, flare, breach, flood), Infinity for the others; room: the breach; done: the flood's sluices opened
-  deaths: { id: string; cause: Death }[] = [] // flare and breach victims since the server last sent `killed` (index.ts drains it)
+  deaths: { id: string; cause: Death; by?: string }[] = [] // flare, breach and sheriff's victims since the server last sent `killed` (index.ts drains it)
   // Boot prints on the regolith, [x, z, yaw, foot, …] (foot: 1 = left), the newest PRINT_CAP of them; `dropped` older ones are gone.
   prints: number[] = []
   dropped = 0
@@ -254,6 +257,9 @@ export class Room {
     const pool = ids.filter(id => !this.players.get(id)?.bot)
     this.saboteurs = new Set((pool.length ? pool : ids).slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
+    // The host's crew roles, a crewmate each (people before bots: a bot never uses one)
+    const crew = ids.filter(id => !this.saboteurs.has(id)).sort((a, b) => +!!this.players.get(a)!.bot - +!!this.players.get(b)!.bot)
+    for (const role of ['sheriff'] as const) if (this.settings[role] && crew.length) this.players.get(crew.shift()!)!.role = role
     // Deal the first station of chains only: one chain each if the map has any, a duo half if you're paired, single
     // tasks for the rest. Pairs: each saboteur with a crewmate (so they have to choose: help, or be noticed not helping),
     // then the crew two by two; an odd one out gets a single task instead.
@@ -290,7 +296,7 @@ export class Room {
     this.prints = []
     this.dropped = 0
     this.replay = undefined
-    this.rec = { players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, saboteur: this.saboteurs.has(p.id), ...(p.bot && { bot: true }) })), frames: [], events: [], clock: 0, last: now }
+    this.rec = { players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, saboteur: this.saboteurs.has(p.id), ...(p.role && { role: p.role }), ...(p.bot && { bot: true }) })), frames: [], events: [], clock: 0, last: now }
   }
 
   // The replay: everyone's position every REPLAY_STEP ms of play (meetings don't count), and what happened when.
@@ -326,6 +332,24 @@ export class Room {
     this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color, skin: t.skin })
     this.clueEvents.push({ at: now, x: t.x, z: t.z })
     this.log('kill', { a: id, b: targetId, x: t.x, z: t.z, ...(a.disguise && { what: 'disguised' }) })
+  }
+
+  // The sheriff's one shot, in kill range: a saboteur dies; a crewmate lives, and the sheriff dies instead.
+  shoot(id: string, targetId: string, now: number): string | undefined {
+    const a = this.players.get(id)
+    const t = this.players.get(targetId)
+    if (this.phase !== 'playing' || !a?.alive || a.role !== 'sheriff' || a.shot) return 'Not a sheriff with a shot'
+    if (!t?.alive || t === a || t.vent !== undefined) return 'Bad target'
+    if (now < a.killAt) return 'Not ready'
+    if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
+    a.shot = true
+    const hit = this.saboteurs.has(targetId)
+    const dead = hit ? t : a
+    Object.assign(dead, { alive: false, vent: undefined, disguise: undefined })
+    this.bodies.push({ id: dead.id, x: dead.x, z: dead.z, color: dead.color, skin: dead.skin })
+    this.clueEvents.push({ at: now, x: dead.x, z: dead.z })
+    this.deaths.push({ id: dead.id, cause: hit ? 'shot' : 'misfire', by: hit ? id : targetId })
+    this.log('shoot', { a: id, b: targetId, x: dead.x, z: dead.z, what: hit ? 'hit' : 'miss' })
   }
 
   // The station kills (a flare outside, a breached module): a body where they stood, and `killed` sent to them.
@@ -751,7 +775,7 @@ export class Room {
     this.radio = undefined
     this.keys.clear()
     this.fxs = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, disguise: undefined })
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, disguise: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -827,6 +851,7 @@ export class Room {
       const l = p === me ? p : this.look(p) // a disguise fools everyone else
       const info: PlayerInfo = { id: p.id, name: l.name, color: l.color, skin: l.skin, voice: p.voice, cam: p.cam, ...(p.bot && { bot: true }) }
       if (seesRoles && this.saboteurs.has(p.id)) info.saboteur = true
+      if (p.role && (over || p === me)) info.role = p.role
       if ((seesDead || p === me || p.revealed) && !p.alive) info.dead = true
       return info
     })
@@ -858,6 +883,7 @@ export class Room {
       introIn: Math.max(0, this.introAt - now),
       vent: me?.vent,
       ...(me?.disguise && { disguise: { as: me.disguise.as, endIn: Math.max(0, me.disguise.endAt - now) } }),
+      ...(me?.shot && { shot: true }),
       winner: this.winner,
       clues: this.phase === 'meeting' ? this.clues : undefined,
       duo: this.phase === 'playing' ? this.duoView(viewer) : undefined,

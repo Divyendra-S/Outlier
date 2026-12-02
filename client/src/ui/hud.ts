@@ -51,13 +51,17 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('compass').hidden = $('map').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the map too
   if (!me) return
   const role = $('role')
-  role.textContent = (me.saboteur ? 'SABOTEUR' : 'CREW') + (me.dead ? ' · GHOST' : '')
+  const power = me.role === 'sheriff' && r.shot ? ' · SHOT SPENT' : ''
+  role.textContent = (me.saboteur ? 'SABOTEUR' : (me.role?.toUpperCase() ?? 'CREW')) + (me.dead ? ' · GHOST' : power)
   role.className = me.saboteur ? 'sab' : ''
   ;($('bar') as HTMLProgressElement).value = r.taskBar
   $('tasks-title').textContent = me.saboteur ? 'Fake tasks (blend in)' : 'Tasks'
   const list = r.sabotage?.kind === 'comms' ? [li('Comms down: task list offline')] : r.tasks.length ? r.tasks.map(i => task(r, me, i)) : [li('All done ✓')]
   $('tasks').replaceChildren(...list)
-  $('a-kill').hidden = $('a-vent').hidden = !me.saboteur || !!me.dead
+  $('a-vent').hidden = !me.saboteur || !!me.dead
+  $('a-kill').hidden = !(me.saboteur || me.role) || !!me.dead
+  $('a-kill').classList.toggle('sab', !!me.saboteur) // the sheriff uses Q too
+  $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : 'Kill'
   $('a-sab').hidden = !me.saboteur
   $('a-report').hidden = !!me.dead
 }
