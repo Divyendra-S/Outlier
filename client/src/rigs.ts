@@ -1485,7 +1485,7 @@ const sluice: Make = (c, done) => {
       g.fillRect(bx, by, bw, bh)
       g.fillStyle = won ? k.pal.ok : k.pal.ink
       g.fillRect(bx, by + bh * (1 - lift), bw, bh * lift)
-      write(g, won ? 'SLUICE OPEN' : unlocked ? 'DRAG GATE UP' : `PULL PEGS (${cleared}/3)`, w / 2, h * 0.1, h * 0.085, won ? k.pal.ok : unlocked ? k.pal.warn : k.pal.ink)
+      write(g, won ? 'SLUICE OPEN' : unlocked ? 'DRAG GATE UP' : `PULL PEGS (${cleared}/3)`, w / 2, h * 0.1, h * 0.085, won ? k.pal.ok : unlocked ? k.pal.warn : k.pal.ink, { max: w * 0.92 })
     })
   }, () => (cleared < 3 ? '[Click] the 3 locking pegs to remove them' : '[Drag] the wooden gate upward'))
   return r
