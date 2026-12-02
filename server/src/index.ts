@@ -72,9 +72,10 @@ const checkWin = (r: Room) => {
   overs.set(r, setTimeout(() => toLobby(r), OVER_MS))
   if (r.replay) io.to(r.code).emit('replay', r.replay)
 }
-// Flare, breach and the sheriff's victims: told they're dead, like a kill.
+// Flare, breach and the sheriff's victims: told they're dead, like a kill. And a word for one player (the medic's shield).
 const deaths = (r: Room) => {
   for (const d of r.deaths.splice(0)) io.to(d.id).emit('killed', d.by ?? '', d.cause)
+  for (const [to, title, text] of r.notes.splice(0)) io.to(to).emit('note', title, text)
 }
 // Visual tasks the crew just finished: everyone in the room sees them happen.
 const visuals = (r: Room) => {
@@ -195,7 +196,10 @@ io.on('connection', socket => {
   })
 
   socket.on('kill', target => {
-    if (!room || room.kill(me, String(target), Date.now())) return
+    if (!room) return
+    const err = room.kill(me, String(target), Date.now())
+    if (err === 'Shielded') deaths(room), sync(room) // the kill is spent
+    if (err) return
     io.to(String(target)).emit('killed', me)
     checkWin(room)
     sync(room)
@@ -205,6 +209,9 @@ io.on('connection', socket => {
     deaths(room)
     checkWin(room)
     sync(room)
+  })
+  socket.on('shield', target => {
+    if (room?.protect(me, String(target), Date.now())) sync(room)
   })
 
   socket.on('task', i => {
@@ -291,6 +298,7 @@ setInterval(() => {
     const fx = stepBots(r, now)
     for (const [victim, by] of fx.killed) io.to(victim).emit('killed', by)
     for (const [to, from, text] of fx.pages) io.to(to).emit('page', from, text)
+    deaths(r) // a bot's kill the medic's shield took
     visuals(r)
     if (fx.sync) checkWin(r), sync(r)
     if (fx.snap) snapAll(r)

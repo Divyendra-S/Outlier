@@ -43,6 +43,7 @@ export const SETTINGS = {
   vote: ['Voting', 30, 10, 120, 5, 's'], // closes early once every living player has voted
   reveal: ['Eject reveals role', 1, 0, 1, 1, ''],
   sheriff: ['Sheriff', 1, 0, 1, 1, ''], // a crewmate with one shot: a saboteur dies, a crewmate costs the sheriff their life
+  medic: ['Medic', 1, 0, 1, 1, ''], // a crewmate who shields someone between meetings: it stops one kill
   bots: ['Bots', 0, 0, 6, 1, ''], // fill seats at the start: play or practise with fewer people
 } as const
 export type Settings = Record<keyof typeof SETTINGS, number>
@@ -58,7 +59,7 @@ export const PAGE_LEN = 60 // a pager message's most characters
 // flood (Hollowmere): open every sluice before time's up, or the valley floods and the saboteurs win.
 export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach' | 'flood'
 export type Death = 'flare' | 'breach' | 'shot' | 'misfire' // not a saboteur's kill: the station, or the sheriff's shot (misfire: the sheriff's own)
-export type Role = 'sheriff' // a crewmate's, if the host has them on
+export type Role = 'sheriff' | 'medic' // a crewmate's, if the host has them on
 export function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
     const j = (Math.random() * (i + 1)) | 0
@@ -134,6 +135,7 @@ export interface RoomState {
   vent?: number // the vent you're hiding in
   disguise?: { as: string; endIn: number } // a saboteur: whose look you're wearing, for how long
   shot?: boolean // the sheriff: your shot is spent
+  shield?: string // the medic: who you're shielding ('' = it saved someone; a new one after the next meeting)
   winner?: 'crew' | 'saboteurs'
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
   duo?: DuoView // your team task, till it's done
@@ -188,12 +190,12 @@ export interface Replay {
   events: ReplayEvent[]
 }
 // t: ms of play. kill: a killed b (what 'disguised': in someone else's look); death: b died of `what` (flare/breach);
-// shoot: the sheriff a shot b (what 'hit': a saboteur; 'miss': a crewmate, and a died); vent: a went in, hopped or (what
-// 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as b); fix: a fixed `what`; meeting: a
-// called it (b: whose body); eject: b was voted out (none: nobody).
+// shoot: the sheriff a shot b (what 'hit': a saboteur; 'miss': a crewmate, and a died); shield: the medic's shield saved b
+// from a; vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as
+// b); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody).
 export interface ReplayEvent {
   t: number
-  kind: 'kill' | 'death' | 'shoot' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
+  kind: 'kill' | 'death' | 'shoot' | 'shield' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
   a?: string
   b?: string
   x?: number
@@ -209,6 +211,7 @@ export interface ServerToClient {
   moves: (moves: Move[], at: number) => void // at: the server's clock (ms, monotonic), for smooth interpolation
   teleport: (x: number, z: number) => void
   killed: (by: string, cause?: Death) => void // by: the saboteur, or the sheriff (shot), or who they shot (misfire); '' for a flare or a breach
+  note: (title: string, text: string) => void // something only you should hear about (the medic's shield at work)
   prints: (list: number[], from: number) => void // boot prints [x, z, yaw, foot, …]; from: the first one's number this round (0: start afresh)
   replay: (r: Replay) => void // at game over, and on rejoining before the next round
   fx: (station: number, by: string) => void // a crewmate finished a visual task there: everyone sees it (never a saboteur's)
@@ -231,6 +234,7 @@ export interface ClientToServer {
   lobby: () => void // host, at game over: everyone back to the lobby now
   kill: (target: string) => void
   shoot: (target: string) => void // the sheriff
+  shield: (target: string) => void // the medic
   task: (station: number) => void
   meeting: (body: string | null) => void // report this body, or null = press the emergency button
   vote: (target: string | null) => void // null = skip

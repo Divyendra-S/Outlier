@@ -375,7 +375,7 @@ const toThem = new THREE.Vector3(), toward = new THREE.Vector3()
 const CENTER = new THREE.Vector2()
 let station: number | undefined // one of my unfinished tasks
 let found: number | undefined // a riddle's cache, under the crosshair
-let victim: PlayerInfo | undefined // someone I can kill right now (the sheriff: shoot)
+let victim: PlayerInfo | undefined // someone I can kill right now (the sheriff: shoot; the medic: shield)
 let report: string | undefined // a body I can report
 let button = false // the emergency button
 let fix: number | undefined // a panel that fixes the current sabotage
@@ -454,7 +454,7 @@ function aim() {
     return !sight.intersectObjects(world.colliders.children, true).length
   }
   const role = me?.role
-  const killer = free && living && ((me?.saboteur && killIn <= 0) || (role === 'sheriff' && !state?.shot && killIn <= 0))
+  const killer = free && living && ((me?.saboteur && killIn <= 0) || (role === 'sheriff' && !state?.shot && killIn <= 0) || (role === 'medic' && state?.shield === undefined))
   const targetId = killer ? nearest(camera.position.x, camera.position.z, killRange, prey) : undefined
   const target = targetId ? state?.players.find(p => p.id === targetId) : undefined
   station = playing && todo.has(data.station) && state?.hunt?.station !== data.station ? data.station : undefined
@@ -478,7 +478,7 @@ function aim() {
     : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
     : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : pick !== undefined ? `Click: go to ${map.vents[pick].room} · [V] Climb out` : 'Click a room to go there · [V] Climb out')
-    : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : 'Kill'} ${victim.name}`
+    : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : role === 'medic' ? 'Shield' : 'Kill'} ${victim.name}`
     : report ? '[R] Report body'
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
     : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : s.kind}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
@@ -503,7 +503,7 @@ function aim() {
                 : `RADIO · [G] Hold to talk (${state.radio.stage === 1 ? 'Duo · noisy' : 'Crew'}) · say "OVER" at end`
     : '',
   )
-  crosshair.classList.toggle('kill', !!victim)
+  crosshair.classList.toggle('kill', !!victim && role !== 'medic')
   crosshair.classList.toggle('over', dock.over)
   const sc = dock.rig?.scope?.()
   if (sc) {
@@ -516,7 +516,7 @@ function aim() {
   act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
   act('a-voice', voiceOn())
   act('a-report', !!report)
-  act('a-kill', !!victim, killIn)
+  act('a-kill', !!victim, role === 'medic' ? 0 : killIn)
   act('a-vent', vent >= 0 || hiding !== undefined)
   act('a-sab', playing && sabIn <= 0, sabIn)
 
@@ -740,7 +740,10 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && ride) player.ride(ride)
   else if (e.code === 'KeyE' && found !== undefined) socket.emit('task', found), play('task'), hide()
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
-  if (e.code === 'KeyQ' && victim) socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
+  if (e.code === 'KeyQ' && victim) {
+    if (me?.role === 'medic') socket.emit('shield', victim.id), play('click')
+    else socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
+  }
   if (e.code === 'KeyR' && report) socket.emit('meeting', report)
 })
 addEventListener('keyup', e => {
@@ -1108,6 +1111,7 @@ function roleSplash(r: RoomState) {
     const n = saboteurCount(r.players.length, r.settings.saboteurs)
     const among = `${n} saboteur${n === 1 ? ' is' : 's are'} among you.`
     if (me?.role === 'sheriff') splash('SHERIFF', `One shot [Q]. Hit a saboteur and they're out; hit a crewmate and you die instead. ${among}`, '', 5000)
+    else if (me?.role === 'medic') splash('MEDIC', `Shield someone [Q]: it stops one kill. A fresh shield after every meeting. ${among}`, '', 5000)
     else splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${among}`, '', 4000)
   }
 }
@@ -1129,6 +1133,7 @@ socket.on('killed', (by, cause) => {
   else if (cause === 'misfire') splash('WRONG CALL', `${state?.players.find(p => p.id === by)?.name} was crew, and the shot cost you your life. Finish your tasks as a ghost.`, 'sab', 4500)
   else splash('KILLED', `by ${state?.players.find(p => p.id === by)?.name}. Finish your tasks as a ghost.`, 'sab', 4000)
 })
+socket.on('note', (title, text) => (splash(title, text, title === 'BLOCKED' ? 'sab' : '', 3500), play('clank')))
 socket.on('teleport', (x, z) => {
   player.teleport(x, z)
   if (state?.phase === 'meeting' || state?.phase === 'lobby') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table

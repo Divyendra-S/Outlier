@@ -857,7 +857,7 @@ test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the she
     const P = (id: string) => r.players.get(id)!
     const sheriff = crew.find(id => P(id).role === 'sheriff')!
     const other = crew.find(id => !P(id).role)!
-    assert.ok(sheriff, 'a sheriff, from the crew')
+    assert.ok(sheriff && crew.some(id => P(id).role === 'medic'), 'a sheriff and a medic, both crew')
     assert.equal(r.state(sheriff, 0).players.find(p => p.id === sheriff)!.role, 'sheriff')
     assert.ok(!r.state(sab, 0).players.some(p => p.role), 'nobody else learns the roles')
     Object.assign(P(sheriff), { x: 10, z: 10 })
@@ -877,6 +877,30 @@ test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the she
     assert.equal(rp.players.find(p => p.id === sheriff)!.role, 'sheriff')
     assert.deepEqual(rp.events.map(e => [e.kind, e.what]), [['shoot', 'hit']])
   }
+})
+
+test('medic: a shield stops one kill (the kill is spent) and all three hear of it; a new one after each meeting', () => {
+  const { r, sab, crew } = game(5)
+  const P = (id: string) => r.players.get(id)!
+  const medic = crew.find(id => P(id).role === 'medic')!
+  const target = crew.find(id => !P(id).role)!
+  Object.assign(P(medic), { x: 10, z: 10 })
+  Object.assign(P(target), { x: 11, z: 10 })
+  Object.assign(P(sab), { x: 10, z: 11 })
+  assert.equal(r.protect(medic, medic, 20_000), false, 'not yourself')
+  assert.equal(r.protect(target, medic, 20_000), false, 'the medic only')
+  assert.ok(r.protect(medic, target, 20_000))
+  assert.equal(r.protect(medic, sab, 20_000), false, 'one at a time')
+  assert.equal(r.state(medic, 20_000).shield, target)
+  assert.equal(r.kill(sab, target, 20_000), 'Shielded')
+  assert.ok(P(target).alive)
+  assert.deepEqual(r.notes.map(([to]) => to), [target, medic, sab])
+  assert.equal(r.state(medic, 20_000).shield, '', 'spent')
+  assert.equal(r.kill(sab, target, 21_000), 'Kill not ready', 'the kill is spent too')
+  assert.equal(r.kill(sab, target, 20_000 + KILL_COOLDOWN), undefined, 'no shield left')
+  Object.assign(P(medic), SPAWN)
+  r.callMeeting(medic, null, 50_000)
+  assert.equal(r.state(medic, 50_000).shield, undefined, 'ready again')
 })
 
 test('disguise: a saboteur looks like someone else to everyone else for a while, and not past a meeting', () => {

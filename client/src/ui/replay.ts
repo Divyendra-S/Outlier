@@ -42,6 +42,7 @@ function describe(r: Replay, e: ReplayEvent) {
     case 'kill': return `${name(e.a)} killed ${name(e.b)}${e.what ? ' in disguise' : ''}`
     case 'death': return `${name(e.b)} died in the ${e.what === 'flare' ? 'solar flare' : 'hull breach'}`
     case 'shoot': return e.what === 'hit' ? `${name(e.a)} shot ${name(e.b)}, a saboteur` : `${name(e.a)} shot at ${name(e.b)}, a crewmate, and died for it`
+    case 'shield': return `The medic's shield saved ${name(e.b)} from ${name(e.a)}`
     case 'vent': return `${name(e.a)} ${e.what === 'in' ? 'went into a vent' : e.what === 'hop' ? 'crawled to another vent' : 'came out of a vent'}`
     case 'sabotage': return e.what === 'disguise' ? `${name(e.a)} disguised as ${name(e.b)}` : `${name(e.a)} sabotaged ${what(e.what, e.room)}`
     case 'fix': return `${name(e.a)} fixed ${what(e.what, e.room)}`
