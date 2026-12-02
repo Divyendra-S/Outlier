@@ -282,7 +282,13 @@
       /* Replay, after a round */
       body.cine #crosshair, body.cine #visor, body.cine #prompt { display: none !important; }
       #replay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax #000000b0; width: min(1180px, 96vw); max-height: 94vh; box-sizing: border-box; display: grid; grid-template-rows: auto 1fr auto auto; gap: 12px; padding: 18px 22px; }
-      .r-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+      .r-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 16px; }
+      .r-awards { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+      .r-awards li { display: grid; gap: 2px; padding: 6px 12px 7px; border: 1px solid var(--rule); border-left: 2px solid var(--accent); }
+      .r-awards b { font: 800 11px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+      .r-awards span { font: 700 16px var(--display); }
+      .r-awards small { font-size: 10px; color: var(--dim); }
+      #replay:has(.r-awards li) .r-map svg { max-height: 51vh; } /* the awards take the room */
       .r-head h2 { margin: 0; font: 800 30px/1 var(--display); letter-spacing: 0.02em; text-transform: uppercase; }
       .r-body { display: grid; grid-template-columns: 1fr 280px; gap: 18px; min-height: 0; }
       .r-map svg { display: block; width: 100%; height: auto; max-height: 62vh; }

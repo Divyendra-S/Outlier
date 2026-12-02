@@ -191,7 +191,7 @@ export interface Replay {
   map: MapId
   winner?: 'crew' | 'saboteurs'
   step: number
-  players: { id: string; name: string; color: number; saboteur: boolean; role?: Role; bot?: boolean }[]
+  players: { id: string; name: string; color: number; saboteur: boolean; role?: Role; tasks?: number; bot?: boolean }[] // tasks: done (the crew's)
   frames: number[]
   events: ReplayEvent[]
 }

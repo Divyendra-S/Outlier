@@ -875,6 +875,8 @@ test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the she
     assert.equal(r.winner, 'crew')
     const rp = r.replay!
     assert.equal(rp.players.find(p => p.id === sheriff)!.role, 'sheriff')
+    assert.equal(rp.players.find(p => p.id === other)!.tasks, 0)
+    assert.equal(rp.players.find(p => p.id === sab)!.tasks, undefined, "a saboteur's tasks are fake")
     assert.deepEqual(rp.events.map(e => [e.kind, e.what]), [['shoot', 'hit']])
   }
 })

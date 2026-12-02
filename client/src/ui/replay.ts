@@ -51,6 +51,32 @@ function describe(r: Replay, e: ReplayEvent) {
   }
 }
 
+// A few titles for the round, from what happened in it: [title, who, why].
+function awards(r: Replay) {
+  const p = (id?: string) => r.players.find(q => q.id === id)
+  const name = (id?: string) => p(id)?.name ?? 'Someone'
+  const out = new Map<string, [string, string, string]>() // one of each title per player
+  const add = (title: string, who: string, why: string) => out.has(title + who) || out.set(title + who, [title, who, why])
+  const kills = new Map<string, number>(), fixes = new Map<string, number>()
+  let caller: string | undefined
+  for (const e of r.events) {
+    if (e.kind === 'kill') kills.set(e.a!, (kills.get(e.a!) ?? 0) + 1)
+    if (e.kind === 'kill' && e.what) add('Master of Disguise', name(e.a), `killed ${name(e.b)} in someone else's colour`)
+    if (e.kind === 'fix') fixes.set(e.a!, (fixes.get(e.a!) ?? 0) + 1)
+    if (e.kind === 'meeting') caller = e.a
+    if (e.kind === 'eject' && p(e.b)?.saboteur && caller && !p(caller)?.saboteur) add('Sharp Eye', name(caller), `called the meeting that caught ${name(e.b)}`)
+    if (e.kind === 'shoot') e.what === 'hit' ? add('Dead Shot', name(e.a), `shot ${name(e.b)}, a saboteur`) : add('Wrong Call', name(e.a), `shot ${name(e.b)}, who was crew`)
+    if (e.kind === 'shield') add('Guardian Angel', name(r.players.find(q => q.role === 'medic')?.id), `shielded ${name(e.b)} from a kill`)
+  }
+  const top = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
+  const [killer, k] = top(kills), [fixer, f] = top(fixes)
+  if (k >= 2) add('Cold Blooded', name(killer), `${k} kills`)
+  if (f) add('Handyman', name(fixer), `fixed ${f} sabotage${f > 1 ? 's' : ''}`)
+  const worker = r.players.filter(q => q.tasks).sort((a, b) => b.tasks! - a.tasks!)[0]
+  if (worker) add('Workhorse', worker.name, `${worker.tasks} task${worker.tasks === 1 ? '' : 's'} done`)
+  return [...out.values()].slice(0, 6)
+}
+
 function build(r: Replay) {
   const m = MAPS[r.map]
   const n = r.players.length
@@ -104,7 +130,8 @@ function build(r: Replay) {
   const action = el('button', { className: 'btn solid' })
   const winner = r.winner === 'crew' ? 'Crew win' : r.winner === 'saboteurs' ? 'Saboteurs win' : 'Round over'
   box.replaceChildren(
-    el('div', { className: 'r-head' }, el('h2', { textContent: `Replay · ${winner}` }), el('p', { className: 'label', textContent: `${m.title} · ${clock(duration)} of play, meetings cut` })),
+    el('div', { className: 'r-head' }, el('h2', { textContent: `Replay · ${winner}` }), el('p', { className: 'label', textContent: `${m.title} · ${clock(duration)} of play, meetings cut` }),
+      el('ul', { className: 'r-awards' }, ...awards(r).map(([title, who, why]) => el('li', {}, el('b', { textContent: title }), el('span', { textContent: who }), el('small', { textContent: why }))))),
     el('div', { className: 'r-body' }, el('div', { className: 'r-map' }, map), el('div', { className: 'r-side' }, el('ol', { className: 'r-players' }, ...legend), el('ol', { className: 'r-events' }, ...log))),
     el('div', { className: 'r-bar' }, pause, el('div', { className: 'r-track' }, ticks, time), shown, el('div', { className: 'r-speed' }, ...speeds)),
     el('div', { className: 'r-foot' }, foot, action),

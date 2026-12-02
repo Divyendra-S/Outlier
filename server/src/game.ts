@@ -781,7 +781,8 @@ export class Room {
     if (!this.winner) return false
     this.record(now)
     this.phase = 'over'
-    if (this.rec) this.replay = { map: this.map, winner: this.winner, step: REPLAY_STEP, players: this.rec.players, frames: this.rec.frames, events: this.rec.events }
+    const done = (id: string) => (q => q && !this.saboteurs.has(id) && { tasks: q.dealt - q.todo.size })(this.players.get(id)) // a chain counts once
+    if (this.rec) this.replay = { map: this.map, winner: this.winner, step: REPLAY_STEP, players: this.rec.players.map(p => ({ ...p, ...done(p.id) })), frames: this.rec.frames, events: this.rec.events }
     this.rec = undefined
     return true
   }
