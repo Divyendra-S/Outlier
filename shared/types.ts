@@ -1,6 +1,7 @@
 // Constants, rules and socket.io event maps shared by client and server. Map layouts: maps.ts.
 import type { Item, MapId } from './maps'
 export const SPEED = 4 // m/s walk speed; the server's speed cap is derived from it
+export const SPRINT = 1.5 // Shift runs at this times the walk speed
 export const TICK_HZ = 20 // position updates per second, both directions
 export const MAX_PLAYERS = 10
 export const MIN_PLAYERS = 3 // override on the server with MIN_PLAYERS=1 for solo testing

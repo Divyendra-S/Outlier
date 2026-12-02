@@ -19,6 +19,7 @@ import {
   RESULT_MS,
   SAB_COOLDOWN,
   SETTINGS,
+  SPRINT,
   pack,
   saboteurCount,
   shuffle,
@@ -204,7 +205,7 @@ export class Room {
     if (![x, z, yaw].every(Number.isFinite)) return false
     p.air = typeof air === 'number' && Number.isFinite(air) ? Math.min(Math.max(air, 0), MAX_AIR) : 0
     p.suit = suit === true
-    p.budget = Math.min(p.budget + (this.settings.speed * 1.25 * (now - p.t)) / 1000, BURST)
+    p.budget = Math.min(p.budget + (this.settings.speed * SPRINT * 1.25 * (now - p.t)) / 1000, BURST) // fast enough for a sprint
     p.t = now
     const d = Math.hypot(x - p.x, z - p.z)
     if (d > p.budget + LEASH) return false

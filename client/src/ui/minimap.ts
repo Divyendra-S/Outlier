@@ -550,6 +550,8 @@ export function showMap(m: GameMap) {
   const s = plan(m)
   const id = s.dataset.mapUid
   if (mapName) mapName.textContent = m.title
+  const { W, D } = grid(m)
+  mapEl.style.setProperty('--aspect', String(W / D)) // the open map is sized by it, so a square map isn't cut off top and bottom
 
   const camsLayer = svg('g', { opacity: 0.65 })
   for (const c of m.cams) {

@@ -201,7 +201,7 @@
       @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix { animation: ping 1.2s ease-in-out infinite alternate; } }
       @keyframes ping { from { stroke-width: 0.2px; } }
       #map p { margin: 7px 1px 0; font-size: 10px; }
-      #map.big { right: 50%; top: 50%; transform: translate(50%, -50%); width: min(84vw, 118vh); padding: 14px; }
+      #map.big { right: 50%; top: 50%; transform: translate(50%, -50%); width: min(84vw, calc((94vh - 110px) * var(--aspect, 1.2) + 28px)); padding: 14px; } /* the plan's height fits the screen, whatever the map's shape (--aspect: width / depth, set by showMap) */
       #map.big text { font-size: 1.85px; fill: #fff; }
       #actions { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; pointer-events: none; }
       .act { position: relative; width: 78px; height: 78px; display: grid; place-content: center; justify-items: center; gap: 8px; border-radius: 3px; background: #08080bcc; border: 1px solid var(--rule); color: #ffffff4d; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; transition: color 0.15s, border-color 0.15s, box-shadow 0.15s; }
@@ -491,7 +491,7 @@
         </section>
         <p id="error" role="alert"></p>
         <footer class="keys">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>E</kbd> use</span><span><kbd>R</kbd> report</span>
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Shift</kbd> run</span><span><kbd>E</kbd> use</span><span><kbd>R</kbd> report</span>
           <span><kbd>Q</kbd> kill</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
         </footer>
       </div>

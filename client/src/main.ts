@@ -11,7 +11,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
 import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, PICKABLE, DOORS_MS, FLARE_MS, LOCKOUT_MS, REACH, TICK_HZ, saboteurCount, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
-import { figureSkins, onFigure, person, want } from './figures'
+import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
@@ -194,7 +194,7 @@ function load(id: MapId) {
   markers = [...world.consoles, ...world.fixes]
   scene.add(world.group)
   scene.background = world.backdrop
-  if (MAPS[id].areas.some(a => a.zone === 'vacuum')) scene.add((prints = bootPrints(grid(MAPS[id]).h)).mesh)
+  if (MAPS[id].areas.some(a => a.zone === 'vacuum')) scene.add((prints = bootPrints(grid(MAPS[id]).h)).mesh), want(ASTRONAUT) // whoever suits up is drawn as it
   dress(id, world.backdrop) // the crew's helmets reflect this sky
   const g = GRADES[id]
   finish.uniforms.lift.value.set(...g.lift)
