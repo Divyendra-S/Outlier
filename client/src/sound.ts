@@ -160,7 +160,7 @@ const SOUNDS = {
 export type Sound = keyof typeof SOUNDS
 
 // 8 s loops; every rhythm and pitch fits a whole number of times in 8 s, so the seam is silent.
-const AMBIENT: Record<Exclude<MapId, 'moon' | 'jungle'>, () => AudioBuffer> = { // the moon's and the jungle's are whole soundscapes: below
+const AMBIENT: Record<Exclude<MapId, 'moon' | 'jungle' | 'town'>, () => AudioBuffer> = { // the moon's, the jungle's and the town's are whole soundscapes: below
   cyberpunk: () => {
     const rain = lowpass(0.12, noise) // soft patter, not a hiss
     const rumble = lowpass(0.01, noise)
@@ -596,7 +596,7 @@ function forest() {
   }
   return (forestEcho = normalize(b, 0.2))
 }
-// How near you are to the river and to the falls, 0 (out of earshot) to 1 (at the water): jungle.ts, every frame.
+// How near you are to the river and to the falls, 0 (out of earshot) to 1 (at the water): jungle.ts and town.ts, every frame.
 export function nature(river: number, fall: number) {
   if (!water.river || !water.fall) return
   if (Math.abs(river - water.at[0]) > 0.02) water.river.gain.setTargetAtTime(0.5 * river ** 1.5, ctx.currentTime, 0.3), (water.at[0] = river)
@@ -609,7 +609,7 @@ export function ambient(map: MapId) {
   scape?.stop()
   bed = cellar = scape = undefined
   if (map === 'moon') return (scape = moonScape()).out(isOut)
-  if (map === 'jungle') return void (scape = jungleScape())
+  if (map === 'jungle' || map === 'town') return void (scape = jungleScape()) // the town's birds and water are the jungle's
   bed = new AudioBufferSourceNode(ctx, { buffer: AMBIENT[map](), loop: true })
   bed.connect(above)
   bed.start()

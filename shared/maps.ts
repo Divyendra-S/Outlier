@@ -85,7 +85,7 @@ const airlock = (a: Area): Area => ({ ...a, zone: 'lock' })
 const tube = (r: number, points: number[][]) => line('Hall', 0x9ab8d8, r, points, 'cave') // a glass tunnel between modules
 const track = (r: number, points: number[][]) => outside(line('Hall', 0x8a8780, r, points)) // a trodden path over the regolith
 
-export type MapId = 'cyberpunk' | 'jungle' | 'moon' | 'desert'
+export type MapId = 'cyberpunk' | 'jungle' | 'moon' | 'desert' | 'town'
 export const MAPS: Record<MapId, GameMap> = {
   // ~76 x 60 m, three levels: streets, sky decks at 5 m on the north, east and west, and a toxic canal sunk across the south.
   // Ramps and bridges join the levels; two covered tunnels; every room has two ways in.
@@ -521,6 +521,140 @@ export const MAPS: Record<MapId, GameMap> = {
       { name: 'Sphinx', x: 62.5, z: 43, lx: 56, lz: 47 },
     ],
     lift: { x: 66.5, z: 34, stops: [[66.5, 31.9], [66.5, 35.8]], to: 'the oasis' }, // the well hoist, down into the catacombs
+  },
+  // ~100 x 100 m: Hollowmere, a village in a green hollow on a summer morning. Limestone cliffs wall it in to the north
+  // and east (a beck pours off them into the millpond); meadows and wooded hills roll away west; the mere lies along the
+  // south. Lanes and field paths join the green to the windmill, the watermill under the falls, the quarry in the
+  // cliffs' corner, the abbey ruin and its churchyard, the inn (roofed: a cave), the market, the orchard, the
+  // allotments, the lakeside and its jetty, and the old beacon tower over the mere, its top up a stair wound round it,
+  // high enough to see the whole valley from. The cliffs are land (after the floors, so the floors win); the hills
+  // are the theme's relief (town.ts).
+  town: {
+    title: 'Hollowmere',
+    spawn: { x: 52, z: 42 },
+    land: [0, 0],
+    areas: [
+      oval('', WATER, 52, 4.6, 5.6, 2.7, -0.4, 'water'), // the millpond, under the falls
+      line('', WATER, 1.6, [[52, -60, 15.8], [52, 1.2, 15.8]], 'water'), // the beck on the cliff top, pouring over into it
+      rect('Square', 0xe8c878, 42, 34, 20, 16),
+      oval('Watermill', 0x70b8d8, 52, 14, 7, 5),
+      rect('Windmill', 0xf0d878, 8, 4, 18, 12),
+      rect('Quarry', 0xd8c0a0, 74, 3, 22, 15),
+      rect('Chapel', 0xb8a8f0, 13, 29, 12, 17),
+      rect('Inn', 0xf0a060, 76, 25, 18, 14, 0, 'cave'), // a beamed hall under its own roof
+      oval('Cemetery', 0xa8c8b8, 14, 60, 10, 7.5),
+      rect('Market', 0xf0a878, 40, 56, 22, 12),
+      rect('Orchard', 0xc8e070, 80, 47, 14, 12),
+      rect('Allotments', 0xa8d870, 6, 72, 22, 12),
+      oval('Lakeside', 0x88c8e8, 56, 80, 13, 7),
+      oval('Lookout', 0xd8d8e0, 90, 76, 4.5, 4.5, 19.5, 'bridge'), // the beacon tower's top
+      street(1, [...arc(90, 76, 5.5, 180, -100, 0, 19.5, 28), ...arc(90, 76, 5.5, -100, -130, 19.5, 19.5, 3).slice(1)], 'bridge'), // the stair wound round the tower, to a landing
+      line('Lakeside', 0x88c8e8, 1.1, [[57, 86.6], [57, 96.5]], 'bridge'), // the jetty, out over the mere
+      street(1.6, [[52, 33.6], [52, 18.6]]), // square - watermill
+      street(1.6, [[42.4, 42], [24.6, 40]]), // square - chapel
+      street(1.6, [[61.6, 38], [76.4, 32]]), // square - inn
+      street(2, [[51, 49.6], [51, 56.4]]), // square - market
+      street(1.5, [[45.4, 13], [25.6, 10]]), // watermill - windmill
+      street(1.5, [[58.6, 13], [74.4, 10]]), // watermill - quarry
+      street(1.4, [[17, 15.6], [19, 29.4]]), // windmill - chapel
+      street(1.4, [[86, 17.6], [86, 25.4]]), // quarry - inn
+      street(1.4, [[18, 45.6], [15, 53]]), // chapel - cemetery, under the lych gate
+      street(1.4, [[14, 67.4], [16, 72.4]]), // cemetery - allotments
+      street(1.5, [[27.6, 79], [43.4, 80]]), // allotments - lakeside
+      street(1.6, [[52, 67.6], [52, 73.4]]), // market - lakeside
+      street(1.3, [[23.6, 61], [40.4, 62]]), // cemetery - market, the back lane
+      street(1.5, [[61.6, 62], [80.4, 54]]), // market - orchard
+      street(1.4, [[87, 38.6], [87, 47.4]]), // inn - orchard
+      street(1.4, [[84, 58.6], [81.5, 77.4]]), // orchard - the tower's foot
+      street(1.5, [[68.6, 80], [84.6, 76.6]]), // lakeside - the tower's foot
+      // The cliffs: limestone, in bays and buttresses, a step lower where the quarry has cut into them
+      land(rect('', 0, 70, -6, 36, 6.6, 4.5)), // the quarry's lower bench...
+      land(rect('', 0, 96.6, -6, 9, 26, 4.5)),
+      land(rect('', 0, 72, -10, 36, 5, 9)), // ...and its upper one
+      land(rect('', 0, 99, -10, 9, 31, 9)),
+      land(oval('', 0, 52, -2.2, 7.5, 4.2, 16)), // round the falls
+      land(oval('', 0, 40, -3.5, 9, 4.8, 16)),
+      land(oval('', 0, 63, -4, 8, 5, 16)),
+      land(rect('', 0, 28, -60, 160, 54.5, 16)), // the north cliffs
+      land(oval('', 0, 103, 34, 4.5, 10, 14)),
+      land(oval('', 0, 104.5, 52, 5, 9.5, 14)),
+      land(rect('', 0, 106, -60, 80, 128, 14)), // the east cliffs
+      rect('', WATER, -60, 88, 260, 130, -0.4, 'water'), // the mere
+    ],
+    stations: [
+      { room: 'Square', name: 'Fix the lights round the green', game: 'wires', x: 45, z: 34.6 },
+      { room: 'Square', name: 'Wind the town clock', game: 'simon', x: 59, z: 49.4 },
+      { room: 'Watermill', name: 'Read the flood-gate code', game: 'readout', x: 52, z: 10.2, duo: 'Enter the flood-gate code' },
+      { room: 'Watermill', name: 'Open the mill race', game: 'sluice', x: 55.5, z: 17.4 },
+      { room: 'Watermill', name: 'Stack the flour sacks', game: 'order', x: 48, z: 17.2 },
+      { room: 'Windmill', name: 'Clock in at the granary', game: 'swipe', x: 12, z: 4.6 },
+      { room: 'Windmill', name: 'Turn the granary key', game: 'key', x: 21, z: 4.6, duo: 'Turn the cellar key' },
+      { room: 'Windmill', name: "Grease the windmill's gears", game: 'fuel', x: 11, z: 10 },
+      { room: 'Quarry', name: 'Chip the quartz from the rock face', game: 'chisel', x: 78, z: 3.6 },
+      { room: 'Quarry', name: 'Sweep the dust off the saw bench', game: 'scrub', x: 95.2, z: 8 },
+      { room: 'Quarry', name: "Read the mason's code", game: 'readout', x: 90, z: 3.6, duo: "Open the mason's strongbox" },
+      { room: 'Chapel', name: "Read the hymn-book's riddle", game: 'riddle', x: 14, z: 33 },
+      { room: 'Chapel', name: 'Light the candles in order', game: 'order', x: 23.8, z: 33 },
+      { room: 'Inn', name: 'Turn the cellar key', game: 'key', x: 93.2, z: 27, duo: 'Turn the granary key' },
+      { room: 'Inn', name: 'Decode the old inn sign', game: 'glyphs', x: 79, z: 25.6 },
+      { room: 'Inn', name: 'Draw a can of lamp oil', game: 'valve', x: 82, z: 38.4, next: "Grease the windmill's gears", carry: 'canister' },
+      { room: 'Cemetery', name: 'Right the fallen headstone', game: 'hold', x: 9, z: 58 },
+      { room: 'Cemetery', name: 'Clean the moss off the names', game: 'scrub', x: 19, z: 64 },
+      { room: 'Market', name: 'Weigh out the apples', game: 'order', x: 44, z: 56.6 },
+      { room: 'Market', name: "Open the mason's strongbox", game: 'keypad', x: 60, z: 67.4, duo: "Read the mason's code" },
+      { room: 'Orchard', name: 'Smoke the beehives', game: 'hold', x: 90, z: 47.6 },
+      { room: 'Orchard', name: 'Test the water for the hives', game: 'sample', x: 93.2, z: 53 },
+      { room: 'Allotments', name: 'Water the cabbages', game: 'valve', x: 8, z: 72.6 },
+      { room: 'Allotments', name: 'Mend the scarecrow', game: 'wires', x: 20, z: 83.4 },
+      { room: 'Lakeside', name: 'Draw a jar of mere water', game: 'hold', x: 57, z: 95.6, next: 'Test the water for the hives', carry: 'sample' },
+      { room: 'Lakeside', name: 'Bail out the rowing boat', game: 'pump', x: 64, z: 84.5 },
+      { room: 'Lookout', name: 'Enter the flood-gate code', game: 'keypad', x: 90, z: 79.4, duo: 'Read the flood-gate code' },
+      { room: 'Lookout', name: 'Spy over the valley', game: 'aim', x: 86.6, z: 76 },
+      { room: 'Lookout', name: 'Light the beacon fire', game: 'stoke', x: 90, z: 72.8, visual: 'beacon' },
+    ],
+    riddles: [
+      { room: 'Chapel', text: 'No roof and no monks, yet the faithful still come: only the ivy kneels at the altar.' },
+      { room: 'Cemetery', text: 'Everyone in the village ends up here in the end, under a stone with their name on it.' },
+      { room: 'Quarry', text: 'Every wall in the village was cut from me, and I am still being cut.' },
+      { room: 'Lookout', text: 'Climb my stair to the top and you can see the whole valley, the mere and the cliffs.' },
+      { room: 'Allotments', text: 'Cabbages in rows and a scarecrow on guard, and the crows know better.' },
+      { room: 'Market', text: 'Come at dawn for bread and apples, before the best of it is gone.' },
+      { room: 'Inn', text: 'A fire, a pint and a song, and the oldest sign in the valley over the door.' },
+      { room: 'Watermill', text: 'The falls turn my wheel and my wheel grinds the corn.' },
+      { room: 'Windmill', text: 'Four arms and no hands, I turn all day in the wind on the edge of the meadow.' },
+      { room: 'Orchard', text: 'Apples on the boughs and bees in their boxes, humming in the grass.' },
+      { room: 'Lakeside', text: 'Boats on the shingle and willows in the water, where the jetty runs out over the mere.' },
+    ],
+    vents: [ // the old drains and culverts
+      { room: 'Square', x: 60.5, z: 35.5 },
+      { room: 'Watermill', x: 47.5, z: 12.5 },
+      { room: 'Windmill', x: 9.5, z: 14.5 },
+      { room: 'Quarry', x: 82.5, z: 4.5 },
+      { room: 'Chapel', x: 23.5, z: 44.5 },
+      { room: 'Inn', x: 78.5, z: 37.5 },
+      { room: 'Cemetery', x: 8.5, z: 63.5 },
+      { room: 'Market', x: 41.5, z: 66.5 },
+      { room: 'Orchard', x: 92.5, z: 57.5 },
+      { room: 'Allotments', x: 26.5, z: 73.5 },
+      { room: 'Lakeside', x: 47.5, z: 77.5 },
+    ],
+    fixes: [
+      { kind: 'lights', room: 'Inn', name: 'Reset the lamp switches', game: 'switches', x: 93.2, z: 37 },
+      { kind: 'comms', room: 'Watermill', name: 'Splice the telegraph wire', game: 'wires', x: 56, z: 11.6 },
+      { kind: 'meltdown', room: 'Quarry', name: "Hold the crane's brake", x: 76, z: 17.4 },
+      { kind: 'meltdown', room: 'Quarry', name: "Hold the crane's brake", x: 94, z: 17.4 },
+    ],
+    sabotages: ['lights', 'comms', 'meltdown'],
+    screens: [
+      { kind: 'cams', room: 'Lookout', x: 93, z: 76 },
+      { kind: 'admin', room: 'Inn', x: 90, z: 32 },
+    ],
+    cams: [
+      { name: 'Village green', x: 44, z: 36, lx: 52, lz: 42 },
+      { name: 'Chapel lane', x: 40, z: 41.8, lx: 26, lz: 40 },
+      { name: 'Market', x: 61, z: 57, lx: 48, lz: 64 },
+      { name: 'Quarry track', x: 75, z: 10.5, lx: 85, lz: 12 },
+    ],
   },
 }
 export const isMap = (id: unknown): id is MapId => typeof id === 'string' && Object.hasOwn(MAPS, id)

@@ -6,8 +6,9 @@ import { desert } from './desert'
 import { jungle } from './jungle'
 import { CAVE_H, WALL_H, canvasTexture, glow, hash, seeded, surfaces, type Kit } from './kit'
 import { moon } from './moon'
+import { town } from './town'
 
-const THEMES = { cyberpunk, jungle, moon, desert }
+const THEMES = { cyberpunk, jungle, moon, desert, town }
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 type P = [number, number]
 export type World = ReturnType<typeof buildWorld>

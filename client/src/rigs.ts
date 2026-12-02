@@ -57,6 +57,7 @@ const PAL: Record<MapId, Pal> = {
   cyberpunk: { body: 0x2a2f3c, face: 0x121620, trim: 0xff2bd6, glow: 0x00e5ff, bg: '#02090d', ink: '#5ff6ff', warn: '#ff4fe0', ok: '#3dff9a', bad: '#ff3355', dim: '#2a6a78' },
   jungle: { body: 0x5a4028, face: 0x2b2117, trim: 0xd0a050, glow: 0xffb050, bg: '#1d150b', ink: '#ffd88a', warn: '#ff9a40', ok: '#9be36a', bad: '#ff5a3d', dim: '#7a5a30' },
   moon: { body: 0xdfe3ea, face: 0x262b33, trim: 0xff8a1e, glow: 0x7fd4ff, bg: '#030c14', ink: '#a6e4ff', warn: '#ffae4a', ok: '#5dffa8', bad: '#ff4a5a', dim: '#2f5a74' },
+  town: { body: 0x6e5a3c, face: 0x2a2116, trim: 0x4a7a5a, glow: 0xffc070, bg: '#16130c', ink: '#f4e0b0', warn: '#ff9a40', ok: '#a8e070', bad: '#ff5a3d', dim: '#7a6a48' },
   desert: { body: 0x8a6a44, face: 0x2a2016, trim: 0xe8b860, glow: 0xffc060, bg: '#1a1209', ink: '#ffe0a0', warn: '#ff9a40', ok: '#b8e36a', bad: '#ff5a3d', dim: '#7a6034' },
 }
 const FONT = '"IBM Plex Mono", ui-monospace, monospace'

@@ -12,6 +12,7 @@ export const GRADES: Record<MapId, Grade> = {
   jungle: { saturation: 1.12, contrast: 1.04, lift: [0.0, 0.008, 0.026], gain: [1.03, 1.01, 0.96], grain: 0.035 }, // cool blue shade, warm sunlight; grain scales with brightness, and this map is bright
   moon: { saturation: 1.03, contrast: 1.08, lift: [0.0, 0.006, 0.022], gain: [1.0, 1.0, 1.02] }, // cold, crisp
   desert: { saturation: 1.08, contrast: 1.06, lift: [0.01, 0.004, 0.02], gain: [1.05, 1.0, 0.92] }, // violet dusk in the shadows, warm sand in the light
+  town: { saturation: 1.1, contrast: 1.04, lift: [0.0, 0.008, 0.024], gain: [1.03, 1.01, 0.97], grain: 0.03 }, // a clear morning: cool blue shade, warm sun
 }
 
 // The helmet visor's frost: ice crystals (feathery branches growing in from the rim) in red, a soft cloudy noise in
