@@ -1008,12 +1008,7 @@ socket.on('room', r => {
   if (dock.active && r.phase !== 'playing') leaveDock()
   replayRoom(r)
   ambientOn(r.phase === 'playing' && !storyOn())
-  // The story's helicopter: whole in the lobby, wrecked when the round starts, repaired as the task bar fills. The
-  // ending sets it itself.
-  const bar = r.taskBar
-  if (r.phase !== 'over') world.wreck?.repair(r.phase === 'lobby' ? 2 : bar >= 1 ? 3 : Math.floor(bar * 3))
-  else if (!storyOn()) world.wreck?.repair(r.winner === 'crew' ? 3 : 0)
-  if (world.wreck) shadowsChanged() // its parts come and go
+  mend(r)
   document.body.classList.toggle('comms', r.phase === 'playing' && s === 'comms') // the visor's readouts flicker out
   const alarm = r.phase === 'playing' && r.sabotage?.endIn !== undefined // a timed one
   document.body.classList.toggle('alarm', alarm)
@@ -1052,6 +1047,15 @@ socket.on('replay', r => {
   if (state) renderRoom(state) // "watch last round" in the lobby
 })
 
+// The story's helicopter: whole in the lobby, wrecked when the round starts, repaired as the task bar fills. A cutscene
+// sets it itself, while it's on.
+function mend(r: RoomState, now = !storyOn()) {
+  if (!world.wreck || !now) return
+  const bar = r.taskBar
+  world.wreck.repair(r.phase === 'lobby' ? 2 : r.phase === 'over' ? (r.winner === 'crew' ? 3 : 0) : bar >= 1 ? 3 : Math.floor(bar * 3))
+  shadowsChanged() // its parts come and go
+}
+
 function announce(r: RoomState, prev?: RoomState['phase']) {
   if (r.phase !== 'playing') radioStageSeen = 0
   const rs = r.phase === 'playing' ? (r.radio?.stage ?? 0) : 0
@@ -1070,16 +1074,16 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
   }
   if (prev === 'meeting' || busy()) closeClues(), resume() // back in the game: grab the mouse again
   if (r.phase === 'playing' && prev === 'meeting') return
-  if (r.phase === 'playing' && prev === 'lobby' && map.story && r.introIn > 0) {
+  if (r.phase === 'playing' && prev === 'lobby' && map.story && world.wreck && r.introIn > 0) {
     // The crash: in the helicopter over the jungle, then you come to at the camp's table and learn your role.
     intro({
-      scene, camera, arms, players: r.players, you: r.you, saboteur: !!me?.saboteur, style: mapId, left: r.introIn,
+      scene, camera, wreck: world.wreck, arms, players: r.players, you: r.you, saboteur: !!me?.saboteur, style: mapId, left: r.introIn,
       seat: () => {
         camera.position.set(player.collider.end.x, player.eye, player.collider.end.z)
         camera.lookAt(map.spawn.x, (grid(map).h(map.spawn.x, map.spawn.z) ?? 0) + 1, map.spawn.z)
       },
-      wake: () => state && roleSplash(state),
-      done: () => (player.controls.isLocked || relock(), ambientOn(state?.phase === 'playing')), // straight into the game, no menu
+      wake: () => state && (mend(state, true), roleSplash(state)), // the wreck's on its pad
+      done: () => (state && mend(state), player.controls.isLocked || relock(), ambientOn(state?.phase === 'playing')), // straight into the game, no menu
     })
     overlay.hidden = true
     ambientOn(false)
@@ -1097,7 +1101,7 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
     }
     splash(crew ? (map.story ? 'CREW ESCAPED' : 'CREW WINS') : map.story ? 'STRANDED' : 'SABOTEURS WIN', `${map.story && !crew ? 'The jungle keeps you. ' : ''}Saboteurs: ${sabs.join(', ') || 'left the game'}`, crew ? '' : 'sab', story ? 8000 : 3500)
     if (story) {
-      outro({ scene, camera, wreck: world.wreck!, players: r.players, crewWon: crew, style: mapId, done: () => ((overlay.hidden = player.controls.isLocked), replay()) })
+      outro({ scene, camera, wreck: world.wreck!, players: r.players, crewWon: crew, style: mapId, done: () => (state && mend(state), (overlay.hidden = player.controls.isLocked), replay()) })
       overlay.hidden = true
     } else setTimeout(replay, 3500)
   } else if (r.phase === 'lobby' && prev === 'over') {

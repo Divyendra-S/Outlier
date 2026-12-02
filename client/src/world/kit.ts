@@ -152,36 +152,6 @@ export function solids(h: (x: number, z: number) => number | undefined) {
 export const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0) // standing on y 0
 export const cyl = (r: number, h: number, n = 12) => new THREE.CylinderGeometry(r, r, h, n).translate(0, h / 2, 0)
 
-// The jungle's helicopter, on its pad and in the crash story: its body, pivoting round the fuselage's middle with the
-// skids 1.15 m below, nose to -z. The story flies it from inside, twice the size: `open` says which of the fuselage's
-// faces to leave out (by where their middles are), and a wall closes off the cockpit behind the canopy.
-export const heliFuselage = (n = 16) => new THREE.SphereGeometry(1, n, (n * 3) / 4).scale(0.85, 0.9, 2)
-export const heliBoom = () => new THREE.CylinderGeometry(0.12, 0.25, 3, 8).rotateX(Math.PI / 2)
-// `open`: the hull's own material, which opens its sides itself (the intro's cabin, to sit in).
-export function chopper(m: { paint: THREE.Material; metal: THREE.Material; glass: THREE.Material; glow: (c: number) => THREE.Material }, open?: THREE.Material) {
-  const body = new THREE.Group()
-  const part = (mat: THREE.Material, geo: THREE.BufferGeometry, px = 0, py = 0, pz = 0, parent: THREE.Object3D = body) => {
-    const mesh = new THREE.Mesh(geo, mat)
-    mesh.position.set(px, py, pz)
-    parent.add(mesh)
-    return mesh
-  }
-  part(open ?? m.paint, heliFuselage(open ? 48 : 16))
-  part(m.glass, new THREE.SphereGeometry(0.7, 12, 8, open ? Math.PI : 0, open ? Math.PI : Math.PI * 2).scale(0.9, 0.7, 0.8), 0, 0.2, -1.3) // canopy (its front half's all that shows)
-  if (open) part(m.paint, new THREE.CircleGeometry(1, 24).scale(0.646, 0.684, 1), 0, 0, -1.3) // the fuselage's section there
-  part(m.paint, heliBoom(), 0, 0.2, 3.2)
-  part(m.paint, box(0.06, 1, 0.6), 0, 0.05, 4.6)
-  for (const sx of [-0.7, 0.7]) part(m.metal, box(0.08, 0.08, 3), sx, -1.1, 0), part(m.metal, box(0.06, 0.35, 0.06), sx, -1.05, 0)
-  part(m.metal, cyl(0.08, 0.35), 0, 0.9)
-  const cabin = part(m.glow(0xffe0a0), new THREE.SphereGeometry(0.12, 8, 6), 0, 0.15, open ? -1.45 : -1.2) // its light, through the canopy
-  const running = [part(m.glow(0xff2020), new THREE.SphereGeometry(0.07, 6, 4), -0.86, 0, 0), part(m.glow(0x20ff40), new THREE.SphereGeometry(0.07, 6, 4), 0.86, 0, 0), part(m.glow(0xffffff), new THREE.SphereGeometry(0.07, 6, 4), 0, 0.6, 4.6)]
-  const rotor = new THREE.Group() // over everyone's heads
-  rotor.position.set(0, 1.23, 0)
-  body.add(rotor)
-  const blade = (length: number) => box(length, 0.04, 0.22).translate(length / 2, 0, 0)
-  const blades = [0, 1, 2, 3].map(i => part(m.metal, blade(3.5).rotateY(0.4 + (i * Math.PI) / 2), 0, 0, 0, rotor))
-  return { body, part, blade, rotor, blades, cabin, running }
-}
 // A room's own floor material (UVs are in metres): `size` m of floor per texture repeat.
 export function floorMat(size: number, draw: (g: CanvasRenderingContext2D) => void, opts: THREE.MeshStandardMaterialParameters = {}) {
   const map = canvasTexture(256, 256, draw)

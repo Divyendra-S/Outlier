@@ -128,6 +128,21 @@ fetched when someone in the room picks one, its shader warmed when it arrives (`
 never raycast (an invisible capsule stands in), and its walk is its own clip, set from the stride, one `mixer.update(0)`
 a frame.
 
+### The helicopter
+
+The jungle's helicopter is a model (`client/src/vehicles/huey.glb`, 13k triangles; built by `world/heli.ts`), and there's
+one a map: the same group stands on the pad, flies the intro and the ending (`story.ts`), and is found wrecked in
+between. Don't make a second one for a cutscene.
+
+- Its meshes and materials are made with the map, with blank textures and nothing to draw, so its shaders compile with
+  the rest; the model's geometry and textures slip into them when it's fetched (`ready`, then `shadowsChanged()`). A new
+  part goes in there too (`part()`), before `ready`.
+- Damage is the `soot` uniform and which parts show (`repair()` in `jungle.ts`), never another material. Above `DISC`
+  rad/s a blur disc stands in for the blades.
+- No trees in reach of its rotor (`clear()` in `jungle.ts`); `park()` leaves the blades along the clearing.
+- It's CC BY 4.0: the Credits line in the menu (`client/index.html`) has to stay as long as the model ships
+  (`vehicles/LICENSE.txt`).
+
 ### Checking a change
 
 In the dev build (`npm run dev`), the browser console has `renderer`, `scene`, `composer` and `quality`:

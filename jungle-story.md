@@ -29,10 +29,10 @@ This only changes the **jungle** map. Cyberpunk and Moon keep the normal flow.
 
 ### 2.1 Intro cutscene (client only)
 - A new `client/src/story.ts` holds a small timeline that runs the camera along a path and plays sounds, then hands control back.
-- The cabin set is built once, off-map in the sky, so it doesn't touch the jungle geometry: a fuselage interior, seats in a ring, the other players' avatars sitting in their colours, an open side door showing the canopy below (reuse the jungle trees, which are already in the scene).
+- It's flown in the map's own helicopter (`client/src/world/heli.ts`), taken up off its pad and put back as the wreck: two benches facing each other, the other players' avatars sitting in their colours, two pilots up front, both side doors open with the canopy going by below (the jungle's trees, which are already in the scene).
 - The crash is camera work: spin, shake, fall, cut to black. No physics.
 - The crash is automatic and on a fixed timer, with no player input at all.
-- **Saboteur glimpse:** if `me.saboteur`, the timeline adds a ~1 s shot just before the bang. The camera is close on the cabin wall, a first-person arm in the saboteur's colour (reuse the `arms` model) pulls a red fuel-cutoff lever, and a click is heard. It's purely local, so the crew's screens are unchanged. Both versions take the same total time, so everyone still lands at once.
+- **Saboteur glimpse:** if `me.saboteur`, the timeline adds a ~1 s shot just before the bang. The camera is close on the cabin's roof behind the pilots, a first-person arm in the saboteur's colour (reuse the `arms` model) pulls a red fuel-cutoff lever, and a click is heard. It's purely local, so the crew's screens are unchanged. Both versions take the same total time, so everyone still lands at once.
 - With two saboteurs, each sees only their own hand. Their partner's name still comes from the role splash.
 - The player can't move or open panels during it, and the HUD is hidden.
 - Anyone who presses **Space/Esc** skips it locally.
