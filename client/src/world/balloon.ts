@@ -251,7 +251,7 @@ export function balloon(sky: THREE.Texture, sun: THREE.Vector3, sunCol: THREE.Co
         group.position.copy(eye).lerp(where, near)
         group.scale.setScalar(near)
         group.rotation.set(0, now * 0.02, 0)
-        uniforms.veil.value = 0.32 * THREE.MathUtils.smoothstep(d, 30, 230)
+        uniforms.veil.value = 0.14 * THREE.MathUtils.smoothstep(d, 30, 230)
         const puff = now % 11 // a burst of the burner now and then, and one as it leaves
         self.burn = u < 4 ? 1 - THREE.MathUtils.smoothstep(u, 2.5, 4) : THREE.MathUtils.smoothstep(puff, 0, 0.3) * (1 - THREE.MathUtils.smoothstep(puff, 1.6, 2.2))
       } else uniforms.veil.value = 0
