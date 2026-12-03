@@ -47,25 +47,26 @@ function dress(a: Avatar) {
   Object.assign(a, { c, skin })
 }
 
-// A name tag: the name on a dark pill, a dot of their color. Below the bloom threshold, so tags don't glow.
+// A name tag: the name on a pill of their chosen room color, with contrasting text and a subtle border.
 function nameTag(text: string, color: number, data: object) {
   const canvas = Object.assign(document.createElement('canvas'), { width: 512, height: 96 })
   const g = canvas.getContext('2d')!
   g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
   const name = text.length > 16 ? text.slice(0, 15) + '…' : text
-  const w = Math.min(500, g.measureText(name).width + 84)
+  const w = Math.min(500, g.measureText(name).width + 56)
   const x = (512 - w) / 2
-  g.fillStyle = 'rgba(8, 10, 16, 0.62)'
+  const r = (color >> 16) & 255, gr = (color >> 8) & 255, b = color & 255
+  g.fillStyle = `rgba(${r}, ${gr}, ${b}, 0.86)`
+  g.strokeStyle = 'rgba(8, 10, 16, 0.55)'
+  g.lineWidth = 3
   g.beginPath()
   g.roundRect(x, 14, w, 68, 34)
   g.fill()
-  g.fillStyle = '#' + new THREE.Color(color).getHexString()
-  g.beginPath()
-  g.arc(x + 36, 48, 11, 0, Math.PI * 2)
-  g.fill()
-  g.fillStyle = '#d8dce4'
+  g.stroke()
+  g.fillStyle = 0.299 * r + 0.587 * gr + 0.114 * b > 145 ? '#0c0e14' : '#f4f6fa'
+  g.textAlign = 'center'
   g.textBaseline = 'middle'
-  g.fillText(name, x + 60, 50)
+  g.fillText(name, 256, 50)
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }))
