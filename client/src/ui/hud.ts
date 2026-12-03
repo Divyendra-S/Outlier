@@ -48,7 +48,8 @@ const task = (r: RoomState, me: PlayerInfo, i: number) => {
 // Top-left: role, crew task bar, your task list. Bottom-right: the action buttons (main.ts lights them up as you aim).
 export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('hud').hidden = $('actions').hidden = r.phase !== 'playing' || !me
-  $('compass').hidden = $('map').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the map too
+  $('compass').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the compass too
+  $('map').hidden = r.phase !== 'playing' || !me
   if (!me) return
   const role = $('role')
   const shielding = r.players.find(p => p.id === r.shield)?.name

@@ -30,6 +30,20 @@ ambientBus.connect(out)
 sfxBus.connect(out)
 radioBus.connect(ctx.destination)
 let muted = false
+let uiClickOn = (() => {
+  try {
+    return localStorage.getItem('outlier.uiClick') !== '0'
+  } catch {
+    return true
+  }
+})()
+export const getUiClick = () => uiClickOn
+export function setUiClick(on: boolean) {
+  uiClickOn = on
+  try {
+    localStorage.setItem('outlier.uiClick', on ? '1' : '0')
+  } catch {}
+}
 listener.setMasterVolume(vols.master)
 export const getAudioVolumes = () => ({ ...vols })
 export function setAudioVolume(cat: AudioCategory, v: number) {
@@ -403,7 +417,7 @@ fetch(new URL('./sounds/click1.ogg', import.meta.url))
   .then(a => ctx.decodeAudioData(a))
   .then(b => (tick = b))
   .catch(e => console.warn('click:', e))
-export const uiClick = () => tick && void ctx.resume().then(() => tick && start(tick, 0.35))
+export const uiClick = () => void ctx.resume().then(() => uiClickOn && tick && start(tick, 0.35))
 
 // A loop whose pitch and volume the caller rides: the helicopter's rotor spinning up or dying.
 export function engine(s: Sound, volume: number, pitch = 1) {

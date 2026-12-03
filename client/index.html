@@ -44,7 +44,8 @@
       /* Title screen and lobby: a column on the left, the live map behind */
       #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 560px) 1fr; overflow-y: auto; scrollbar-width: none; background: linear-gradient(90deg, #060608f7 0%, #060608eb 38%, #06060899 60%, #06060800 85%); }
       #overlay::-webkit-scrollbar { display: none; }
-      #overlay:has(#lobby:not([hidden])) { grid-template-columns: minmax(0, 860px) 1fr; background: linear-gradient(90deg, #060608f7 0%, #060608eb 55%, #06060899 72%, #06060800 92%); }
+      #overlay:has(#lobby:not([hidden])) { grid-template-columns: minmax(0, 1360px) 1fr; background: linear-gradient(90deg, #060608f7 0%, #060608eb 74%, #06060899 90%, #06060800 100%); }
+      #overlay:has(#lobby:not([hidden])) .col { padding: 24px 32px; gap: 14px; }
       .col { display: flex; flex-direction: column; gap: 34px; min-height: 100%; padding: 44px 56px 32px; box-sizing: border-box; }
       .title { margin: 0 0 -8px -4px; font: 900 clamp(80px, 11vw, 148px)/0.8 var(--display); letter-spacing: -0.01em; }
       .title span { color: transparent; -webkit-text-stroke: 2px var(--signal); } /* the lights are OUT: an unlit tube that now and then tries to come on */
@@ -68,12 +69,13 @@
       .credit a { color: inherit; }
       .credit a:hover { color: var(--signal); }
 
-      #lobby { display: grid; gap: 28px; }
-      .code-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
-      #room-code { font: 800 88px/0.85 var(--display); letter-spacing: 0.08em; }
-      .cols { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
-      @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } .col { padding: 32px 24px; } }
-      .cols > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+      #lobby { display: grid; gap: 16px; }
+      .code-row { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+      #room-code { font: 800 72px/0.85 var(--display); letter-spacing: 0.08em; }
+      .cols { display: grid; grid-template-columns: minmax(260px, 0.9fr) minmax(360px, 1.3fr) minmax(320px, 1.05fr); gap: 32px; }
+      @media (max-width: 1020px) { .cols { grid-template-columns: 220px minmax(0, 1fr); } }
+      @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } .col { padding: 24px 20px; } }
+      .cols > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
       .head { display: flex; justify-content: space-between; }
       #players { list-style: none; margin: 0; padding: 0; counter-reset: p; }
       #players li { counter-increment: p; display: grid; grid-template-columns: 26px 5px 1fr auto; align-items: center; gap: 12px; height: 34px; border-bottom: 1px solid var(--rule); font: 700 21px var(--display); letter-spacing: 0.02em; }
@@ -103,24 +105,34 @@
       /* Two rows, filled down then across, the later maps beside the lobby over the scene, so the start buttons stay on
          screen. The columns share the width from the map list's left edge (padding + players + gap = 316px) to 24px short
          of the screen's right edge, so none sits past it. */
-      #maps { display: grid; width: calc(100vw - 340px); grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, auto); grid-auto-flow: column; gap: 10px; }
-      @media (max-width: 1300px) { #maps { width: auto; grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; } }
-      .map-card { display: grid; grid-template-columns: 112px 1fr; gap: 16px; align-items: center; padding: 10px; text-align: left; border-color: var(--rule); background: #060608c8; }
-      .map-card svg { width: 112px; height: 88px; border: 1px solid var(--rule); border-radius: 2px; background: #05070b; }
-      .map-card b { display: block; font: 800 24px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
-      .map-card span { display: block; margin-top: 6px; color: var(--dim); font-size: 11px; line-height: 1.45; }
+      #maps { display: grid; width: 100%; grid-template-columns: 1fr; gap: 8px; }
+      .map-card { display: grid; grid-template-columns: 84px 1fr; gap: 12px; align-items: center; padding: 8px 10px; text-align: left; border-color: var(--rule); background: #060608c8; transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 140ms ease, background-color 140ms ease; }
+      .map-card:active:not(:disabled) { transform: scale(0.985); }
+      .map-card svg { width: 84px; height: 64px; border: 1px solid var(--rule); border-radius: 2px; background: #05070b; }
+      .map-card b { display: block; font: 800 20px/1 var(--display); letter-spacing: 0.03em; text-transform: uppercase; }
+      .map-card span { display: block; margin-top: 4px; color: var(--dim); font-size: 10.5px; line-height: 1.35; }
       .map-card[aria-pressed='true'] { border-color: var(--ink); background: #16161ae0; box-shadow: inset 3px 0 var(--signal); }
       .map-card:disabled { opacity: 1; cursor: default; }
       .map-card:disabled:not([aria-pressed='true']) { opacity: 0.4; }
       .go { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-      .links { display: flex; gap: 22px; flex-wrap: wrap; }
+      .links { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
       .devices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; align-items: center; }
       .devices label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
-      #lobby-chat { margin-top: 12px; display: grid; gap: 6px; }
-      #lobby-log { height: 110px; overflow-y: auto; padding: 8px 10px; background: #0c0e14; border: 1px solid rgba(255,255,255,0.1); border-radius: 3px; font-size: 12px; line-height: 1.45; }
-      #lobby-log p { margin: 0 0 3px; word-break: break-word; }
-      #lobby-chat-form { display: flex; gap: 6px; }
-      #lobby-chat-input { flex: 1; background: #141820; color: var(--ink); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; padding: 6px 8px; font: 500 12px var(--mono); }
+      #lobby-chat { position: relative; display: grid; background: #0a0c12d8; border: 1px solid var(--rule); border-radius: 2px; }
+      #lobby-log { height: 240px; overflow-y: auto; padding: 10px 12px; font-size: 12px; line-height: 1.55; cursor: text; }
+      #lobby-log:empty::before { content: 'Click here to type…'; color: var(--dim); font-size: 11px; }
+      #lobby-log p { margin: 0 0 4px; word-break: break-word; }
+      #lobby-log p.sys { color: var(--dim); font-size: 11px; font-style: italic; }
+      #quick-chat { position: absolute; left: 8px; right: 8px; bottom: 42px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; padding: 8px; background: #0e1118f5; border: 1px solid rgba(255,255,255,0.2); border-radius: 3px; z-index: 5; }
+      #quick-chat[hidden] { display: none; }
+      #quick-chat button { padding: 6px 8px; background: #161b24; color: var(--ink); border: 1px solid var(--rule); border-radius: 2px; font: 500 11px var(--mono); text-align: left; cursor: pointer; transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), border-color 120ms ease; }
+      #quick-chat button:hover { border-color: rgba(255,255,255,0.35); }
+      #quick-chat button:active { transform: scale(0.97); }
+      #lobby-chat-form { display: flex; align-items: center; border-top: 1px solid var(--rule); background: #07080d; }
+      #lobby-chat-input { flex: 1; min-width: 0; background: transparent; color: var(--ink); border: 0; outline: none; padding: 9px 10px; font: 500 12px var(--mono); }
+      #quick-btn { display: grid; place-items: center; padding: 6px 10px; background: transparent; border: 0; border-right: 1px solid var(--rule); cursor: pointer; }
+      #lobby-chat-form button[type='submit'] { padding: 8px 12px; background: transparent; color: var(--ink); border: 0; border-left: 1px solid var(--rule); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: 0.06em; cursor: pointer; }
+      #lobby-chat-form button:hover { background: #141822; }
       /* Dropdowns (ui/pick.ts): a button that opens a list, over a hidden <select> */
       .pick { position: relative; display: inline-block; }
       .pick > button { display: flex; align-items: center; gap: 10px; min-width: 96px; max-width: 170px; padding: 5px 9px; background: #141820; border: 1px solid #ffffff24; border-radius: 3px; font: 500 11px var(--mono); color: var(--ink); text-align: left; }
@@ -536,17 +548,24 @@
               <ol id="players"></ol>
               <p class="label" style="margin-top: 10px">Your color</p>
               <div id="colors"></div>
-              <div id="lobby-chat">
-                <p class="label">Room chat</p>
-                <div id="lobby-log" aria-live="polite"></div>
-                <form id="lobby-chat-form"><input id="lobby-chat-input" maxlength="200" autocomplete="off" placeholder="Chat in room…" aria-label="Room chat" /></form>
-              </div>
               <p class="label" style="margin-top: 10px">Your character</p>
               <div id="skins"></div>
+              <div class="go" style="margin-top: 6px">
+                <button id="start" class="btn solid"></button>
+                <button id="play" class="btn"></button>
+              </div>
             </div>
             <div>
               <p class="label">Map</p>
               <div id="maps"></div>
+            </div>
+            <div>
+              <p class="label">Room chat</p>
+              <div id="lobby-chat">
+                <div id="lobby-log" aria-live="polite"></div>
+                <div id="quick-chat" hidden></div>
+                <form id="lobby-chat-form"><button id="quick-btn" type="button" title="Quick chat" aria-label="Quick chat"><svg width="14" height="16" viewBox="0 0 7 8" shape-rendering="crispEdges"><rect x="3" y="0" width="1" height="1" fill="#fff275"/><rect x="2" y="1" width="3" height="1" fill="#ffae34"/><rect x="2" y="2" width="1" height="1" fill="#ff6a1a"/><rect x="3" y="2" width="1" height="1" fill="#fff275"/><rect x="4" y="2" width="1" height="1" fill="#ff6a1a"/><rect x="3" y="3" width="1" height="1" fill="#ff6a1a"/><rect x="3" y="4" width="1" height="2" fill="#8b5a2b"/><rect x="3" y="6" width="1" height="2" fill="#5c3a1a"/></svg></button><input id="lobby-chat-input" maxlength="200" autocomplete="off" placeholder="Type a message…" aria-label="Room chat" /><button type="submit">Send</button></form>
+              </div>
               <details id="rules" hidden>
                 <summary class="label">Rules</summary>
                 <div id="settings"></div>
@@ -555,10 +574,6 @@
                 <summary class="label">Audio</summary>
                 <div id="audio-settings"></div>
               </details>
-              <div class="go">
-                <button id="start" class="btn solid"></button>
-                <button id="play" class="btn"></button>
-              </div>
             </div>
           </div>
         </section>

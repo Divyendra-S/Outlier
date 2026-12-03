@@ -2,7 +2,7 @@ import { MAPS, type MapId } from '../../../shared/maps'
 import { COLORS, MAX_PLAYERS, PICKABLE, SETTINGS, SKINS, type RoomState, type Settings } from '../../../shared/types'
 import { SKIN_NAMES } from '../figures'
 import { socket } from '../net'
-import { getAudioVolumes, setAudioVolume, type AudioCategory } from '../sound'
+import { getAudioVolumes, getUiClick, setAudioVolume, setUiClick, type AudioCategory } from '../sound'
 import { isSpeakerOn, listDevices, setDevices, toggleSpeaker, toggleVoice, voiceOn } from '../voice'
 import { splash } from './hud'
 import { plan } from './minimap'
@@ -141,7 +141,20 @@ voiceBtn.onclick = flipVoice
 // Room chat before the game starts
 const lobbyLog = $('lobby-log')
 const lobbyChatInput = $<HTMLInputElement>('lobby-chat-input')
+const quickBox = $('quick-chat')
+const QUICK_TEXTS = ['Ready up!', 'Start the round!', 'Trust nobody 👀', "I'm innocent!", 'Voice on!', 'Switch map?', 'Hold on, 1 sec', 'GG']
+quickBox.append(
+  ...QUICK_TEXTS.map(t => Object.assign(document.createElement('button'), { type: 'button', textContent: t, onclick: () => (socket.emit('chat', t), (quickBox.hidden = true)) })),
+)
+$('quick-btn').onclick = () => (quickBox.hidden = !quickBox.hidden)
+lobbyLog.onclick = () => lobbyChatInput.focus()
 let curRoom: RoomState | undefined
+let knownPlayers = new Map<string, string>()
+const sysLine = (msg: string) => {
+  const line = Object.assign(document.createElement('p'), { className: 'sys', textContent: `• ${msg}` })
+  lobbyLog.append(line)
+  lobbyLog.scrollTop = lobbyLog.scrollHeight
+}
 $<HTMLFormElement>('lobby-chat-form').onsubmit = e => {
   e.preventDefault()
   const msg = lobbyChatInput.value.trim()
@@ -193,9 +206,26 @@ for (const [cat, label] of AUDIO_CATS) {
   row.append(label, value, input)
   $('audio-settings').append(row)
 }
+const clickBtn = Object.assign(document.createElement('button'), {
+  type: 'button',
+  className: 'link',
+  textContent: `UI Clicks: ${getUiClick() ? 'On' : 'Off'}`,
+})
+clickBtn.onclick = () => {
+  const next = !getUiClick()
+  setUiClick(next)
+  clickBtn.textContent = `UI Clicks: ${next ? 'On' : 'Off'}`
+}
+$('audio-settings').append(clickBtn)
 
 export function renderRoom(r: RoomState) {
-  if (curRoom?.code !== r.code) lobbyLog.replaceChildren()
+  if (curRoom?.code !== r.code) (lobbyLog.replaceChildren(), (knownPlayers = new Map()))
+  else {
+    for (const p of r.players) if (!knownPlayers.has(p.id)) sysLine(`${p.name} joined`)
+    const nowIds = new Set(r.players.map(p => p.id))
+    for (const [id, name] of knownPlayers) if (!nowIds.has(id)) sysLine(`${name} left`)
+  }
+  knownPlayers = new Map(r.players.map(p => [p.id, p.name]))
   curRoom = r
   $('menu').hidden = true // also when a refresh rejoins without the menu
   $('lobby').hidden = false
