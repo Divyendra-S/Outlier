@@ -49,6 +49,28 @@ const frame = (x: number, z: number, yaw: number) => {
   return (u: number, y: number, v: number): XYZ => [x + u * c + v * s, y, z - u * s + v * c]
 }
 
+// The corners of a footprint w × d at (x, z), turned by yaw (as a box turned by rotateY)
+const corners = (x: number, z: number, w: number, d: number, yaw: number) => {
+  const c = Math.cos(yaw), s = Math.sin(yaw)
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]): P => [x + (u * w * c + v * d * s) / 2, z + (-u * w * s + v * d * c) / 2])
+}
+// How far apart two footprints (convex, their corners in order) stand: 0 if they overlap
+const apart = (a: P[], b: P[]) => {
+  const edges = (q: P[]) => q.map((p, i): [P, P] => [p, q[(i + 1) % q.length]])
+  // they overlap unless, seen across some edge of either, the two don't
+  const across = ([p, r]: [P, P]) => (t: P) => (r[1] - p[1]) * t[0] - (r[0] - p[0]) * t[1]
+  const split = (e: [P, P]) => {
+    const f = across(e), fa = a.map(f), fb = b.map(f)
+    return Math.max(...fa) < Math.min(...fb) || Math.max(...fb) < Math.min(...fa)
+  }
+  if (![...edges(a), ...edges(b)].some(split)) return 0
+  const toEdge = ([x, z]: P, [p, r]: [P, P]) => {
+    const dx = r[0] - p[0], dz = r[1] - p[1], t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (z - p[1]) * dz) / (dx * dx + dz * dz)))
+    return Math.hypot(p[0] + t * dx - x, p[1] + t * dz - z)
+  }
+  return Math.min(...a.flatMap(p => edges(b).map(e => toEdge(p, e))), ...b.flatMap(p => edges(a).map(e => toEdge(p, e))))
+}
+
 // Hollowmere: a village in a green hollow on a summer morning, after spacify's old town under its dome (its houses
 // and their painted look: pieces.ts; its meadow rolling into wooded hills; its sky). Limestone cliffs wall it in to the
 // north and east, a beck pouring off them into the millpond; meadows and woods roll away up the hills to the west; the
@@ -146,7 +168,22 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
 
   // Solids among the props: invisible boxes, one mesh, in the colliders (from `rng` or fixed: the same for everyone)
   const solids: THREE.BufferGeometry[] = []
-  const solid = (x: number, z: number, w: number, d: number, hh: number, yaw = 0, y = 0) => void solids.push(new THREE.BoxGeometry(w, hh, d).rotateY(yaw).translate(x, y + hh / 2, z))
+  const feet: P[][] = [] // and their footprints, each its four corners
+  const solid = (x: number, z: number, w: number, d: number, hh: number, yaw = 0, y = 0) => {
+    solids.push(new THREE.BoxGeometry(w, hh, d).rotateY(yaw).translate(x, y + hh / 2, z))
+    feet.push(corners(x, z, w, d, yaw))
+  }
+  // a round one, r out to its flats: eight sides, a flat facing each way along the axes
+  const pillar = (x: number, z: number, r: number, hh: number) => {
+    solids.push(new THREE.CylinderGeometry(r / Math.cos(Math.PI / 8), r / Math.cos(Math.PI / 8), hh, 8).rotateY(Math.PI / 8).translate(x, hh / 2, z))
+    feet.push(corners(x, z, 2 * r, 2 * r, 0))
+  }
+  // How far a footprint w × d at (x, z), turned by yaw, would stand from the nearest solid so far (0: it overlaps one).
+  // What's placed by chance keeps a walk's width from the rest, so there's no gap between two things too narrow to pass.
+  const gap = (x: number, z: number, w: number, d: number, yaw = 0) => {
+    const a = corners(x, z, w, d, yaw)
+    return feet.reduce((best, b) => (Math.abs(b[0][0] - x) > best + 9 || Math.abs(b[0][1] - z) > best + 9 ? best : Math.min(best, apart(a, b))), Infinity)
+  }
 
   // ---- The plan round the floors, out past the grid. Cells (i, j) from -margin. Steps (4-way) from each to the nearest
   // anything (floor, water, cliff), up to 60.
@@ -406,13 +443,13 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
     B.shape(LOOK.stone, '#a8a090', new THREE.CylinderGeometry(0.36, 0.24, 0.3, 8), x, 4.95, z)
     B.block(LOOK.stone, '#b8b09e', 0.14, 0.8, 0.14, [x, 5.5, z])
     B.block(LOOK.stone, '#b8b09e', 0.55, 0.14, 0.14, [x, 5.6, z])
-    solid(x, z, 3.2, 3.2, 5.8)
+    pillar(x, z, 1.55, 5.8)
     for (const [tx, tz] of [[43.4, 48.3], [47.8, 48.3], [43.4, 44.5]]) {
       B.shape(LOOK.boards, '#6a4e34', new THREE.CylinderGeometry(0.42, 0.36, 0.5, 10), tx, 0.25, tz)
       B.shape(LOOK.earth, '#3e2e20', new THREE.CylinderGeometry(0.39, 0.39, 0.02, 10), tx, 0.48, tz)
       for (let k = 0; k < 9; k++) bloom(tx + R(-0.25, 0.25), 0.55 + R(0, 0.12), tz + R(-0.25, 0.25))
       bush(tx, 0.45, tz, 0.45)
-      solid(tx, tz, 0.85, 0.85, 0.6)
+      pillar(tx, tz, 0.42, 0.6)
     }
     const cx = 61, cz = 47.2
     B.shape(LOOK.iron, IRON, new THREE.CylinderGeometry(0.08, 0.12, 3.4, 8), cx, 1.7, cz)
@@ -489,11 +526,11 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
   const LIT = glow(0xffc070, 1.6), DIM = new THREE.Color(0.55, 0.5, 0.42) // a lamp by day: out, its glass pale
   {
     const block = (x: number, y: number, z: number, yaw: number) => B.block(LOOK.stone, pick(['#d8d0bc', '#ccc4ae', '#e0d8c4']), R(1.1, 1.5), R(0.7, 0.9), R(0.75, 0.95), [x, y, z], yaw)
-    for (const [x, z] of [[91.5, 13], [93.8, 12.6], [92.4, 15.4]]) {
+    for (const [x, z] of [[91.2, 12.8], [94.2, 12.4], [91.8, 15.6]]) { // a walk apart
       const yaw = R(-0.1, 0.1)
       block(x, 0.4, z, yaw)
       if (vr() < 0.7) block(x + R(-0.15, 0.15), 1.2, z + R(-0.1, 0.1), yaw + R(-0.15, 0.15))
-      solid(x, z, 1.7, 1.2, 1.6, yaw)
+      solid(x, z, 1.6, 1.1, 1.6, yaw)
     }
     // the crane: a mast, guyed, its jib out over the blocks, a stone hanging on its chain
     const cx = 86.5, cz = 13.2
@@ -572,9 +609,12 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
       for (let k = 0; k < 4; k++) B.shape(LOOK.boards, '#c8a060', new THREE.CylinderGeometry(0.05, 0.045, 0.14, 8), 80.2 + k * 1.3, 0.87, z + R(-0.2, 0.2))
       solid(82, z, 5.4, 2.0, 0.85)
     }
-    B.box(LOOK.boards, '#5a3e28', 92.8, 0, 29.4, 93.9, 1.1, 34.6)
-    B.box(LOOK.boards, '#6a4a30', 92.7, 1.1, 29.3, 94, 1.18, 34.7)
-    solid(93.35, 32, 1.3, 5.4, 1.2)
+    // the bar, along the east wall in two lengths either side of the yard door (z 31 to 33), its flap up
+    for (const [z0, z1] of [[28.2, 30.6], [33.4, 35.8]]) {
+      B.box(LOOK.boards, '#5a3e28', 92.8, 0, z0 + 0.1, 93.9, 1.1, z1 - 0.1)
+      B.box(LOOK.boards, '#6a4a30', 92.7, 1.1, z0, 94, 1.18, z1)
+      solid(93.35, (z0 + z1) / 2, 1.3, z1 - z0, 1.2)
+    }
     for (let k = 0; k < 4; k++) {
       const bx = 89.4 + k * 0.85
       B.shape(LOOK.boards, '#6a4a2e', new THREE.CylinderGeometry(0.36, 0.36, 0.8, 12).rotateX(Math.PI / 2), bx, 0.4, 38.45)
@@ -612,11 +652,11 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
       solid(x, z, 0.75, 0.35, 0.95, turn)
     }
     for (let z = c.z + 2.1; z < c.z + c.d - 1; z += 2.3)
-      for (let x = c.x + 1.8; x < c.x + c.w - 1; x += 1.7) {
+      for (let x = c.x + 1.8; x < c.x + c.w - 1; x += 1.8) { // room to walk between any two
         if (Math.abs(x - cx - 0.6) < 2.1 || Math.abs(z - 61.4) < 1.3) continue // the paths through: north to south, and east to the market
         if (((x - cx) / (c.w / 2 - 1)) ** 2 + ((z - cz) / (c.d / 2 - 1)) ** 2 > 1 || keepOut.some(p => Math.hypot(p.x - x, p.z - z) < 1.8)) continue
         if (rng() < 0.2) continue
-        grave(x + (rng() - 0.5) * 0.4, z + (rng() - 0.5) * 0.3, rng())
+        grave(x + (rng() - 0.5) * 0.2, z + (rng() - 0.5) * 0.3, rng())
       }
     B.block(LOOK.stone, '#a29c90', 0.62, 0.12, 0.88, [10.2, 0.06, 59.6], 0.4) // the fallen one
     B.box(LOOK.stone, '#9e9686', -0.2, -0.2, 57.2, 3.2, 0.4, 61.8)
@@ -634,7 +674,7 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
 
   // ---- The market: stalls under striped awnings, their counters heaped with apples, pears, cabbages and bread
   const fruit: List = []
-  for (const [x, z] of [[56.5, 58.2], [56.5, 65.6], [45.5, 65.4]]) {
+  for (const [x, z] of [[56.5, 58.8], [56.5, 65.6], [45.5, 65.4]]) { // the first a walk out from the house behind it
     const yaw = Math.round(Math.atan2(x - mx, z - mz) / (Math.PI / 2)) * (Math.PI / 2), F = frame(x, z, yaw) // its front to the market's middle
     for (const [uu, v, hh] of [[-1.45, -0.75, 2.12], [1.45, -0.75, 2.12], [-1.45, 0.75, 2.36], [1.45, 0.75, 2.36]]) B.block(LOOK.timber, '#5a4632', 0.1, hh, 0.1, F(uu, hh / 2, v), yaw)
     B.block(LOOK.awning, pick(['#c83a32', '#3a6a9a', '#d8a830', '#3a8a5a']), 3.3, 0.04, 1.95, F(0, 2.25, -0.05), yaw, -0.15)
@@ -755,12 +795,36 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
     B.block(LOOK.canvas, '#c83a32', 1.4, 0.8, 0.02, [cx + 4.3, top + 5.5, cz + 2.6])
   }
 
+  // ---- Fires: the inn's hearth, the lime kiln, the beacon on the tower. Lit in the shaders, with the rooms.
+  const fires: { light: THREE.PointLight; base: number; flame: THREE.Mesh }[] = []
+  const flameMat = new THREE.MeshBasicMaterial({ color: glow(0xff8a30, 3) })
+  const fire = (x: number, y: number, z: number, size: number, base: number, range: number) => {
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.22 * size, 0.7 * size, 7).translate(0, 0.35 * size, 0), flameMat)
+    flame.position.set(x, y, z)
+    flame.userData.noShadow = true
+    group.add(flame)
+    const light = new THREE.PointLight(0xff8a40, base, range, 1)
+    light.position.set(x, y + 0.6, z)
+    fires.push({ light, base, flame })
+  }
+  fire(90.5, 0.05, 25.6, 0.8, 2.5, 6)
+  fire(76, 0.05, 2.9, 0.9, 3, 7)
+  const beacon = room('Lookout')
+  fire(beacon.x + beacon.w / 2, beacon.y + 1.4, beacon.z + beacon.d / 2, 1.5, 3, 9)
+
+  // ---- The rest of the places (vale.ts)
+  const crystals: List = [], puffs: [number, number, number, number, number, number][] = []
+  vale({ B, vr, R, pick, frame, solid, gap, bush, bloom, bench, ring, fire, glass, crystals, puffs, lit: LIT, dim: DIM, keep: [...m.stations, ...m.fixes, ...m.screens, ...m.vents], groundAt, cell })
+
   // ---- Props along the rooms' walls (Kit spots: the same for everyone, and solid)
   const KITS: Record<string, string[]> = { Square: ['bench', 'tub'], Market: ['crates', 'sacks', 'baskets'], Quarry: ['blocks', 'crates', 'blocks'], Inn: ['barrels', 'crates'], Watermill: ['sacks', 'millstone'], Windmill: ['sacks', 'hay', 'millstone'], Allotments: ['barrels', 'sacks'], Lakeside: ['bench'], Orchard: ['baskets'], Chapel: ['rubble'], Smithy: ['barrels', 'crates'], Farm: ['hay', 'sacks', 'hay'], Castle: ['rubble', 'barrels'], School: ['crates'] }
+  // their footprints (their solids, below), to keep each a walk from everything placed before it (vale.ts's places too)
+  const FOOT: Record<string, P> = { crates: [1, 1], barrels: [1.2, 1.2], sacks: [1.9, 0.6], bench: [1.7, 0.6], tub: [1.3, 0.8], baskets: [1.3, 0.8], blocks: [1.3, 1], millstone: [1.5, 0.6], hay: [1.8, 0.6], rubble: [1.2, 1.1] }
   for (const s of spots) {
     const kit = KITS[s.area.name]
     if (!kit) continue
     const kind = kit[Math.floor(rng() * kit.length)], yaw = Math.atan2(s.wall[0], s.wall[1]), base = s.area.y, G = frame(s.x, s.z, yaw), F = (u: number, y: number, v: number) => G(u, base + y, v)
+    if (gap(s.x, s.z, ...FOOT[kind], yaw) < 1) continue
     if (kind === 'crates') {
       B.block(LOOK.boards, '#8a7050', 0.8, 0.8, 0.8, F(0, 0.4, 0), yaw + R(-0.2, 0.2))
       if (vr() < 0.5) B.block(LOOK.boards, '#7a6244', 0.6, 0.6, 0.6, F(0.05, 1.1, 0.05), yaw + R(-0.4, 0.4))
@@ -794,27 +858,6 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
       solid(s.x, s.z, 1.2, 1.1, 0.45, yaw, base)
     }
   }
-
-  // ---- Fires: the inn's hearth, the lime kiln, the beacon on the tower. Lit in the shaders, with the rooms.
-  const fires: { light: THREE.PointLight; base: number; flame: THREE.Mesh }[] = []
-  const flameMat = new THREE.MeshBasicMaterial({ color: glow(0xff8a30, 3) })
-  const fire = (x: number, y: number, z: number, size: number, base: number, range: number) => {
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.22 * size, 0.7 * size, 7).translate(0, 0.35 * size, 0), flameMat)
-    flame.position.set(x, y, z)
-    flame.userData.noShadow = true
-    group.add(flame)
-    const light = new THREE.PointLight(0xff8a40, base, range, 1)
-    light.position.set(x, y + 0.6, z)
-    fires.push({ light, base, flame })
-  }
-  fire(90.5, 0.05, 25.6, 0.8, 2.5, 6)
-  fire(76, 0.05, 2.9, 0.9, 3, 7)
-  const beacon = room('Lookout')
-  fire(beacon.x + beacon.w / 2, beacon.y + 1.4, beacon.z + beacon.d / 2, 1.5, 3, 9)
-
-  // ---- The rest of the places (vale.ts)
-  const crystals: List = [], puffs: [number, number, number, number, number, number][] = []
-  vale({ B, vr, R, pick, frame, solid, bush, bloom, bench, ring, fire, glass, crystals, puffs, lit: LIT, dim: DIM, keep: [...m.stations, ...m.fixes, ...m.screens, ...m.vents], groundAt, cell })
 
   // Smoke from the inn's chimneys and the kiln, and the spray at the foot of the falls: soft puffs, pale
   const puff = canvasTexture(64, 64, g => {

@@ -21,6 +21,7 @@ export function vale(o: {
   pick: <T>(a: readonly T[]) => T
   frame: (x: number, z: number, yaw: number) => (u: number, y: number, v: number) => XYZ
   solid: (x: number, z: number, w: number, d: number, h: number, yaw?: number, y?: number) => void
+  gap: (x: number, z: number, w: number, d: number, yaw?: number) => number // how far a footprint would stand from the nearest solid so far
   bush: (x: number, y: number, z: number, k: number) => void
   bloom: (x: number, y: number, z: number, col?: string) => void
   bench: (x: number, z: number, yaw: number) => void
@@ -78,19 +79,19 @@ export function vale(o: {
     const cx = 32, cz = 22, y = 2, at = (deg: number, r: number) => [cx + r * Math.cos((deg * Math.PI) / 180), cz + r * Math.sin((deg * Math.PI) / 180)]
     const stone = (x: number, z: number, hh: number, yaw: number, w = 1.15) => {
       B.shape(LOOK.rock, pick(['#b4ae9e', '#beb8a8', '#a8a294']), slab(1.15 * w, hh, 0.72, 0.7), x, y + hh / 2 - 0.25, z, yaw, R(-0.06, 0.06), R(-0.07, 0.07))
-      solid(x, z, 1.5, 0.9, hh, yaw, y)
+      solid(x, z, 1.15 * w + 0.15, 0.85, hh, yaw, y)
     }
     for (let k = 0; k < 10; k++) {
       const a = k * 36 + 10, [x, z] = at(a, 4.9)
       if (clear(x, z, 1.5)) stone(x, z, R(2.3, 3.4), Math.PI / 2 - (a * Math.PI) / 180)
     }
-    // the trilithon: two tall ones, a third across them
+    // the trilithon: two tall ones, a third across them, wide enough apart to walk through
     const T = frame(...(at(0, 2.4) as [number, number]), Math.PI / 2)
-    for (const u of [-1.05, 1.05]) {
+    for (const u of [-1.25, 1.25]) {
       const p = T(u, 0, 0)
       stone(p[0], p[2], 3.5, Math.PI / 2, 0.95)
     }
-    B.shape(LOOK.rock, '#b4ae9e', slab(3.5, 0.6, 0.9), ...T(0, y + 3.45, 0), Math.PI / 2, 0.02, 0.015)
+    B.shape(LOOK.rock, '#b4ae9e', slab(3.9, 0.6, 0.9), ...T(0, y + 3.45, 0), Math.PI / 2, 0.02, 0.015)
     B.shape(LOOK.rock, '#beb8a8', slab(2.8, 0.55, 1.1), 29.2, y + 0.18, 26.1, 0.35, 0.06) // the fallen one
     solid(29.2, 26.1, 2.6, 0.9, 0.6, 0.35, y)
     B.shape(LOOK.rock, '#b4ae9e', slab(2, 0.5, 1.2), cx - 1.4, y + 0.2, cz, 0.5) // the slab
@@ -110,9 +111,9 @@ export function vale(o: {
     for (const x of [74.65, 76.05]) B.box(LOOK.boards, '#5a3e28', x, 0, 43.65, x + 0.3, 0.72, 44.25)
     B.block(LOOK.canvas, '#8a3a32', 0.3, 0.06, 0.22, [75.1, 0.84, 43.95], 0.3)
     B.shape(LOOK.plain, RED, new THREE.SphereGeometry(0.06, 8, 6), 76, 0.86, 43.9) // an apple
-    solid(75.5, 43.95, 1.9, 0.8, 0.85)
-    for (const z of [45.5, 47.1])
-      for (const x of [72, 74.2, 76.4]) {
+    solid(75.5, 43.95, 1.8, 0.7, 0.85)
+    for (const z of [45.4, 47.6]) // a walk between the rows, and between the desks
+      for (const x of [71.8, 74.2, 76.6]) {
         B.block(LOOK.boards, '#8a6444', 1.3, 0.05, 0.46, [x, 0.72, z], 0, 0.12)
         B.box(LOOK.boards, '#6e4e34', x - 0.6, 0.36, z + 0.45, x + 0.6, 0.41, z + 0.7)
         for (const s of [-0.58, 0.54]) B.box(LOOK.iron, IRON, x + s, 0, z - 0.2, x + s + 0.04, 0.7, z + 0.2), B.box(LOOK.iron, IRON, x + s, 0, z + 0.5, x + s + 0.04, 0.36, z + 0.65)
@@ -187,7 +188,7 @@ export function vale(o: {
     B.beam(LOOK.iron, IRON, V(138.5, 7, 36.45), V(138.5, 4.4, 36.45), 0.03)
     // hay by the door
     const bale = (x: number, y: number, z: number, yaw: number) => B.shape(LOOK.canvas, pick(['#d8c070', '#ccb262', '#e0ca80']), new THREE.CylinderGeometry(0.62, 0.62, 1.1, 14).rotateZ(Math.PI / 2), x, y + 0.6, z, yaw)
-    for (const [x, z, yaw] of [[148, 40, 0.4], [141, 46.6, 1.2], [143.6, 52.2, 2.2], [112, 46.2, 0.5], [27, 52, 1], [66, 8.5, 2], [67.6, 64.2, 0.2]]) bale(x, groundAt(x, z), z, yaw), solid(x, z, 1.3, 1.3, 1.2, yaw, groundAt(x, z))
+    for (const [x, z, yaw] of [[148, 40, 0.4], [141, 46.6, 1.2], [143.6, 52.2, 2.2], [112, 46.2, 0.5], [27, 52, 1], [66, 8.5, 2], [67.8, 64.2, 0.2]]) bale(x, groundAt(x, z), z, yaw), solid(x, z, 1.3, 1.3, 1.2, yaw, groundAt(x, z))
     // the wagon, loaded
     const W = frame(125, 45.4, 0.25)
     B.block(LOOK.boards, '#7a5a3c', 3.4, 0.12, 1.6, W(0, 0.85, 0), 0.25)
@@ -227,9 +228,9 @@ export function vale(o: {
     const rail = (ax: number, az: number, bx: number, bz: number) => {
       for (const y of [0.35, 0.7]) B.beam(LOOK.timber, '#9a8e7c', V(ax, y, az), V(bx, y, bz), 0.05, 0.1)
       for (const t of [0, 0.5, 1]) B.block(LOOK.timber, '#8a8070', 0.12, 0.95, 0.12, [ax + (bx - ax) * t, 0.45, az + (bz - az) * t])
-      solid((ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az), 0.15, 1, Math.atan2(-(bz - az), bx - ax))
     }
     rail(122.6, 41.4, 122.6, 43.8), rail(122.6, 43.8, 126.6, 43.8), rail(126.6, 43.8, 126.6, 41.4), rail(122.6, 41.4, 126.6, 41.4)
+    solid(124.6, 42.6, 4.15, 2.55, 1) // the whole pen, rails and all: thin rails alone let you squeeze through and get shut in
     B.box(LOOK.earth, '#4a3828', 122.7, 0, 41.5, 126.5, 0.03, 43.7)
     for (const [x, z, yaw] of [[123.8, 42.5, 0.4], [125.5, 42.9, 2.6]]) {
       const F = frame(x, z, yaw), c = '#d8a090'
@@ -242,7 +243,7 @@ export function vale(o: {
     // sheep, grazing: a flock by the farm, one under the old hills
     const sheep = (x: number, z: number) => {
       const c = o.cell(Math.floor(x), Math.floor(z))
-      if (c?.kind !== 'field' || !clear(x, z, 2)) return
+      if (c?.kind !== 'field' || !clear(x, z, 2) || o.gap(x, z, 1.1, 1.1) < 1) return // a walk apart from the rest of the flock, and whatever else stands there
       const yaw = R(0, 6.3), y = groundAt(x, z), k = R(0.85, 1.1), F = frame(x, z, yaw), wool = pick(['#ece6d8', '#e2dac8', '#f0ebe0']), face = vr() < 0.6 ? '#2e2a28' : '#d8cfc0', down = vr() < 0.6
       B.shape(LOOK.canvas, wool, new THREE.IcosahedronGeometry(0.42 * k, 1).scale(1.35, 0.95, 0.95), ...F(0, y + 0.68 * k, 0), yaw)
       B.shape(LOOK.canvas, face, new THREE.SphereGeometry(0.15 * k, 7, 6).scale(1.35, 1, 0.8), ...F(0.66 * k, y + (down ? 0.36 : 0.86) * k, 0), yaw, 0, down ? -0.9 : -0.2)
@@ -452,7 +453,7 @@ export function vale(o: {
 
   // ---- The charcoal burners' camp: turfed mounds smoking, cordwood, the tent, the fire and its log seats
   {
-    for (const [x, z, r] of [[138.4, 76.9, 1.45], [140.6, 82.3, 1.15]]) {
+    for (const [x, z, r] of [[138.4, 76.9, 1.45], [140.2, 83, 1.15]]) {
       B.shape(LOOK.earth, '#4a3c2c', new THREE.SphereGeometry(r, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.05, 1), x, -0.02, z)
       cyl(LOOK.soot, '#1c1612', 0.2, 0.16, 0.2, x, r * 1.02, z, 8)
       for (let k = 0; k < 10; k++) B.beam(LOOK.bark, '#5a4a38', V(x + Math.cos(k * 0.63) * (r + 0.12), 0, z + Math.sin(k * 0.63) * (r + 0.12)), V(x + Math.cos(k * 0.63) * r * 0.75, r * 0.72, z + Math.sin(k * 0.63) * r * 0.75), 0.09)
@@ -465,7 +466,7 @@ export function vale(o: {
       for (const s of [-1, 1]) B.block(LOOK.timber, '#5a4630', 0.07, n * 0.25 + 0.2, 0.07, F(s * 1.08, n * 0.12, 0), yaw)
       solid(x, z, 2.2, 1.3, n * 0.24, yaw)
     }
-    stack(147.2, 81.1, 0.9, 5), stack(136, 78.2, 1.57, 4)
+    stack(147.2, 81.1, 0.9, 5), stack(135.4, 78.2, 1.57, 4)
     const T = frame(146.4, 77.6, 2.4) // the tent
     for (const s of [-1, 1]) B.block(LOOK.canvas, '#c8b88e', 2.6, 0.04, 1.75, T(0, 0.78, s * 0.52), 2.4 + (s < 0 ? Math.PI : 0), 0.98)
     for (const u of [-1.28, 1.28]) B.beam(LOOK.timber, '#6a543e', V(...T(u, 0, 0)), V(...T(u, 1.65, 0)), 0.06)
@@ -475,10 +476,10 @@ export function vale(o: {
     for (let k = 0; k < 5; k++) B.beam(LOOK.soot, '#2a201a', V(142.2 + Math.cos(k * 1.26) * 0.5, 0.06, 79.2 + Math.sin(k * 1.26) * 0.5), V(142.2, 0.4, 79.2), 0.09)
     solid(142.2, 79.2, 1.1, 1.1, 0.7)
     for (const [x, z, yaw] of [[142.2, 80.9, 0], [143.9, 78.7, 1.4], [140.5, 79.4, 1.8]]) B.shape(LOOK.bark, '#6a5640', new THREE.CylinderGeometry(0.2, 0.2, 1.4, 9).rotateZ(Math.PI / 2), x, 0.2, z, yaw), solid(x, z, 1.4, 0.4, 0.4, yaw)
-    cyl(LOOK.bark, '#7a6248', 0.3, 0.28, 0.5, 144.6, 0, 76.2, 10) // the chopping block, the axe in it
-    B.block(LOOK.timber, '#a8845a', 0.05, 0.7, 0.05, [144.75, 0.8, 76.2], 0, 0, -0.5)
-    B.block(LOOK.iron, '#8a8c8e', 0.24, 0.14, 0.04, [144.62, 0.54, 76.2], 0, 0, -0.5)
-    solid(144.6, 76.2, 0.6, 0.6, 0.8)
+    cyl(LOOK.bark, '#7a6248', 0.3, 0.28, 0.5, 144.2, 0, 74.9, 10) // the chopping block, the axe in it, out of the tent's way
+    B.block(LOOK.timber, '#a8845a', 0.05, 0.7, 0.05, [144.35, 0.8, 74.9], 0, 0, -0.5)
+    B.block(LOOK.iron, '#8a8c8e', 0.24, 0.14, 0.04, [144.22, 0.54, 74.9], 0, 0, -0.5)
+    solid(144.2, 74.9, 0.6, 0.6, 0.8)
   }
 
   // ---- The island: the ferryman's hut, the old ferry turned over on its trestles, his fire, nets and eel traps
