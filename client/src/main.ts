@@ -430,6 +430,7 @@ const choosing = () => state?.vent !== undefined && mapOpen()
 function chooseVent() {
   if (state?.vent === undefined) return
   if (!mapOpen()) toggleMap()
+  relocking = 0 // not the mouse back now: the map has it
   pick = undefined
   mapVent(map.vents[state.vent])
   player.controls.unlock()
@@ -440,6 +441,7 @@ function chooseVent() {
 const marking = () => state?.vent === undefined && mapOpen()
 function openMap() {
   toggleMap()
+  relocking = 0
   player.controls.unlock()
 }
 function mark(p?: { x: number; z: number }) {
@@ -778,7 +780,8 @@ addEventListener('keydown', e => {
   if (mapOpen() && !player.controls.isLocked) {
     // the big map, the mouse free: Tab or Esc closes it; in a vent, V climbs out (and closing it, you're still in the vent)
     if (e.code === 'KeyV' && choosing()) socket.emit('vent', null)
-    if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), doneChoosing()
+    // (a held Tab repeats: only the press counts, or the map flaps open and shut and Chrome stops giving the mouse back)
+    if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), e.repeat || doneChoosing()
     return
   }
   if (e.code === 'Escape' && !e.repeat && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
@@ -786,8 +789,12 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && busy()) return e.preventDefault(), resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (e.target instanceof HTMLInputElement) return
+  if (e.code === 'Tab' && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
+    // Tab opens the map, locked or not: if the mouse didn't come back when it last closed, Tab still works
+    e.preventDefault()
+    return e.repeat || (state?.vent !== undefined ? chooseVent() : openMap())
+  }
   if (!player.controls.isLocked) return
-  if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? chooseVent() : openMap()
   if (e.code === 'KeyT') flipVoice()
   if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
     if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
