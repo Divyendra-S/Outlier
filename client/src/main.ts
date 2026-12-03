@@ -15,7 +15,7 @@ import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
-import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
+import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, uiClick, underground } from './sound'
 import { Dock } from './dock'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
@@ -286,6 +286,8 @@ const fullBtn = $('fullscreen')
 fullBtn.hidden = !document.fullscreenEnabled
 fullBtn.onclick = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
 document.addEventListener('fullscreenchange', () => (fullBtn.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'))
+// Every button clicks when pressed: the menus, the lobby, maps, dropdowns, votes, tasks.
+addEventListener('click', e => (e.target as Element).closest?.('button') && uiClick(), true)
 const prompt = $('prompt')
 const crosshair = $('crosshair')
 // Called every frame: only touch the DOM on a change, or the page re-lays out the HUD each frame.
@@ -617,7 +619,7 @@ function openRadioTuner(freq: number[]) {
   const gridEl = el('div', { style: 'display:grid; grid-template-columns: repeat(3, 52px); gap: 6px;' })
   for (let n = 1; n <= 9; n++) {
     const b = el('button', { textContent: String(n), className: 'link', style: 'padding: 10px 0; text-align:center;' })
-    b.onclick = () => typed.length < CODE_LEN && (typed.push(n), play('click', undefined, 0.3), update())
+    b.onclick = () => typed.length < CODE_LEN && (typed.push(n), update())
     gridEl.append(b)
   }
   const clr = el('button', { textContent: 'CLR', className: 'link' })

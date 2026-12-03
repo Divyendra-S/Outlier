@@ -1,7 +1,10 @@
 engineCircular_000.ogg is from Kenney's "Sci-fi Sounds" pack (1.0, 11-10-2020), https://kenney.nl/assets/sci-fi-sounds,
 unchanged. Downloaded 2026-12-02. The helicopter's turbine, under its rotor (sound.ts).
 
-The pack's licence file says:
+click1.ogg is from Kenney's "UI Audio" pack, https://kenney.nl/assets/ui-audio, unchanged. Downloaded 2026-12-03.
+Every button's click (sound.ts).
+
+Both packs' licence files say:
 
 	License: (Creative Commons Zero, CC0)
 	http://creativecommons.org/publicdomain/zero/1.0/
