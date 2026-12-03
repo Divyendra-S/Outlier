@@ -27,7 +27,7 @@ import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
-import { adminMap, closeMap, mapMarks, mapOpen, mapPoint, mapVent, mapYou, showMap, toggleMap } from './ui/minimap'
+import { adminMap, closeMap, mapFlag, mapMarks, mapOpen, mapPoint, mapVent, mapYou, showMap, toggleMap } from './ui/minimap'
 import { ensureRadioMic, updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
 import { hash, useRenderer } from './world/kit'
@@ -171,6 +171,7 @@ function breachVapour(room?: string) {
 // The map: built at load, rebuilt when the host picks another one in the lobby.
 let mapId: MapId
 let map = MAPS.cyberpunk
+let flag: { x: number; z: number; y: number } | undefined // the spot marked on the big map
 let world: World
 let doorTrees = new Map<string, Octree>()
 let sealTree: Octree | undefined // the airlocks' outer doors (the moon): shut to you without a space suit
@@ -219,6 +220,7 @@ function load(id: MapId) {
   suited = false
   ambient(id)
   showMap(map)
+  flag = undefined
   const { h } = grid(map)
   camViews = map.cams.map(c => {
     const v = new THREE.PerspectiveCamera(80, 1, 0.05, map.sight ? 200 : 60)
@@ -323,13 +325,41 @@ for (let a = -180; a <= 540; a += 15) {
   compassTrack.appendChild(m)
 }
 let lastDeg = -1, lastHalf = -1
+// The spot marked on the map, with the map closed: a pin on screen over it (held at the screen's edge when it's off
+// screen or behind you) with how far it is, and a pip on the compass. Close enough, and it's done with.
+const pin = $('waypoint'), pinDist = pin.querySelector('span')!, pip = $('compass-flag'), compass = $('compass')
+const toPin = new THREE.Vector3()
+let pinAt = '', pinM = -1, pipAt = '', pinEdge = false
+function showFlag(deg: number) {
+  const p = camera.position
+  if (flag && Math.hypot(flag.x - p.x, flag.z - p.z) < 2.5) mark()
+  const on = !!flag && !mapOpen() && !compass.hidden && state?.phase !== 'meeting'
+  if (pin.hidden === on) pin.hidden = pip.hidden = !on
+  if (!flag || !on) return
+  const m = Math.round(Math.hypot(flag.x - p.x, flag.z - p.z))
+  if (m !== pinM) (pinM = m), (pinDist.textContent = `${m} m`)
+  // The compass: its track runs 1.6 px a degree, 160 px either side of the way you face
+  const turn = ((((Math.atan2(flag.x - p.x, -(flag.z - p.z)) * 180) / Math.PI - deg) % 360) + 540) % 360 - 180
+  const c = `translateX(${Math.round(160 + Math.max(-120, Math.min(120, turn * 1.6)))}px)`
+  if (c !== pipAt) pip.style.transform = pipAt = c
+  // The screen: ahead of you, where it is (kept inside the edges); behind you, at the side you'd turn to
+  toPin.set(flag.x, flag.y, flag.z).applyMatrix4(camera.matrixWorldInverse)
+  const ahead = toPin.z < -0.1, side = toPin.x
+  toPin.applyMatrix4(camera.projectionMatrix)
+  let sx = ahead ? toPin.x : side < 0 ? -1 : 1, sy = ahead ? toPin.y : 0
+  const k = Math.max(1, Math.abs(sx) / 0.92, Math.abs(sy) / 0.82)
+  ;(sx /= k), (sy /= k)
+  const s = `translate(${((sx + 1) * 50).toFixed(1)}vw, ${((1 - sy) * 50).toFixed(1)}vh)`
+  if (s !== pinAt) pin.style.transform = pinAt = s
+  if (pinEdge !== (k > 1 || !ahead)) pin.classList.toggle('edge', (pinEdge = !pinEdge))
+}
 $('play').onclick = () => player.controls.lock()
-player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0)))
+player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0), marking() && closeMap()))
 player.controls.addEventListener('unlock', () => {
   if (storyOn()) return skipStory() // Esc skips a cutscene
-  if (choosing()) return // we freed it, to pick a vent on the map
-  // Esc at a console or over the big map closes that, not the game: no pause menu, a click takes the mouse back
-  const closing = dock.active || mapOpen()
+  if (mapOpen()) return // we freed it, to pick a vent or mark a spot on the big map
+  // Esc at a console closes that, not the game: no pause menu, a click takes the mouse back
+  const closing = dock.active
   leaveDock()
   closeMap()
   if (closing && ingame()) return relock()
@@ -402,6 +432,19 @@ function chooseVent() {
   mapVent(map.vents[state.vent])
   player.controls.unlock()
 }
+// The big map anywhere else: the mouse is freed too, to click a spot and mark it (click it again, or right-click, to
+// clear it). Closed, the mark shows the way: on the minimap, on the compass and on screen, with how far; it clears
+// when you get there. It's yours alone: nobody else sees it.
+const marking = () => state?.vent === undefined && mapOpen()
+function openMap() {
+  toggleMap()
+  player.controls.unlock()
+}
+function mark(p?: { x: number; z: number }) {
+  flag = p && { ...p, y: (grid(map).h(p.x, p.z) ?? 0) + 1.2 }
+  mapFlag(flag)
+  play('click')
+}
 function doneChoosing() {
   closeMap()
   if (!player.controls.isLocked && ingame()) relock()
@@ -424,10 +467,12 @@ mapBox.addEventListener('mousemove', e => {
   pick = i === state!.vent ? undefined : i
   mapVent(map.vents[state!.vent!], pick === undefined ? undefined : map.vents[pick])
 })
+mapBox.addEventListener('contextmenu', e => marking() && (e.preventDefault(), flag && mark()))
 mapBox.addEventListener('mouseleave', () => choosing() && ((pick = undefined), mapVent(map.vents[state!.vent!])))
 mapBox.addEventListener('click', e => {
-  if (!choosing()) return
   const p = mapPoint(e.clientX, e.clientY)
+  if (marking() && p) return mark(flag && Math.hypot(flag.x - p.x, flag.z - p.z) < 3 ? undefined : p)
+  if (!choosing()) return
   const i = p && ventNear(p)
   if (i === undefined || i === state!.vent) return
   socket.emit('vent', i)
@@ -728,9 +773,9 @@ const resume = () => {
 }
 addEventListener('keydown', e => {
   if (storyOn() && (e.code === 'Space' || e.code === 'Escape')) return e.preventDefault(), skipStory() // Space counts as a click: the lock takes
-  if (choosing() && !player.controls.isLocked) {
-    // the vent map, the mouse free: V climbs out, Tab or Esc closes it (still in the vent)
-    if (e.code === 'KeyV') socket.emit('vent', null)
+  if (mapOpen() && !player.controls.isLocked) {
+    // the big map, the mouse free: Tab or Esc closes it; in a vent, V climbs out (and closing it, you're still in the vent)
+    if (e.code === 'KeyV' && choosing()) socket.emit('vent', null)
     if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), doneChoosing()
     return
   }
@@ -740,7 +785,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (e.target instanceof HTMLInputElement) return
   if (!player.controls.isLocked) return
-  if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? chooseVent() : toggleMap()
+  if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? chooseVent() : openMap()
   if (e.code === 'KeyT') flipVoice()
   if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
     if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
@@ -953,6 +998,7 @@ renderer.setAnimationLoop(t => {
   if (half !== lastHalf) (lastHalf = half), (compassTrack.style.transform = `translateX(${(-140 - rawDeg * 1.6).toFixed(1)}px)`)
   const whole = Math.round(rawDeg) % 360
   if (whole !== lastDeg) (lastDeg = whole), (compassDeg.textContent = `${whole}°`)
+  showFlag(rawDeg)
   aim()
   // Voted out on the Moon: everyone watches the ship launch with them aboard, in its own little scene.
   const ej = mapId === 'moon' && state?.phase === 'meeting' && world.cine ? ejection() : undefined
@@ -1107,6 +1153,7 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
   }
   radioStageSeen = rs
   if (r.phase !== 'playing') stopStory() // a cutscene ends with the phase it's for
+  if (marking() && r.phase !== 'playing' && r.phase !== 'lobby') closeMap() // the map's gone with the HUD
   if (r.phase === 'meeting') {
     play('alarm')
     unwatch()

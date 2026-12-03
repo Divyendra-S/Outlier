@@ -2663,6 +2663,11 @@ export function showMap(m: GameMap) {
   pick = svg('g', { class: 'pick' })
   pick.append(svg('line', { 'stroke-dasharray': '0.8 0.6' }), svg('circle', { r: 2.4 }), svg('circle', { r: 1.1, class: 'dot' }))
   pick.style.display = 'none'
+  // The spot you marked on the big map
+  flag = svg('g', { class: 'flag' })
+  flag.append(svg('circle', { r: 2.6, class: 'ring' }), svg('circle', { r: 1.1 }))
+  flag.style.display = 'none'
+  flagAt = undefined
   marks = svg('g')
   you = svg('g')
   // You: an arrow the way you face, in a soft pulsing halo. Drawn bigger on the corner minimap (the whole base in 256 px:
@@ -2670,7 +2675,7 @@ export function showMap(m: GameMap) {
   me = svg('g')
   me.append(svg('circle', { cx: 0, cy: 0, r: 2.2, class: 'halo' }), svg('path', { d: 'M0,-1.8 L1.35,1.35 L0,0.6 L-1.35,1.35 Z', class: 'you' }))
   you.append(svg('path', { d: 'M0,0 L-3.2,-6.5 A7,7 0 0,1 3.2,-6.5 Z', fill: `url(#mm-fov-${id})`, class: 'fov' }), me)
-  top.append(marks, pick, you)
+  top.append(marks, flag, pick, you)
   // The map is drawn north up (north is -z, as on the compass at the top of the screen); the round one turns, and its
   // letters go round its rim
   const compass = (['N', 'E', 'S', 'W'] as const).map(d => Object.assign(document.createElement('span'), { className: `cmp ${d}`, textContent: d }))
@@ -2697,16 +2702,30 @@ export function mapVent(from?: { x: number; z: number }, to?: { x: number; z: nu
   pick.firstElementChild!.setAttribute('x2', String(to.x)), pick.firstElementChild!.setAttribute('y2', String(to.z))
   for (const c of pick.querySelectorAll('circle')) c.setAttribute('cx', String(to.x)), c.setAttribute('cy', String(to.z))
 }
+let flag: SVGGElement
+let flagAt: { x: number; z: number } | undefined
+const RIM = 20 // m from you: a mark farther off sits here on the round minimap, the way to go
+// The spot you marked (none: clear it)
+export function mapFlag(p?: { x: number; z: number }) {
+  flagAt = p
+  flag.style.display = p ? '' : 'none'
+  seen = NaN
+}
 let me: SVGGElement
 let meScale = ''
 let seen = NaN, seenZ = 0, seenYaw = 0 // where you were last drawn: standing still, nothing's redrawn
 const mapEl = document.getElementById('map')!
 export const mapYou = (x: number, z: number, yaw: number) => {
-  const k = mapEl.classList.contains('big') ? 'scale(1.2)' : radar ? 'scale(1.5)' : 'scale(2.4)'
-  if (k !== meScale) me.setAttribute('transform', (meScale = k))
+  const big = mapEl.classList.contains('big')
+  const k = big ? 'scale(1.2)' : radar ? 'scale(1.5)' : 'scale(2.4)'
+  if (k !== meScale) me.setAttribute('transform', (meScale = k)), (seen = NaN) // opened or closed: the mark moves
   if (Math.abs(x - seen) + Math.abs(z - seenZ) < 0.02 && Math.abs(yaw - seenYaw) < 0.002) return
   ;(seen = x), (seenZ = z), (seenYaw = yaw)
   you.setAttribute('transform', `translate(${x} ${z}) rotate(${(-yaw * 180) / Math.PI})`)
+  if (flagAt) {
+    const d = Math.hypot(flagAt.x - x, flagAt.z - z), f = radar && !big && d > RIM ? RIM / d : 1
+    flag.setAttribute('transform', `translate(${x + (flagAt.x - x) * f} ${z + (flagAt.z - z) * f})`)
+  }
   // The round minimap: slid so you're in its middle, turned so the way you face is up (the CSS in index.html)
   if (radar) mapEl.style.setProperty('--x', x.toFixed(2)), mapEl.style.setProperty('--z', z.toFixed(2)), mapEl.style.setProperty('--yaw', yaw.toFixed(4))
 }
