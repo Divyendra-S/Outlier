@@ -1005,7 +1005,7 @@ socket.on('room', r => {
   syncAvatars(scene, r.players, r.map, r.you)
   // Bots pick their figures as the round starts, when its cutscene begins: have them all in by then
   if (r.phase === 'lobby' && MAPS[r.map].story && r.settings.bots) PICKABLE.forEach(s => want(s))
-  for (const b of syncBodies(scene, r.bodies, r.map)) if (Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 10) play('kill', b), hit() // killer, victim, witnesses
+  for (const b of syncBodies(scene, r.bodies, r.map, world.bodyMark)) if (Math.hypot(b.x - camera.position.x, b.z - camera.position.z) < 10) play('kill', b), hit() // killer, victim, witnesses
   player.ghost = !!me?.dead
   player.speed = r.settings.speed
   ghostly(arms, player.ghost)
