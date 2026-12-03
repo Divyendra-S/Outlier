@@ -8,7 +8,7 @@ What we fixed to stabilize 4–10 player rooms without adding an SFU server:
 2. **No handshake after the first:** each call opens one audio and one video channel up front; turning the mic or meeting webcam on or off only swaps the track (`replaceTrack`). Glare is still handled the polite-peer way (`makingOffer` / `ignoreOffer`, lower player ID is polite) for anything unexpected.
 3. **Broken calls mend themselves:** each call has an id (`sid`) both ends tag their signals with. A call that fails, isn't connected within 15 s, or stays disconnected for 6 s is hung up on both ends (`bye`) and the lower ID calls again; a fresh offer replaces a stale call instead of being turned down; the higher ID rings the lower one if it hasn't been called for 5 s.
 4. **Debugging:** `voice()` in the browser console lists each call, its state, its route (`relay` means it goes through TURN) and how much audio has arrived.
-5. **Optional TURN relay:** Supports `VITE_TURN_URL`, `VITE_TURN_USER`, and `VITE_TURN_PASS` environment variables so players behind strict/symmetric NATs or mobile hotspots can connect.
+5. **TURN relay (Cloudflare):** players behind strict NATs (mobile data, hotspots, CGNAT) can't reach each other directly, so without a relay some pairs never hear each other. The server fetches a day-long login from Cloudflare with the key in `.turn.json` (written by the deploy from the GitHub secrets `CF_TURN_KEY_ID` / `CF_TURN_TOKEN`) and sends it to each player on connect (`ice`).
 
 ---
 
@@ -30,4 +30,4 @@ If this happens in production, we will migrate [`client/src/voice.ts`](client/sr
    - Keep the exact same game-facing API (`toggleVoice`, `toggleSpeaker`, `toggleCam`, `updateVoice`, `getLocalVideo`, `getRemoteVideo`, `ensureRadioMic`):
      - **Single upload:** Publish 1 local audio track (and 1 low-res video track during meetings).
      - **Proximity / Radio / Dead-zone:** Control `remoteTrackPublication.setSubscribed(...)` or `audioElement.volume` / WebAudio `radioBus` per participant based on `RoomState` (distance, suit, Jungle radio `tx` / `deaf`, meeting alive/ghost rules).
-4. **Cleanup:** Remove the `signal` Socket.IO relay and TURN env vars once LiveKit Cloud is live.
+4. **Cleanup:** Remove the `signal` Socket.IO relay and the Cloudflare TURN key once LiveKit Cloud is live.

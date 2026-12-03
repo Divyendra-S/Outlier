@@ -246,7 +246,9 @@ export interface ServerToClient {
   signal: (from: string, data: unknown) => void // voice chat handshake, relayed from another player
   kicked: () => void // removed from the room by the host
   lost: () => void // you have no seat (server restarted, or you were gone over 30 s)
+  ice: (servers: IceServer[]) => void // the voice relay (TURN) and a short-lived login for it, on connecting
 }
+export type IceServer = { urls: string | string[]; username?: string; credential?: string }
 export interface ClientToServer {
   join: (code: string | null, name: string, ack: (error?: string) => void) => void // null code = create a room
   color: (color: number) => void

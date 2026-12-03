@@ -33,10 +33,17 @@ jobs:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          CF_TURN_KEY_ID: ${{ secrets.CF_TURN_KEY_ID }}
+          CF_TURN_TOKEN: ${{ secrets.CF_TURN_TOKEN }}
         run: |
           mkdir -p ~/.ssh
           printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+          # The voice relay's key (Cloudflare TURN), for the server to read at start; never in the repo.
+          if [ -n "$CF_TURN_KEY_ID" ] && [ -n "$CF_TURN_TOKEN" ]; then
+            printf '{"key":"%s","token":"%s"}\n' "$CF_TURN_KEY_ID" "$CF_TURN_TOKEN" |
+              ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" 'umask 077 && cat > ~/Outlier/.turn.json'
+          fi
           ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" '
             set -e
             export NVM_DIR="$HOME/.nvm"

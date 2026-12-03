@@ -9,20 +9,13 @@ import { audioCtx as ctx, play, radioBus, radioStatic } from './sound'
 // On the Moon sound doesn't carry in vacuum: outside, nobody hears you near them. Anyone in a space suit is on the suit
 // radio instead, wherever they are: a narrow, crackly band, a squelch click as each transmission opens and closes,
 // static under it; the comms sabotage leaves only the static.
-// Without TURN, two players behind strict NATs (mobile data, hotspots, CGNAT, IPv6-only next to IPv4-only) can never
-// connect: some pairs hear each other and others don't. VITE_TURN_URL takes a comma-separated list, so give it UDP and
-// TCP/TLS on 443 (the only way out of networks that block UDP).
+// The relay (Cloudflare TURN): without it, players whose networks can't reach each other directly (mobile data,
+// hotspots, CGNAT, IPv6-only next to IPv4-only) never connect, so some pairs hear each other and others don't. The game
+// server sends it, with a short-lived login, as we connect.
 // ponytail: muting is done by the listener, so a hacked client could hear everyone.
-const ICE: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  ...(import.meta.env.VITE_TURN_URL
-    ? [{
-        urls: (import.meta.env.VITE_TURN_URL as string).split(',').map(u => u.trim()),
-        ...(import.meta.env.VITE_TURN_USER && { username: import.meta.env.VITE_TURN_USER as string }),
-        ...(import.meta.env.VITE_TURN_PASS && { credential: import.meta.env.VITE_TURN_PASS as string }),
-      }]
-    : []),
-]
+const STUN: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+let relay: RTCIceServer[] = []
+socket.on('ice', s => (relay = s))
 const RANGE = 9 // m
 // The radio: the voice through Web Audio (the <audio> element stays on, at volume 0: Chrome only feeds a remote
 // WebRTC stream to Web Audio while a media element plays it), band-limited and clipped, with a level gate to hear
@@ -160,7 +153,7 @@ function stopCamStream() {
 
 // caller: we're the lower id, so we open the channels and make the offer; the other end fills its side in on answering.
 function peer(id: string, sid: string, caller: boolean): Peer {
-  const pc = new RTCPeerConnection({ iceServers: ICE })
+  const pc = new RTCPeerConnection({ iceServers: [...STUN, ...relay] })
   const audio = new Audio() // a media element (not Web Audio), so the browser's echo cancellation works on speakers
   audio.autoplay = true
   if (outId) (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(outId).catch(() => {})
@@ -353,7 +346,7 @@ Object.assign(window, {
     console.table(rows)
     const missing = [...want].filter(id => !peers.has(id)).map(who)
     if (missing.length) console.info('[voice] no call yet with', missing.join(', '))
-    console.info('[voice] my mic', globalVoice ? 'on' : 'off', '· speaker', speakerOn ? 'on' : 'off', '· TURN', ICE.length > 1 ? 'set' : 'none')
+    console.info('[voice] my mic', globalVoice ? 'on' : 'off', '· speaker', speakerOn ? 'on' : 'off', '· TURN', relay.length ? 'set' : 'none')
   },
 })
 
