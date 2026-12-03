@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, INTRO_MS, JESTER_FROM, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -116,7 +116,7 @@ test('move: put somewhere, what you sent before you heard of it neither moves yo
 function game(n: number, only?: string[]) {
   const r = new Room('ABCD', 1)
   for (let i = 0; i < n; i++) r.join(`p${i}`, `P${i}`, 0)
-  if (only) r.setSettings('p0', Object.fromEntries(['sheriff', 'medic', 'detective'].map(k => [k, +only.includes(k)])))
+  if (only) r.setSettings('p0', Object.fromEntries(['sheriff', 'medic', 'detective', 'jester'].map(k => [k, +only.includes(k)])))
   r.start('p0', 0)
   const sab = [...r.saboteurs][0]
   const crew = [...r.players.keys()].filter(id => !r.saboteurs.has(id))
@@ -1058,6 +1058,26 @@ test('medic: on guard a while, a kill on them fails and they learn who tried; th
   assert.equal(r.guard(medic, 20_000 + GUARD_MS), false, 'cooling down')
   assert.ok(r.guard(medic, 20_000 + GUARD_MS + GUARD_COOLDOWN))
   assert.equal(r.kill(sab, medic, 20_000 + GUARD_MS * 2 + GUARD_COOLDOWN), undefined, 'run out: no guard')
+})
+
+test('jester: from JESTER_FROM players, fake tasks, and wins alone when voted out', () => {
+  assert.ok(![...game(JESTER_FROM - 1).r.players.values()].some(p => p.role === 'jester'))
+  const { r, sab, crew } = game(JESTER_FROM, ['jester'])
+  const P = (id: string) => r.players.get(id)!
+  const jester = crew.find(id => P(id).role === 'jester')!
+  assert.ok(jester)
+  for (const id of crew) if (id !== jester) P(id).todo.clear()
+  assert.equal(r.taskBar(), 1, "the jester's tasks don't count")
+  r.players.get(crew.find(id => id !== jester)!)!.todo.add(0) // the round goes on
+  Object.assign(P(sab), SPAWN)
+  r.callMeeting(sab, null, 20_000)
+  r.tick(20_000 + DISCUSS_MS)
+  for (const id of r.players.keys()) r.vote(id, jester)
+  r.tick(20_000 + DISCUSS_MS)
+  assert.equal(r.state(sab, 0).meeting!.jester, true)
+  assert.ok(r.tick(20_000 + DISCUSS_MS + RESULT_MS))
+  assert.ok(r.checkWin(20_000 + DISCUSS_MS + RESULT_MS))
+  assert.equal(r.winner, 'jester')
 })
 
 test('draw: everyone can be picked, bots too, and the same player rarely twice in a row', () => {

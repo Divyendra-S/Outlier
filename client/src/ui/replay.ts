@@ -66,6 +66,7 @@ function awards(r: Replay) {
     if (e.kind === 'meeting') caller = e.a
     if (e.kind === 'eject' && p(e.b)?.saboteur && caller && !p(caller)?.saboteur) add('Sharp Eye', name(caller), `called the meeting that caught ${name(e.b)}`)
     if (e.kind === 'shoot') e.what === 'hit' ? add('Dead Shot', name(e.a), `shot ${name(e.b)}, a saboteur`) : add('Wrong Call', name(e.a), `shot ${name(e.b)}, who was crew`)
+    if (e.kind === 'eject' && p(e.b)?.role === 'jester') add('Last Laugh', name(e.b), 'got voted out, as planned')
     if (e.kind === 'shield' && e.what) add('Caught Red-Handed', name(e.b), `was on guard when ${name(e.a)} struck`)
     else if (e.kind === 'shield') add('Guardian Angel', name(r.players.find(q => q.role === 'medic')?.id), `shielded ${name(e.b)} from a kill`)
   }
@@ -129,7 +130,7 @@ function build(r: Replay) {
   const shown = el('span', { className: 'r-clock' })
   const foot = el('span', { className: 'label' })
   const action = el('button', { className: 'btn solid' })
-  const winner = r.winner === 'crew' ? 'Crew win' : r.winner === 'saboteurs' ? 'Saboteurs win' : 'Round over'
+  const winner = r.winner === 'crew' ? 'Crew win' : r.winner === 'saboteurs' ? 'Saboteurs win' : r.winner === 'jester' ? 'Jester wins' : 'Round over'
   box.replaceChildren(
     el('div', { className: 'r-head' }, el('h2', { textContent: `Replay · ${winner}` }), el('p', { className: 'label', textContent: `${m.title} · ${clock(duration)} of play, meetings cut` }),
       el('ul', { className: 'r-awards' }, ...awards(r).map(([title, who, why]) => el('li', {}, el('b', { textContent: title }), el('span', { textContent: who }), el('small', { textContent: why }))))),

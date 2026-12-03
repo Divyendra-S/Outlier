@@ -1113,7 +1113,8 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
   else if (r.phase === 'over') {
     const sabs = r.players.filter(p => p.saboteur).map(p => p.name)
     const crew = r.winner === 'crew'
-    const story = world.wreck && prev // the ending: the crew fly out in the helicopter they fixed, or the saboteurs stand by the wreck
+    const jester = r.winner === 'jester' && r.players.find(p => p.role === 'jester')?.name
+    const story = world.wreck && prev && !jester // the ending: the crew fly out in the helicopter they fixed, or the saboteurs stand by the wreck
     // then the replay, till the host takes everyone back to the lobby
     const replay = () => {
       if (state?.phase !== 'over' || !hasReplay()) return
@@ -1121,7 +1122,8 @@ function announce(r: RoomState, prev?: RoomState['phase']) {
       overlay.hidden = true
       player.controls.unlock()
     }
-    splash(crew ? (world.wreck ? 'CREW ESCAPED' : 'CREW WINS') : world.wreck ? 'STRANDED' : 'SABOTEURS WIN', `${world.wreck && !crew ? 'The jungle keeps you. ' : ''}Saboteurs: ${sabs.join(', ') || 'left the game'}`, crew ? '' : 'sab', story ? 8000 : 3500)
+    if (jester) splash('JESTER WINS', `${jester} wanted to be voted out, and you obliged. Saboteurs: ${sabs.join(', ') || 'left the game'}`, 'sab', 3500)
+    else splash(crew ? (world.wreck ? 'CREW ESCAPED' : 'CREW WINS') : world.wreck ? 'STRANDED' : 'SABOTEURS WIN', `${world.wreck && !crew ? 'The jungle keeps you. ' : ''}Saboteurs: ${sabs.join(', ') || 'left the game'}`, crew ? '' : 'sab', story ? 8000 : 3500)
     if (story) {
       outro({ scene, camera, wreck: world.wreck!, players: r.players, crewWon: crew, style: mapId, done: () => (state && mend(state), (overlay.hidden = player.controls.isLocked), replay()) })
       overlay.hidden = true
@@ -1143,6 +1145,7 @@ function roleSplash(r: RoomState) {
     const among = `${n} saboteur${n === 1 ? ' is' : 's are'} among you.`
     if (me?.role === 'sheriff') splash('SHERIFF', `One shot [Q]. Hit a saboteur and they're out; hit a crewmate and you die instead. ${among}`, '', 5000)
     else if (me?.role === 'medic') splash('MEDIC', `Shield someone [Q]: it stops one kill, a fresh one after every meeting. Go on guard [F] for ${GUARD_MS / 1000}s: a kill on you fails, and you see who tried. ${among}`, '', 6000)
+    else if (me?.role === 'jester') splash('JESTER', `You're on nobody's side. Get yourself voted out and you win alone. Your tasks are fake. ${among}`, '', 6000)
     else if (me?.role === 'detective') splash('DETECTIVE', `Examine a body [Q] within ${TRAIL_MS / 1000}s of the kill: when they died, and ${suspects(r.players.length)} names, one of them the killer's look. Once between meetings. ${among}`, '', 6000)
     else splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${among}`, '', 4000)
   }

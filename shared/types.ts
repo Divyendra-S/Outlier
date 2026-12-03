@@ -32,6 +32,7 @@ export const TRAIL_MS = 45_000 // the detective reads a body only this soon afte
 export const suspects = (players: number) => (players >= 8 ? 3 : 2)
 export const GUARD_MS = 10_000 // the medic on guard: a kill on them fails, and they see who tried
 export const GUARD_COOLDOWN = 30_000 // after a guard runs out, before the next
+export const JESTER_FROM = 6 // players: fewer, and a jester leaves too few crew
 // wanted 0 = auto (1, or 2 from 7 players). Always fewer than half, and 0 below 3 players, so a solo test round doesn't end instantly.
 export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted || (players >= 7 ? 2 : 1), Math.floor((players - 1) / 2))
 
@@ -50,6 +51,7 @@ export const SETTINGS = {
   sheriff: ['Sheriff', 1, 0, 1, 1, ''], // a crewmate with one shot: a saboteur dies, a crewmate costs the sheriff their life
   medic: ['Medic', 1, 0, 1, 1, ''], // a crewmate who shields someone between meetings: it stops one kill
   detective: ['Detective', 1, 0, 1, 1, ''], // a crewmate who reads a fresh body once between meetings: a few names, the killer's look among them
+  jester: ['Jester', 1, 0, 1, 1, ''], // neither side (from JESTER_FROM players): wins alone if voted out
   bots: ['Bots', 0, 0, 6, 1, ''], // fill seats at the start: play or practise with fewer people
 } as const
 export type Settings = Record<keyof typeof SETTINGS, number>
@@ -65,7 +67,8 @@ export const PAGE_LEN = 60 // a pager message's most characters
 // flood (Hollowmere): open every sluice before time's up, or the valley floods and the saboteurs win.
 export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach' | 'flood'
 export type Death = 'flare' | 'breach' | 'shot' | 'misfire' // not a saboteur's kill: the station, or the sheriff's shot (misfire: the sheriff's own)
-export type Role = 'sheriff' | 'medic' | 'detective' // a crewmate's, if the host has them on
+export type Role = 'sheriff' | 'medic' | 'detective' | 'jester' // a crewmate's (the jester: on no side), if the host has them on
+export type Winner = 'crew' | 'saboteurs' | 'jester'
 export function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
     const j = (Math.random() * (i + 1)) | 0
@@ -145,7 +148,7 @@ export interface RoomState {
   guardIn?: number // the medic: ms left on guard (killIn: till the next guard)
   examined?: boolean // the detective: you've read a body since the last meeting
   clue?: string[] // the detective: the names your last reading gave, shuffled (one looked like the killer); the medic: who tried to kill you
-  winner?: 'crew' | 'saboteurs'
+  winner?: Winner
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
   duo?: DuoView // your team task, till it's done
   hunt?: Hunt // a riddle you've read, till you find its cache
@@ -185,6 +188,7 @@ export interface Meeting {
   votes?: Record<string, string> // result: voter -> target id, '' = skip
   ejected?: string // result: who was voted out; none = nobody (tie or skip)
   saboteur?: boolean // result: whether they were a saboteur
+  jester?: boolean // result: they were the jester (always told: it ends the round)
 }
 // air: m off the floor (a moon hop); suit: in a space suit; carry: what they're carrying between two steps of a task
 export type Move = [id: string, x: number, z: number, yaw: number, air: number, suit: 0 | 1, carry: Item | '']
@@ -194,7 +198,7 @@ export type Move = [id: string, x: number, z: number, yaw: number, air: number, 
 // ((round(x * 10) * 2000 + round(z * 10)) * 4 + flags), flags: 1 dead, 2 in a vent.
 export interface Replay {
   map: MapId
-  winner?: 'crew' | 'saboteurs'
+  winner?: Winner
   step: number
   players: { id: string; name: string; color: number; saboteur: boolean; role?: Role; tasks?: number; bot?: boolean }[] // tasks: done (the crew's)
   frames: number[]

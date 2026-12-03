@@ -12,6 +12,7 @@ import {
   FLARE_MS,
   GUARD_COOLDOWN,
   GUARD_MS,
+  JESTER_FROM,
   KEY_MS,
   LOCKOUT_MS,
   MAX_PLAYERS,
@@ -293,13 +294,13 @@ export class Room {
       Object.assign(this.players.get(`bot:${n - 1}`)!, { bot: true, skin: PICKABLE[(Math.random() * PICKABLE.length) | 0] })
     }
     this.phase = 'playing'
-    // Everyone's in the draw, bots too (as in Among Us); then the host's roles, a crewmate each, always leaving one
-    // crewmate with none. A bot never uses its role.
+    // Everyone's in the draw, bots too (as in Among Us); then the host's roles, a crewmate each (the jester in a big
+    // enough room), always leaving one crewmate with none. A bot never uses its role.
     const ids = shuffle([...this.players.keys()])
     const P = (id: string) => this.players.get(id)!
     this.saboteurs = new Set(draw(ids, id => P(id).dry, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
-    const roles = shuffle((['sheriff', 'medic', 'detective'] as const).filter(k => this.settings[k]))
+    const roles = shuffle((['sheriff', 'medic', 'detective', 'jester'] as const).filter(k => this.settings[k] && (k !== 'jester' || ids.length >= JESTER_FROM)))
     const crew = ids.filter(id => !this.saboteurs.has(id))
     draw(crew, id => P(id).plain, Math.min(roles.length, crew.length - 1)).forEach((id, i) => (P(id).role = roles[i]))
     for (const p of this.players.values()) (p.dry = this.saboteurs.has(p.id) ? 0 : p.dry + 1), (p.plain = p.role ? 0 : p.plain + 1)
@@ -538,6 +539,7 @@ export class Room {
       Object.assign(m, { stage: 'result', endAt: now + RESULT_MS, ejected: out?.id })
       this.log('eject', { b: out?.id })
     } else if (m.stage === 'result' && now >= m.endAt) {
+      if (m.ejected && this.players.get(m.ejected)?.role === 'jester') this.winner = 'jester' // checkWin ends the round
       this.meeting = undefined
       this.clues = []
       this.phase = 'playing'
@@ -652,7 +654,7 @@ export class Room {
     } else if (this.dist(p, s) > RANGE) return false
     p.todo.delete(i)
     if (s.next !== undefined) p.todo.add(this.m.stations.findIndex(o => o.name === s.next))
-    if (s.visual && p.alive && !this.saboteurs.has(id)) this.fxs.push({ station: i, by: id })
+    if (s.visual && p.alive && !this.saboteurs.has(id) && p.role !== 'jester') this.fxs.push({ station: i, by: id })
     if (this.map === 'jungle' && s.game === 'tune') this.boostRadio()
     return true
   }
@@ -826,9 +828,9 @@ export class Room {
     }
   }
 
-  // Crew progress; a crewmate who leaves takes their tasks out of the total.
+  // Crew progress; a crewmate who leaves takes their tasks out of the total. The jester's tasks are fake.
   taskBar(): number {
-    const crew = [...this.players.values()].filter(p => !this.saboteurs.has(p.id))
+    const crew = [...this.players.values()].filter(p => !this.saboteurs.has(p.id) && p.role !== 'jester')
     const total = crew.reduce((n, p) => n + p.dealt, 0)
     const left = crew.reduce((n, p) => n + p.todo.size, 0)
     return total ? (total - left) / total : 0
@@ -840,12 +842,11 @@ export class Room {
     const alive = [...this.players.values()].filter(p => p.alive)
     const sabs = alive.filter(p => this.saboteurs.has(p.id)).length
     const meltdown = (this.broken?.kind === 'meltdown' || this.broken?.kind === 'flood') && this.broken.endAt <= now // only the reactor going up (or the valley flooding) wins it: a flare or breach running out kills, and that's all
-    if ((sabs && sabs >= alive.length - sabs) || meltdown) this.winner = 'saboteurs'
-    else if (this.taskBar() === 1 || (this.saboteurs.size && !sabs)) this.winner = 'crew'
+    this.winner ??= (sabs && sabs >= alive.length - sabs) || meltdown ? 'saboteurs' : this.taskBar() === 1 || (this.saboteurs.size && !sabs) ? 'crew' : undefined // already set: the jester, voted out
     if (!this.winner) return false
     this.record(now)
     this.phase = 'over'
-    const done = (id: string) => (q => q && !this.saboteurs.has(id) && { tasks: q.dealt - q.todo.size })(this.players.get(id)) // a chain counts once
+    const done = (id: string) => (q => q && !this.saboteurs.has(id) && q.role !== 'jester' && { tasks: q.dealt - q.todo.size })(this.players.get(id)) // a chain counts once
     if (this.rec) this.replay = { map: this.map, winner: this.winner, step: REPLAY_STEP, players: this.rec.players.map(p => ({ ...p, ...done(p.id) })), frames: this.rec.frames, events: this.rec.events }
     this.rec = undefined
     return true
@@ -986,7 +987,7 @@ export class Room {
         stage: m.stage,
         endIn: Math.max(0, m.endAt - now),
         voted: [...m.votes.keys()],
-        ...(result && { votes: Object.fromEntries(m.votes), ejected: m.ejected, saboteur: this.settings.reveal ? this.saboteurs.has(m.ejected!) : undefined }),
+        ...(result && { votes: Object.fromEntries(m.votes), ejected: m.ejected, saboteur: this.settings.reveal ? this.saboteurs.has(m.ejected!) : undefined, ...(this.players.get(m.ejected!)?.role === 'jester' && { jester: true }) }),
       },
       sabotage: s && { kind: s.kind, ...(s.endAt < Infinity && { endIn: Math.max(0, s.endAt - now) }), ...(s.kind === 'meltdown' && { held: this.held() }), ...(s.room && { room: s.room }), ...(s.done && { done: [...s.done] }) },
       doors: this.doors && { room: this.doors.room, endIn: Math.max(0, this.doors.endAt - now) },
