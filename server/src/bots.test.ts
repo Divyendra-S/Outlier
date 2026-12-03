@@ -45,7 +45,7 @@ test('bots: a saboteur bot never kills in front of a witness', () => {
   const r = round('cyberpunk', 1, 'bot')
   const bot = r.players.get('bot:0')!
   const { x, z } = MAPS.cyberpunk.spawn
-  const witness = { id: 'w', name: 'W', color: 9, skin: 0, x: x + 3, z, yaw: 0, budget: 0, t: 0, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
+  const witness = { id: 'w', name: 'W', color: 9, skin: 0, x: x + 3, z, yaw: 0, budget: 0, t: 0, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity, dry: 0, plain: 0 }
   r.players.set('w', witness)
   Object.assign(r.players.get('h')!, { x: x + 1, z })
   Object.assign(bot, { x: x + 1.5, z, killAt: 0 })

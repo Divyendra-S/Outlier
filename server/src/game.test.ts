@@ -112,9 +112,11 @@ test('move: put somewhere, what you sent before you heard of it neither moves yo
 })
 
 // A started room with n players; returns it plus one saboteur and the crew ids.
-function game(n: number) {
+// only: the crew roles to deal (the rest off), so a test of one is sure to have it
+function game(n: number, only?: string[]) {
   const r = new Room('ABCD', 1)
   for (let i = 0; i < n; i++) r.join(`p${i}`, `P${i}`, 0)
+  if (only) r.setSettings('p0', Object.fromEntries(['sheriff', 'medic', 'detective'].map(k => [k, +only.includes(k)])))
   r.start('p0', 0)
   const sab = [...r.saboteurs][0]
   const crew = [...r.players.keys()].filter(id => !r.saboteurs.has(id))
@@ -898,7 +900,7 @@ test('visual tasks: seen by everyone when a living crewmate does one; never when
 
 test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the sheriff their life', () => {
   for (const hit of [true, false]) {
-    const { r, sab, crew } = game(5)
+    const { r, sab, crew } = game(5, ['sheriff', 'medic'])
     const P = (id: string) => r.players.get(id)!
     const sheriff = crew.find(id => P(id).role === 'sheriff')!
     const other = crew.find(id => !P(id).role)!
@@ -927,7 +929,7 @@ test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the she
 })
 
 test('medic: a shield stops one kill (the kill is spent) and all three hear of it; a new one after each meeting', () => {
-  const { r, sab, crew } = game(5)
+  const { r, sab, crew } = game(5, ['medic'])
   const P = (id: string) => r.players.get(id)!
   const medic = crew.find(id => P(id).role === 'medic')!
   const target = crew.find(id => !P(id).role)!
@@ -1005,7 +1007,7 @@ test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in tim
 
 test('detective: a fresh body gives 2 names (3 from 6 players), the killer\'s look among them; once between meetings', () => {
   for (const [n, names] of [[5, 2], [6, 3]]) {
-    const { r, sab, crew } = game(n)
+    const { r, sab, crew } = game(n, ['detective'])
     const P = (id: string) => r.players.get(id)!
     const det = crew.find(id => P(id).role === 'detective')!
     const [a, b] = crew.filter(id => !P(id).role)
@@ -1025,7 +1027,7 @@ test('detective: a fresh body gives 2 names (3 from 6 players), the killer\'s lo
 })
 
 test('detective: a cold body reads nothing (and keeps the reading); a disguise fools it', () => {
-  const { r, sab, crew } = game(5)
+  const { r, sab, crew } = game(5, ['detective'])
   const P = (id: string) => r.players.get(id)!
   const det = crew.find(id => P(id).role === 'detective')!
   const [a, b, c] = crew.filter(id => id !== det)
@@ -1038,4 +1040,29 @@ test('detective: a cold body reads nothing (and keeps the reading); a disguise f
   r.kill(sab, c, 20_000 + KILL_COOLDOWN)
   assert.ok(r.examine(det, c, 20_000 + KILL_COOLDOWN))
   assert.ok(r.state(det, 0).clue!.includes(P(b).name), 'whose look the killer wore')
+})
+
+test('draw: everyone can be picked, bots too, and the same player rarely twice in a row', () => {
+  const r = new Room('ABCD', 1)
+  for (let i = 0; i < 3; i++) r.join(`p${i}`, `P${i}`, 0)
+  r.setSettings('p0', { bots: 3 })
+  let last = '', again = 0, bots = 0
+  for (let i = 0; i < 300; i++) {
+    r.start('p0', 0)
+    const [s] = r.saboteurs
+    if (s === last) again++
+    if (s.startsWith('bot:')) bots++
+    last = s
+    r.phase = 'over'
+    r.reset()
+  }
+  assert.ok(bots > 0, 'bots are in the draw')
+  assert.ok(again < 300 / 10, `${again} repeats in 300 rounds (flat odds: ~50)`)
+})
+
+test('roles: always one crewmate with none', () => {
+  for (const n of [3, 4, 5, 6, 10]) {
+    const { r, crew } = game(n)
+    assert.ok(crew.some(id => !r.players.get(id)!.role), `${n} players`)
+  }
 })

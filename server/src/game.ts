@@ -80,6 +80,8 @@ interface Player {
   disguise?: { as: string; endAt: number } // a saboteur in someone else's look
   examined?: boolean // the detective has read a body since the last meeting
   clue?: string[] // the detective's last reading
+  dry: number // rounds since they were last a saboteur (the draw favours a long wait)
+  plain: number // rounds since they last had a role
 }
 // Two players, one task: a key at each station (both held at once for KEY_MS), or a code read at one (a, sa) and entered
 // at the other (b, sb). Their halves leave both lists when it's done.
@@ -108,6 +110,18 @@ const PRINT_GAP = 0.7 // m between boot prints
 const FOOT = 0.12 // m either side of the line you walk
 export const REPLAY_STEP = 500 // ms of play between the replay's samples
 export const BOT_NAMES = ['Ada', 'Kit', 'Rex', 'Ivy', 'Max', 'Zoe']
+// n of ids, drawn one at a time in proportion to (rounds waited + 1)²: whoever had it last round is the least likely to
+// again, and nobody waits long. (Among Us draws flat, so the same person can get it round after round.)
+function draw(ids: string[], waited: (id: string) => number, n: number) {
+  const pool = [...ids], out: string[] = []
+  const w = (id: string) => (waited(id) + 1) ** 2
+  while (out.length < n && pool.length) {
+    let r = Math.random() * pool.reduce((s, id) => s + w(id), 0)
+    const i = pool.findIndex(id => (r -= w(id)) < 0)
+    out.push(...pool.splice(i < 0 ? pool.length - 1 : i, 1))
+  }
+  return out
+}
 
 // One room's state. Pure (no sockets, time passed in) so it can be unit-tested.
 export class Room {
@@ -166,7 +180,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, skin: PICKABLE[0], yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
+    const p = { id, name, color, skin: PICKABLE[0], yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity, dry: 0, plain: 0 }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -276,13 +290,16 @@ export class Room {
       Object.assign(this.players.get(`bot:${n - 1}`)!, { bot: true, skin: PICKABLE[(Math.random() * PICKABLE.length) | 0] })
     }
     this.phase = 'playing'
+    // Everyone's in the draw, bots too (as in Among Us); then the host's roles, a crewmate each, always leaving one
+    // crewmate with none. A bot never uses its role.
     const ids = shuffle([...this.players.keys()])
-    const pool = ids.filter(id => !this.players.get(id)?.bot)
-    this.saboteurs = new Set((pool.length ? pool : ids).slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
+    const P = (id: string) => this.players.get(id)!
+    this.saboteurs = new Set(draw(ids, id => P(id).dry, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
-    // The host's crew roles, a crewmate each (people before bots: a bot never uses one)
-    const crew = ids.filter(id => !this.saboteurs.has(id)).sort((a, b) => +!!this.players.get(a)!.bot - +!!this.players.get(b)!.bot)
-    for (const role of ['sheriff', 'medic', 'detective'] as const) if (this.settings[role] && crew.length) this.players.get(crew.shift()!)!.role = role
+    const roles = shuffle((['sheriff', 'medic', 'detective'] as const).filter(k => this.settings[k]))
+    const crew = ids.filter(id => !this.saboteurs.has(id))
+    draw(crew, id => P(id).plain, Math.min(roles.length, crew.length - 1)).forEach((id, i) => (P(id).role = roles[i]))
+    for (const p of this.players.values()) (p.dry = this.saboteurs.has(p.id) ? 0 : p.dry + 1), (p.plain = p.role ? 0 : p.plain + 1)
     // Deal the first station of chains only: one chain each if the map has any, a duo half if you're paired, single
     // tasks for the rest. Pairs: each saboteur with a crewmate (so they have to choose: help, or be noticed not helping),
     // then the crew two by two; an odd one out gets a single task instead.
