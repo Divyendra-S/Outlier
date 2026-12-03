@@ -217,18 +217,18 @@
       /* The round minimap (the jungle, for now): centred on you and turned so the way you face is up, fading out
          toward its rim, with the places' names kept upright and N E S W riding round it. --x, --z (m) and --yaw (rad) are set as you move, --W, --D (m) and --k
          (px per m) by showMap. */
-      #map.radar:not(.big) { width: 236px; padding: 0; background: none; border: 0; }
+      #map.radar:not(.big) { width: 300px; padding: 0; background: none; border: 0; }
       #map.radar:not(.big) .map-head { display: none; }
-      #map.radar:not(.big) #map-plan { height: 236px; border: 0; background: none; overflow: visible; }
+      #map.radar:not(.big) #map-plan { height: 300px; border: 0; background: none; overflow: visible; }
       /* solid in the middle, then an eased fade to nothing at the rim: no edge, no ring */
       #map.radar:not(.big) .sheets { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; -webkit-mask-image: radial-gradient(closest-side, #000 52%, #000000e0 62%, #000000a6 72%, #0000005c 82%, #0000001f 91%, #0000 100%); mask-image: radial-gradient(closest-side, #000 52%, #000000e0 62%, #000000a6 72%, #0000005c 82%, #0000001f 91%, #0000 100%); }
       #map.radar:not(.big) .sheets svg { position: absolute; left: 50%; top: 50%; width: calc(var(--W) * var(--k)); height: calc(var(--D) * var(--k)); overflow: visible; transform-origin: 0 0; transform: rotate(calc(var(--yaw, 0) * 1rad)) translate(calc(var(--x, 0) * var(--k) * -1), calc(var(--z, 0) * var(--k) * -1)); }
       #map.radar:not(.big) .sheets svg:first-child { will-change: transform; } /* the plan is drawn once, then only moved */
       #map.radar:not(.big) .vig { display: none; }
-      #map.radar:not(.big) text { font-size: 2.15px; letter-spacing: 0.08em; stroke-width: 0.75px; }
+      #map.radar:not(.big) text { font-size: 3.2px; letter-spacing: 0.08em; stroke-width: 1.1px; } /* names in m: bigger as the minimap's zoomed out (RADAR_K) */
       #map.radar:not(.big) .spin { transform: rotate(calc(var(--yaw, 0) * -1rad)); } /* the names stay upright as the map turns */
-      #map.radar:not(.big) .cmp { --a: 0deg; z-index: 1; inset: auto; left: 50%; top: 50%; font-size: 9px; color: #f1efe9b3; text-shadow: 0 0 3px #000, 0 0 6px #000; transform: translate(-50%, -50%) rotate(calc(var(--yaw, 0) * 1rad + var(--a))) translateY(-109px) rotate(calc(var(--yaw, 0) * -1rad - var(--a))); }
-      #map.radar:not(.big) .cmp.N { font-size: 11px; color: var(--warn); }
+      #map.radar:not(.big) .cmp { --a: 0deg; z-index: 1; inset: auto; left: 50%; top: 50%; font-size: 10px; color: #f1efe9b3; text-shadow: 0 0 3px #000, 0 0 6px #000; transform: translate(-50%, -50%) rotate(calc(var(--yaw, 0) * 1rad + var(--a))) translateY(-139px) rotate(calc(var(--yaw, 0) * -1rad - var(--a))); }
+      #map.radar:not(.big) .cmp.N { font-size: 12px; color: var(--warn); }
       #map.radar:not(.big) .cmp.N::before { display: none; }
       #map.radar:not(.big) .cmp.E { --a: 90deg; }
       #map.radar:not(.big) .cmp.S { --a: 180deg; }

@@ -1331,7 +1331,7 @@ const CINK = '#07080b'
 const SIGNS = ['#8fc8d0', '#d8a060', '#b890b0', '#a0c090', '#c8c0a0'] // the game's: washed out, not neon
 const ROOFS = ['#1d1f24', '#212329', '#25282e', '#2a2d33', '#2f3239', '#34373e'] // a storey apart, 9 m to 24 m
 const AMBER = '#ffb060', SLUDGE = '#8ad860', RED = '#ff3030'
-const CM = 40 // how far out past the plan the roofs go, for the round minimap
+const CM = 56 // how far out past the plan the roofs go, for the round minimap
 const f2 = (n: number) => +n.toFixed(2)
 const blockHash = (x: number, z: number) => (((Math.sin(x * 127.1 + z * 311.7) * 43758.5453) % 1) + 1) % 1 // the game's (world/kit.ts), so they're its towers
 
@@ -2585,12 +2585,12 @@ export function plan(m: GameMap) {
 // The round minimap: where it's tried out so far (the others keep the whole plan in a box), and its zoom in px per m.
 // Facing up, it turns as you do, centred on you; the map fades out softly toward its rim.
 const RADAR = new Set<Theme>(['jungle', 'moon', 'desert', 'cyberpunk', 'town'])
-const RADAR_K = 4.2
+const RADAR_K = 2.8 // about 54 m round you, out to its rim
 
 // The land round the base, out past the plan's edge: the round minimap shows past it when you're near the edge.
 function outskirts(m: GameMap, theme: Theme, id: string, W: number, D: number) {
   const g = svg('g')
-  const M = 40
+  const M = 56 // past the round minimap's rim, wherever you stand on the plan
   g.append(svg('rect', { x: -M, y: -M, width: W + 2 * M, height: D + 2 * M, fill: theme === 'desert' ? `url(#ds-sand-${id})` : ground(theme) }))
   if (theme === 'desert') {
     const { palms, dunes } = gizaScatter(m, W, D)
@@ -2599,14 +2599,14 @@ function outskirts(m: GameMap, theme: Theme, id: string, W: number, D: number) {
   }
   if (theme === 'cyberpunk') cityRoofs(g, m, id, false)
   if (theme === 'jungle')
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 125; i++) {
       const x = -M + hash(i * 7 + 101) * (W + 2 * M)
       const z = -M + hash(i * 7 + 102) * (D + 2 * M)
       if (x > -2 && x < W + 2 && z > -2 && z < D + 2) continue
       crown(g, x, z, 1.6 + hash(i * 7 + 103) * 2.2, i + 200)
     }
   if (theme === 'moon')
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 98; i++) {
       const x = -M + hash(i * 7 + 301) * (W + 2 * M)
       const z = -M + hash(i * 7 + 302) * (D + 2 * M)
       if (x > -4 && x < W + 4 && z > -4 && z < D + 4) continue
@@ -2704,7 +2704,7 @@ export function mapVent(from?: { x: number; z: number }, to?: { x: number; z: nu
 }
 let flag: SVGGElement
 let flagAt: { x: number; z: number } | undefined
-const RIM = 20 // m from you: a mark farther off sits here on the round minimap, the way to go
+const RIM = 38 // m from you: a mark farther off sits here on the round minimap, the way to go
 // The spot you marked (none: clear it)
 export function mapFlag(p?: { x: number; z: number }) {
   flagAt = p
@@ -2717,7 +2717,7 @@ let seen = NaN, seenZ = 0, seenYaw = 0 // where you were last drawn: standing st
 const mapEl = document.getElementById('map')!
 export const mapYou = (x: number, z: number, yaw: number) => {
   const big = mapEl.classList.contains('big')
-  const k = big ? 'scale(1.2)' : radar ? 'scale(1.5)' : 'scale(2.4)'
+  const k = big ? 'scale(1.2)' : radar ? 'scale(2.25)' : 'scale(2.4)'
   if (k !== meScale) me.setAttribute('transform', (meScale = k)), (seen = NaN) // opened or closed: the mark moves
   if (Math.abs(x - seen) + Math.abs(z - seenZ) < 0.02 && Math.abs(yaw - seenYaw) < 0.002) return
   ;(seen = x), (seenZ = z), (seenYaw = yaw)
