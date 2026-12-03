@@ -39,7 +39,7 @@ const task = (r: RoomState, me: PlayerInfo, i: number) => {
       : `${who} must read it first (in ${where})`
     item.append(small(text, 'duo'))
   }
-  if (s.visual) item.append(small(me.saboteur ? 'visual · a fake shows nothing' : 'visual · others see it done', 'visual'))
+  if (s.visual) item.append(small(me.saboteur || me.role === 'jester' ? 'visual · a fake shows nothing' : 'visual · others see it done', 'visual'))
   const what = carryLabel(m, i)
   if (what) item.append(small(what))
   return item
@@ -56,15 +56,17 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   role.textContent = (me.saboteur ? 'SABOTEUR' : (me.role?.toUpperCase() ?? 'CREW')) + (me.dead ? ' · GHOST' : power)
   role.className = me.saboteur ? 'sab' : ''
   ;($('bar') as HTMLProgressElement).value = r.taskBar
-  $('tasks-title').textContent = me.saboteur ? 'Fake tasks (blend in)' : 'Tasks'
+  $('tasks-title').textContent = me.saboteur || me.role === 'jester' ? 'Fake tasks (blend in)' : 'Tasks'
   const list = r.sabotage?.kind === 'comms' ? [li('Comms down: task list offline')] : r.tasks.length ? r.tasks.map(i => task(r, me, i)) : [li('All done ✓')]
-  if (r.clue) list.unshift(li(Object.assign(document.createElement('b'), { textContent: 'Clue' }), r.clue.join(' or '), small('one looked like the killer', 'duo'))) // the detective's last reading
+  if (r.clue) list.unshift(li(Object.assign(document.createElement('b'), { textContent: 'Clue' }), r.clue.join(' or '), small(me.role === 'medic' ? 'tried to kill you' : 'one looked like the killer', 'duo'))) // the detective's last reading; who went for the medic
   $('tasks').replaceChildren(...list)
   $('a-vent').hidden = !me.saboteur || !!me.dead
-  $('a-kill').hidden = !(me.saboteur || me.role) || !!me.dead
+  $('a-kill').hidden = !(me.saboteur || (me.role && me.role !== 'jester')) || !!me.dead
   $('a-kill').classList.toggle('sab', !!me.saboteur) // the sheriff and the medic use Q too
-  $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : me.role === 'medic' ? 'Shield' : me.role === 'detective' ? 'Examine' : 'Kill'
-  $('a-sab').hidden = !me.saboteur
+  $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : me.role === 'medic' ? 'Shield' : me.role === 'detective' ? 'Examine' : me.role === 'hacker' ? `Cams ${Math.round((r.hack ?? 0) / 1000)}s` : 'Kill'
+  $('a-sab').hidden = !(me.saboteur || (me.role === 'medic' && !me.dead)) // the medic's F: on guard
+  $('a-sab').classList.toggle('sab', !!me.saboteur)
+  $('a-sab').querySelector('span')!.textContent = me.saboteur ? 'Sabotage' : 'Guard'
   $('a-report').hidden = !!me.dead
 }
 

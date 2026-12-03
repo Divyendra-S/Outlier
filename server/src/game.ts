@@ -10,11 +10,17 @@ import {
   INTRO_MS,
   FLARE_COOLDOWN,
   FLARE_MS,
+  GUARD_COOLDOWN,
+  GUARD_MS,
+  HACK_MS,
+  JESTER_FROM,
   KEY_MS,
   LOCKOUT_MS,
   MAX_PLAYERS,
   MELTDOWN_MS,
   PAGE_LEN,
+  LIVE_MS,
+  PING_MS,
   PRINT_CAP,
   REACH,
   RESULT_MS,
@@ -22,6 +28,7 @@ import {
   SETTINGS,
   SPRINT,
   TRAIL_MS,
+  WARN_MS,
   pack,
   saboteurCount,
   shuffle,
@@ -79,7 +86,13 @@ interface Player {
   shield?: string // the medic's: who they shield ('' = it saved someone; undefined = ready, after each meeting)
   disguise?: { as: string; endAt: number } // a saboteur in someone else's look
   examined?: boolean // the detective has read a body since the last meeting
-  clue?: string[] // the detective's last reading
+  clue?: string[] // the detective's last reading; the medic: who tried to kill them
+  guard?: number // the medic: on guard till this ms timestamp
+  hack?: number // the hacker: ms on the cameras banked
+  hackEnd?: number // the hacker: watching till this ms timestamp
+  exposeAt?: number // a saboteur: shown to everyone at this ms timestamp, unless they kill first
+  dry: number // rounds since they were last a saboteur (the draw favours a long wait)
+  plain: number // rounds since they last had a role
 }
 // Two players, one task: a key at each station (both held at once for KEY_MS), or a code read at one (a, sa) and entered
 // at the other (b, sb). Their halves leave both lists when it's done.
@@ -99,6 +112,7 @@ const CHAT_GAP = 500 // ms between one player's chat messages
 const PAGE_GAP = 1200 // ms between one player's pages
 const ENTER_GAP = 1500 // ms between tries at a keypad: no guessing the code
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const LIVE_STEP = 250 // ms between updates of an idle saboteur's live spot (each one a sync for everyone)
 const CLUE_SAMPLE_MS = 200 // 5 Hz movement sampling for overhead CCTV clues
 const CLUE_WINDOW_MS = 30_000 // keep last 30 s of footage
 const CLUE_SKIP_MS = 4_000 // corrupted tape skip duration
@@ -108,6 +122,18 @@ const PRINT_GAP = 0.7 // m between boot prints
 const FOOT = 0.12 // m either side of the line you walk
 export const REPLAY_STEP = 500 // ms of play between the replay's samples
 export const BOT_NAMES = ['Ada', 'Kit', 'Rex', 'Ivy', 'Max', 'Zoe']
+// n of ids, drawn one at a time in proportion to (rounds waited + 1)²: whoever had it last round is the least likely to
+// again, and nobody waits long. (Among Us draws flat, so the same person can get it round after round.)
+function draw(ids: string[], waited: (id: string) => number, n: number) {
+  const pool = [...ids], out: string[] = []
+  const w = (id: string) => (waited(id) + 1) ** 2
+  while (out.length < n && pool.length) {
+    let r = Math.random() * pool.reduce((s, id) => s + w(id), 0)
+    const i = pool.findIndex(id => (r -= w(id)) < 0)
+    out.push(...pool.splice(i < 0 ? pool.length - 1 : i, 1))
+  }
+  return out
+}
 
 // One room's state. Pure (no sockets, time passed in) so it can be unit-tested.
 export class Room {
@@ -145,6 +171,7 @@ export class Room {
   surgeAt = 0 // undercity: ms timestamp when the 30 s grid surge ends
   preCoolAt = 0 // selene: ms timestamp until pre-cool notice expires
   fxs: { station: number; by: string }[] = [] // visual tasks the crew just finished, for everyone to see (index.ts drains it)
+  pings: { x: number; z: number; endAt: number; live?: { id: string; until: number; at: number } }[] = [] // idle saboteurs shown: followed while live, then where they were last
 
   constructor(
     public code: string,
@@ -166,7 +193,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, skin: PICKABLE[0], yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity }
+    const p = { id, name, color, skin: PICKABLE[0], yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity, dry: 0, plain: 0 }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -276,13 +303,16 @@ export class Room {
       Object.assign(this.players.get(`bot:${n - 1}`)!, { bot: true, skin: PICKABLE[(Math.random() * PICKABLE.length) | 0] })
     }
     this.phase = 'playing'
+    // Everyone's in the draw, bots too (as in Among Us); then the host's roles, a crewmate each (the jester in a big
+    // enough room), always leaving one crewmate with none. A bot never uses its role.
     const ids = shuffle([...this.players.keys()])
-    const pool = ids.filter(id => !this.players.get(id)?.bot)
-    this.saboteurs = new Set((pool.length ? pool : ids).slice(0, saboteurCount(ids.length, this.settings.saboteurs)))
+    const P = (id: string) => this.players.get(id)!
+    this.saboteurs = new Set(draw(ids, id => P(id).dry, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
-    // The host's crew roles, a crewmate each (people before bots: a bot never uses one)
-    const crew = ids.filter(id => !this.saboteurs.has(id)).sort((a, b) => +!!this.players.get(a)!.bot - +!!this.players.get(b)!.bot)
-    for (const role of ['sheriff', 'medic', 'detective'] as const) if (this.settings[role] && crew.length) this.players.get(crew.shift()!)!.role = role
+    const roles = shuffle((['sheriff', 'medic', 'detective', 'hacker', 'jester'] as const).filter(k => this.settings[k] && (k !== 'jester' || ids.length >= JESTER_FROM)))
+    const crew = ids.filter(id => !this.saboteurs.has(id))
+    draw(crew, id => P(id).plain, Math.min(roles.length, crew.length - 1)).forEach((id, i) => (P(id).role = roles[i]))
+    for (const p of this.players.values()) (p.dry = this.saboteurs.has(p.id) ? 0 : p.dry + 1), (p.plain = p.role ? 0 : p.plain + 1)
     // Deal the first station of chains only: one chain each if the map has any, a duo half if you're paired, single
     // tasks for the rest. Pairs: each saboteur with a crewmate (so they have to choose: help, or be noticed not helping),
     // then the crew two by two; an odd one out gets a single task instead.
@@ -316,6 +346,7 @@ export class Room {
       p.todo = new Set([...chain, ...duo, ...shuffle([...single]).slice(0, Math.max(0, this.settings.tasks - chain.length - duo.length))])
       p.dealt = p.todo.size
       p.killAt = this.introAt + FIRST_KILL
+      this.idle(p, now)
     }
     this.sabAt = this.introAt + FIRST_KILL
     this.prints = []
@@ -353,6 +384,15 @@ export class Room {
     if (a.vent !== undefined) return 'In a vent'
     if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
     a.killAt = now + this.settings.killCooldown * 1000
+    this.idle(a, now) // a try counts, even one that's stopped
+    // The medic on guard: the kill fails, and the medic sees who tried (whose look: a disguise fools it)
+    if (t.guard !== undefined && now < t.guard) {
+      const who = this.look(a).name
+      Object.assign(t, { guard: undefined, clue: [who] })
+      this.notes.push([targetId, 'ATTACKED', `${who} just tried to kill you, or someone in their look. Your guard held.`], [id, 'BLOCKED', `${t.name} was on guard: your kill is spent, and they saw you.`])
+      this.log('shield', { a: id, b: targetId, x: t.x, z: t.z, what: 'guard' })
+      return 'Shielded'
+    }
     // The medic's shield takes the blow, once: the kill is spent, and all three hear of it (who tried, nobody says)
     const medic = [...this.players.values()].find(m => m.alive && m.shield === targetId)
     if (medic) {
@@ -380,7 +420,7 @@ export class Room {
     const others = [...this.players.values()].filter(o => o.alive && o !== p && o !== killer && o.id !== bodyId)
     const names = shuffle([...(killer ? [killer.name] : []), ...shuffle(others).slice(0, suspects(this.players.size) - 1).map(o => o.name)])
     Object.assign(p, { examined: true, clue: names })
-    this.notes.push([id, 'CLUE', `One of them killed ${this.players.get(bodyId)?.name ?? 'them'}, or looked like it: ${names.join(', ')}.`])
+    this.notes.push([id, 'CLUE', `${this.players.get(bodyId)?.name ?? 'They'} died ${Math.round((now - trail.at) / 1000)}s ago. One of them did it, or looked like it: ${names.join(', ')}.`])
     return true
   }
 
@@ -412,6 +452,62 @@ export class Room {
     return true
   }
 
+  // The medic goes on guard for GUARD_MS, once the cooldown's run (killAt: like everyone's, it restarts at a meeting).
+  guard(id: string, now: number): boolean {
+    const p = this.players.get(id)
+    if (this.phase !== 'playing' || now < this.introAt || !p?.alive || p.role !== 'medic' || now < p.killAt) return false
+    p.guard = now + GUARD_MS
+    p.killAt = p.guard + GUARD_COOLDOWN
+    return true
+  }
+
+  // The hacker's watch: on, on everything banked (not with comms down); or off, the rest banked again.
+  hack(id: string, on: unknown, now: number): boolean {
+    const p = this.players.get(id)
+    if (p?.role !== 'hacker') return false
+    if (on !== true) return p.hackEnd !== undefined && ((p.hack = Math.max(0, p.hackEnd - now)), (p.hackEnd = undefined), true)
+    if (this.phase !== 'playing' || !p.alive || p.hackEnd !== undefined || !p.hack || this.broken?.kind === 'comms') return false
+    p.hackEnd = now + p.hack
+    p.hack = 0
+    return true
+  }
+  // A task done by the living hacker: HACK_MS more, banked, or onto the watch they're on.
+  private charge(p?: Player) {
+    if (p?.role !== 'hacker' || !p.alive) return
+    if (p.hackEnd !== undefined) p.hackEnd += HACK_MS
+    else p.hack = (p.hack ?? 0) + HACK_MS
+  }
+
+  // A saboteur's clock: the host's idle limit, counted from when their kill is next ready (or now, if it is), plus the
+  // warning. A kill (even one a shield stops) winds it back.
+  private idle(p: Player, now: number) {
+    p.exposeAt = Math.max(now, p.killAt) + this.settings.idle * 1000 + WARN_MS
+  }
+  // Past it: everyone's shown where they are (not who) for LIVE_MS as they move, then that last spot for PING_MS; then
+  // the clock starts again.
+  private expose(now: number): boolean {
+    const left = this.pings.filter(p => p.endAt > now)
+    let changed = left.length !== this.pings.length
+    this.pings = left
+    for (const g of this.pings) {
+      const p = g.live && this.players.get(g.live.id)
+      if (!g.live) continue
+      const over = now >= g.live.until || !p?.alive
+      if (p && (over || now - g.live.at >= LIVE_STEP) && (p.x !== g.x || p.z !== g.z)) Object.assign(g, { x: p.x, z: p.z }), (g.live.at = now), (changed = true)
+      if (over) g.live = undefined // frozen where they were last
+    }
+    if (this.phase !== 'playing' || !this.settings.idle) return changed
+    for (const p of this.players.values()) {
+      if (!p.alive || !this.saboteurs.has(p.id) || p.exposeAt === undefined || now < p.exposeAt) continue
+      this.pings.push({ x: p.x, z: p.z, endAt: now + LIVE_MS + PING_MS, live: { id: p.id, until: now + LIVE_MS, at: now } })
+      this.notes.push([p.id, 'EXPOSED', `You lay low too long: everyone can see where you are for ${LIVE_MS / 1000}s, then where you were.`])
+      this.log('expose', { a: p.id, x: p.x, z: p.z })
+      this.idle(p, now)
+      changed = true
+    }
+    return changed
+  }
+
   // The station kills (a flare outside, a breached module): a body where they stood, and `killed` sent to them.
   private die(p: Player, cause: Death) {
     p.alive = false
@@ -441,11 +537,13 @@ export class Room {
     this.meeting = { caller: id, body: found?.id, stage: 'discuss', endAt: now + this.settings.discuss * 1000, votes: new Map() }
     this.log('meeting', { a: id, b: found?.id })
     this.bodies = []
+    this.pings = []
     this.trails.clear()
     this.doors = undefined
     if (this.critical) this.broken = undefined // a report stops a meltdown (everyone's seated inside: a flare or a breach too); lights and comms stay broken
     this.holding.clear()
-    for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined, shield: undefined, examined: undefined }) // everyone learns who's dead; disguises off; the medic shields, the detective reads anew
+    for (const o of this.players.values()) if (o.hackEnd !== undefined) this.hack(o.id, false, now) // the hacker's watch stops; the rest stays banked
+    for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined, shield: undefined, examined: undefined, guard: undefined }) // everyone learns who's dead; disguises off; the medic shields, the detective reads anew
     this.seat()
   }
 
@@ -469,7 +567,9 @@ export class Room {
     const keys = this.turnKeys(now)
     let worn = false // disguises wearing off, or on someone dead
     for (const p of this.players.values()) if (p.disguise && (now >= p.disguise.endAt || !p.alive)) (p.disguise = undefined), (worn = true)
-    return this.stages(now) || keys || worn
+    for (const p of this.players.values()) if (p.hackEnd !== undefined && now >= p.hackEnd) (p.hackEnd = undefined), (worn = true) // the hacker's watch ran out
+    const shown = this.expose(now)
+    return this.stages(now) || keys || worn || shown
   }
   private stages(now: number): boolean {
     this.record(now)
@@ -501,11 +601,12 @@ export class Room {
       Object.assign(m, { stage: 'result', endAt: now + RESULT_MS, ejected: out?.id })
       this.log('eject', { b: out?.id })
     } else if (m.stage === 'result' && now >= m.endAt) {
+      if (m.ejected && this.players.get(m.ejected)?.role === 'jester') this.winner = 'jester' // checkWin ends the round
       this.meeting = undefined
       this.clues = []
       this.phase = 'playing'
       if (this.rec) this.rec.last = now
-      for (const p of this.players.values()) (p.killAt = now + this.settings.killCooldown * 1000), (p.cam = false)
+      for (const p of this.players.values()) (p.killAt = now + this.settings.killCooldown * 1000), (p.cam = false), this.idle(p, now)
     } else return false
     return true
   }
@@ -614,8 +715,9 @@ export class Room {
       p.hunt = undefined
     } else if (this.dist(p, s) > RANGE) return false
     p.todo.delete(i)
+    this.charge(p)
     if (s.next !== undefined) p.todo.add(this.m.stations.findIndex(o => o.name === s.next))
-    if (s.visual && p.alive && !this.saboteurs.has(id)) this.fxs.push({ station: i, by: id })
+    if (s.visual && p.alive && !this.saboteurs.has(id) && p.role !== 'jester') this.fxs.push({ station: i, by: id })
     if (this.map === 'jungle' && s.game === 'tune') this.boostRadio()
     return true
   }
@@ -631,7 +733,7 @@ export class Room {
   }
   private finish(d: Duo) {
     d.done = true
-    for (const [id, i] of [[d.a, d.sa], [d.b, d.sb]] as const) this.players.get(id)?.todo.delete(i), this.keys.delete(id)
+    for (const [id, i] of [[d.a, d.sa], [d.b, d.sb]] as const) this.players.get(id)?.todo.delete(i), this.keys.delete(id), this.charge(this.players.get(id))
   }
   // A duo's key: holding it (i), or letting go (null). Returns true if anything changed.
   hold(id: string, i: number | null, now: number): boolean {
@@ -789,9 +891,9 @@ export class Room {
     }
   }
 
-  // Crew progress; a crewmate who leaves takes their tasks out of the total.
+  // Crew progress; a crewmate who leaves takes their tasks out of the total. The jester's tasks are fake.
   taskBar(): number {
-    const crew = [...this.players.values()].filter(p => !this.saboteurs.has(p.id))
+    const crew = [...this.players.values()].filter(p => !this.saboteurs.has(p.id) && p.role !== 'jester')
     const total = crew.reduce((n, p) => n + p.dealt, 0)
     const left = crew.reduce((n, p) => n + p.todo.size, 0)
     return total ? (total - left) / total : 0
@@ -803,12 +905,11 @@ export class Room {
     const alive = [...this.players.values()].filter(p => p.alive)
     const sabs = alive.filter(p => this.saboteurs.has(p.id)).length
     const meltdown = (this.broken?.kind === 'meltdown' || this.broken?.kind === 'flood') && this.broken.endAt <= now // only the reactor going up (or the valley flooding) wins it: a flare or breach running out kills, and that's all
-    if ((sabs && sabs >= alive.length - sabs) || meltdown) this.winner = 'saboteurs'
-    else if (this.taskBar() === 1 || (this.saboteurs.size && !sabs)) this.winner = 'crew'
+    this.winner ??= (sabs && sabs >= alive.length - sabs) || meltdown ? 'saboteurs' : this.taskBar() === 1 || (this.saboteurs.size && !sabs) ? 'crew' : undefined // already set: the jester, voted out
     if (!this.winner) return false
     this.record(now)
     this.phase = 'over'
-    const done = (id: string) => (q => q && !this.saboteurs.has(id) && { tasks: q.dealt - q.todo.size })(this.players.get(id)) // a chain counts once
+    const done = (id: string) => (q => q && !this.saboteurs.has(id) && q.role !== 'jester' && { tasks: q.dealt - q.todo.size })(this.players.get(id)) // a chain counts once
     if (this.rec) this.replay = { map: this.map, winner: this.winner, step: REPLAY_STEP, players: this.rec.players.map(p => ({ ...p, ...done(p.id) })), frames: this.rec.frames, events: this.rec.events }
     this.rec = undefined
     return true
@@ -849,7 +950,8 @@ export class Room {
     this.preCoolAt = 0
     this.keys.clear()
     this.fxs = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined })
+    this.pings = []
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined, hack: undefined, hackEnd: undefined, exposeAt: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -949,7 +1051,7 @@ export class Room {
         stage: m.stage,
         endIn: Math.max(0, m.endAt - now),
         voted: [...m.votes.keys()],
-        ...(result && { votes: Object.fromEntries(m.votes), ejected: m.ejected, saboteur: this.settings.reveal ? this.saboteurs.has(m.ejected!) : undefined }),
+        ...(result && { votes: Object.fromEntries(m.votes), ejected: m.ejected, saboteur: this.settings.reveal ? this.saboteurs.has(m.ejected!) : undefined, ...(this.players.get(m.ejected!)?.role === 'jester' && { jester: true }) }),
       },
       sabotage: s && { kind: s.kind, ...(s.endAt < Infinity && { endIn: Math.max(0, s.endAt - now) }), ...(s.kind === 'meltdown' && { held: this.held() }), ...(s.room && { room: s.room }), ...(s.done && { done: [...s.done] }) },
       doors: this.doors && { room: this.doors.room, endIn: Math.max(0, this.doors.endAt - now) },
@@ -959,6 +1061,10 @@ export class Room {
       ...(me?.disguise && { disguise: { as: me.disguise.as, endIn: Math.max(0, me.disguise.endAt - now) } }),
       ...(me?.shot && { shot: true }),
       ...(me?.shield !== undefined && { shield: me.shield }),
+      ...(me?.guard !== undefined && me.guard > now && { guardIn: me.guard - now }),
+      ...(me?.role === 'hacker' && { hack: me.hack ?? 0, ...(me.hackEnd !== undefined && { hackIn: Math.max(0, me.hackEnd - now) }) }),
+      ...(this.phase === 'playing' && this.settings.idle && me?.alive && me.exposeAt !== undefined && this.saboteurs.has(viewer) && { exposeIn: Math.max(0, me.exposeAt - now) }),
+      ...(this.phase === 'playing' && this.pings.length && { pings: this.pings.map(({ x, z }) => ({ x, z })) }),
       ...(me?.examined && { examined: true }),
       ...(me?.clue && { clue: me.clue }),
       winner: this.winner,

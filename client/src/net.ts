@@ -124,12 +124,14 @@ export function nearest(x: number, z: number, r: number, ok: (id: string, at: TH
 }
 export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
 
-// Bodies fall where the kill happened and lie there until the next meeting.
-type Corpse = { pivot: THREE.Group; fall: number; y: number; lie: number }
+// Bodies fall where the kill happened and lie there until the next meeting. MARK_MS after one is first seen, a marker
+// floats over it, seen through walls, so a body nobody finds still gets found.
+const MARK_MS = 10_000
+type Corpse = { pivot: THREE.Group; fall: number; y: number; lie: number; at: number; mark: THREE.Sprite }
 const bodies = new Map<string, Corpse>()
-export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body[] {
+export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId, mark: THREE.SpriteMaterial): Body[] {
   const ids = new Set(list.map(b => b.id))
-  for (const [id, b] of bodies) if (!ids.has(id)) scene.remove(b.pivot), bodies.delete(id)
+  for (const [id, b] of bodies) if (!ids.has(id)) scene.remove(b.pivot, b.mark), bodies.delete(id)
   const added = list.filter(b => !bodies.has(b.id))
   for (const b of added) {
     want(b.skin)
@@ -147,8 +149,13 @@ export function syncBodies(scene: THREE.Scene, list: Body[], style: MapId): Body
     c.suited(out)
     const y = grid(MAPS[style]).h(b.x, b.z) ?? 0
     pivot.position.set(b.x, y + 0.9, b.z)
-    scene.add(pivot)
-    bodies.set(b.id, { pivot, fall: 0, y, lie: c.lie })
+    const sign = new THREE.Sprite(mark)
+    sign.position.set(b.x, y + 2.2, b.z)
+    sign.scale.setScalar(0.7)
+    sign.visible = false
+    sign.renderOrder = 1 // over the rest of the see-through things
+    scene.add(pivot, sign)
+    bodies.set(b.id, { pivot, fall: 0, y, lie: c.lie, at: performance.now(), mark: sign })
   }
   return added
 }
@@ -239,7 +246,10 @@ export function updateAvatars(dt: number, t: number) {
     pose(a.c, a.phase, Math.min(a.speed / SPEED, 1) * (air > 0.05 ? 0.3 : 1), t)
     if (g.visible && !out && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.3) // footsteps behind you are the scary part (but five bots about shouldn't be a racket)
   }
+  const now = performance.now()
   for (const b of bodies.values()) {
+    b.mark.visible = now - b.at >= MARK_MS
+    if (b.mark.visible) b.mark.position.y = b.y + 2.2 + Math.sin(t * 3) * 0.1
     if (b.fall >= 1) continue
     b.fall = Math.min(1, b.fall + dt * 2.5)
     const e = b.fall * b.fall // falls faster and faster

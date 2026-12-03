@@ -27,16 +27,23 @@ export const BREACH_MS = 40_000 // the moon: patch the hull before the module's 
 export const AIRLOCKS = 'Airlocks' // the doors sabotage's pseudo-room on maps with airlocks: the lockout
 export const PRINT_CAP = 6000 // boot prints kept per round; past it the oldest go
 export const DISGUISE_MS = 10_000 // a saboteur wears someone else's look this long (it takes a sabotage's cooldown)
-export const TRAIL_MS = 30_000 // the detective reads a body only this soon after the kill
+export const TRAIL_MS = 45_000 // the detective reads a body only this soon after the kill
 // How many names the detective's reading gives (the killer's look among them): more in a bigger room.
-export const suspects = (players: number) => (players >= 6 ? 3 : 2)
+export const suspects = (players: number) => (players >= 8 ? 3 : 2)
+export const GUARD_MS = 10_000 // the medic on guard: a kill on them fails, and they see who tried
+export const GUARD_COOLDOWN = 30_000 // after a guard runs out, before the next
+export const JESTER_FROM = 6 // players: fewer, and a jester leaves too few crew
+export const HACK_MS = 30_000 // the hacker: each task done banks this long on the cameras, watched from anywhere
+export const WARN_MS = 30_000 // a saboteur who hasn't killed past the host's limit is warned this long before everyone sees where they are
+export const LIVE_MS = 3000 // then everyone sees where they are, as they move, this long
+export const PING_MS = 15_000 // and then where they were last, this long
 // wanted 0 = auto (1, or 2 from 7 players). Always fewer than half, and 0 below 3 players, so a solo test round doesn't end instantly.
 export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted || (players >= 7 ? 2 : 1), Math.floor((players - 1) / 2))
 
 // Host settings, picked in the lobby: [label, default, min, max, step, unit]. The server clamps whatever it's sent.
 export const SETTINGS = {
   saboteurs: ['Saboteurs', 0, 0, 3, 1, ''], // 0 = auto
-  killCooldown: ['Kill cooldown', 20, 10, 60, 5, 's'], // the first kill is ready 10 s into the round
+  killCooldown: ['Kill cooldown', 40, 10, 60, 5, 's'], // the first kill is ready 10 s into the round
   killRange: ['Kill range', 2, 1, 3, 0.5, 'm'],
   speed: ['Walk speed', 4, 3, 6, 0.5, 'm/s'],
   tasks: ['Tasks each', 4, 2, 8, 1, ''],
@@ -48,6 +55,9 @@ export const SETTINGS = {
   sheriff: ['Sheriff', 1, 0, 1, 1, ''], // a crewmate with one shot: a saboteur dies, a crewmate costs the sheriff their life
   medic: ['Medic', 1, 0, 1, 1, ''], // a crewmate who shields someone between meetings: it stops one kill
   detective: ['Detective', 1, 0, 1, 1, ''], // a crewmate who reads a fresh body once between meetings: a few names, the killer's look among them
+  jester: ['Jester', 1, 0, 1, 1, ''], // neither side (from JESTER_FROM players): wins alone if voted out
+  hacker: ['Hacker', 1, 0, 1, 1, ''], // a crewmate whose every task banks HACK_MS on the cameras, from anywhere
+  idle: ['Warn idle killer after', 20, 0, 120, 5, 's'], // no kill this long after it's ready: warned, WARN_MS later everyone sees where (0 = off)
   bots: ['Bots', 0, 0, 6, 1, ''], // fill seats at the start: play or practise with fewer people
 } as const
 export type Settings = Record<keyof typeof SETTINGS, number>
@@ -63,7 +73,8 @@ export const PAGE_LEN = 60 // a pager message's most characters
 // flood (Hollowmere): open every sluice before time's up, or the valley floods and the saboteurs win.
 export type Sabotage = 'lights' | 'comms' | 'meltdown' | 'flare' | 'breach' | 'flood'
 export type Death = 'flare' | 'breach' | 'shot' | 'misfire' // not a saboteur's kill: the station, or the sheriff's shot (misfire: the sheriff's own)
-export type Role = 'sheriff' | 'medic' | 'detective' // a crewmate's, if the host has them on
+export type Role = 'sheriff' | 'medic' | 'detective' | 'jester' | 'hacker' // a crewmate's (the jester: on no side), if the host has them on
+export type Winner = 'crew' | 'saboteurs' | 'jester'
 export function shuffle<T>(a: T[]): T[] {
   for (let i = a.length - 1; i > 0; i--) {
     const j = (Math.random() * (i + 1)) | 0
@@ -140,9 +151,14 @@ export interface RoomState {
   disguise?: { as: string; endIn: number } // a saboteur: whose look you're wearing, for how long
   shot?: boolean // the sheriff: your shot is spent
   shield?: string // the medic: who you're shielding ('' = it saved someone; a new one after the next meeting)
+  guardIn?: number // the medic: ms left on guard (killIn: till the next guard)
+  hack?: number // the hacker: ms on the cameras banked
+  hackIn?: number // the hacker: ms left of the watch you're on
+  exposeIn?: number // a living saboteur: ms till everyone's shown where you are, unless you kill first
+  pings?: { x: number; z: number }[] // idle saboteurs shown: where they are (LIVE_MS), then where they were last (PING_MS)
   examined?: boolean // the detective: you've read a body since the last meeting
-  clue?: string[] // the detective: the names your last reading gave, shuffled (one looked like the killer)
-  winner?: 'crew' | 'saboteurs'
+  clue?: string[] // the detective: the names your last reading gave, shuffled (one looked like the killer); the medic: who tried to kill you
+  winner?: Winner
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
   duo?: DuoView // your team task, till it's done
   hunt?: Hunt // a riddle you've read, till you find its cache
@@ -182,6 +198,7 @@ export interface Meeting {
   votes?: Record<string, string> // result: voter -> target id, '' = skip
   ejected?: string // result: who was voted out; none = nobody (tie or skip)
   saboteur?: boolean // result: whether they were a saboteur
+  jester?: boolean // result: they were the jester (always told: it ends the round)
 }
 // air: m off the floor (a moon hop); suit: in a space suit; carry: what they're carrying between two steps of a task
 export type Move = [id: string, x: number, z: number, yaw: number, air: number, suit: 0 | 1, carry: Item | '']
@@ -191,7 +208,7 @@ export type Move = [id: string, x: number, z: number, yaw: number, air: number, 
 // ((round(x * 10) * 2000 + round(z * 10)) * 4 + flags), flags: 1 dead, 2 in a vent.
 export interface Replay {
   map: MapId
-  winner?: 'crew' | 'saboteurs'
+  winner?: Winner
   step: number
   players: { id: string; name: string; color: number; saboteur: boolean; role?: Role; tasks?: number; bot?: boolean }[] // tasks: done (the crew's)
   frames: number[]
@@ -199,11 +216,12 @@ export interface Replay {
 }
 // t: ms of play. kill: a killed b (what 'disguised': in someone else's look); death: b died of `what` (flare/breach);
 // shoot: the sheriff a shot b (what 'hit': a saboteur; 'miss': a crewmate, and a died); shield: the medic's shield saved b
-// from a; vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as
-// b); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody).
+// from a (what 'guard': b is the medic, on guard); vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as
+// b); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody); expose: a sat idle
+// too long, and everyone was shown x,z.
 export interface ReplayEvent {
   t: number
-  kind: 'kill' | 'death' | 'shoot' | 'shield' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
+  kind: 'kill' | 'death' | 'shoot' | 'shield' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject' | 'expose'
   a?: string
   b?: string
   x?: number
@@ -243,6 +261,8 @@ export interface ClientToServer {
   kill: (target: string) => void
   shoot: (target: string) => void // the sheriff
   shield: (target: string) => void // the medic
+  guard: () => void // the medic: on guard for GUARD_MS
+  hack: (on: boolean) => void // the hacker: watch the cameras on what's banked, or stop (the rest stays banked)
   examine: (body: string) => void // the detective
   task: (station: number) => void
   meeting: (body: string | null) => void // report this body, or null = press the emergency button

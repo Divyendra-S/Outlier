@@ -202,7 +202,8 @@
       @keyframes halo { from { transform: scale(0.7); opacity: 0.5; } to { transform: scale(1.5); opacity: 0; } }
       #map .task { fill: var(--warn); stroke: #ffc43d66; stroke-width: 1.4px; }
       #map .fix { fill: var(--bad); stroke: #ff335577; stroke-width: 1.6px; }
-      @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix { animation: ping 1.2s ease-in-out infinite alternate; } }
+      #map .seen { fill: #b04dff; stroke: #b04dff77; stroke-width: 1.8px; }
+      @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix, #map .seen { animation: ping 1.2s ease-in-out infinite alternate; } }
       @keyframes ping { from { stroke-width: 0.2px; } }
       #map p { margin: 7px 1px 0; font-size: 10px; }
       #map.big { right: 50%; top: 50%; transform: translate(50%, -50%); width: min(84vw, calc((94vh - 110px) * var(--aspect, 1.2) + 28px)); padding: 14px; } /* the plan's height fits the screen, whatever the map's shape (--aspect: width / depth, set by showMap) */
@@ -420,7 +421,7 @@
       <div class="act" id="a-use"><kbd>E</kbd>Use</div>
       <div class="act" id="a-report"><kbd>R</kbd>Report</div>
       <div class="act sab" id="a-vent"><kbd>V</kbd>Vent</div>
-      <div class="act sab" id="a-sab"><kbd>F</kbd>Sabotage<b></b></div>
+      <div class="act sab" id="a-sab"><kbd>F</kbd><span>Sabotage</span><b></b></div>
       <div class="act sab" id="a-kill"><kbd>Q</kbd><span>Kill</span><b></b></div>
     </div>
     <div id="compass" hidden><div id="compass-track"></div><div id="compass-deg">0°</div></div>
@@ -531,7 +532,7 @@
         <p id="error" role="alert"></p>
         <footer class="keys">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Shift</kbd> run</span><span><kbd>E</kbd> use</span><span><kbd>R</kbd> report</span>
-          <span><kbd>Q</kbd> kill (sheriff: shoot, medic: shield, detective: examine a body)</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
+          <span><kbd>Q</kbd> kill (sheriff: shoot, medic: shield, detective: examine a body, hacker: cameras)</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage (medic: go on guard)</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
           <small class="credit">Credits: helicopter based on <a href="https://sketchfab.com/3d-models/uh-1-b-with-half-modeled-cockpit-08d48d13e6ac46a6a2d3fcd68db41799" target="_blank" rel="noopener">“UH-1 B with (half modeled cockpit)”</a> by <a href="https://sketchfab.com/TonyWony" target="_blank" rel="noopener">TonyWony</a>, balloon on <a href="https://sketchfab.com/3d-models/hot-air-balloon-zell-am-seekaprun-a71cefe9b7c746c1b2fef86e28c994bf" target="_blank" rel="noopener">“hot air balloon „Zell am See/Kaprun“”</a> by <a href="https://sketchfab.com/haberlerm" target="_blank" rel="noopener">haberlerm</a>, both <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, changed for the game.</small>
         </footer>
       </div>

@@ -100,7 +100,7 @@ setInterval(() => {
   if (!ejecting() || box.hidden) return
   box.hidden = true
   const out = m.ejected && name(m.ejected)
-  splash(out ? `${out} was ejected` : 'No one was ejected', !out ? 'Tie or skipped.' : m.saboteur === undefined ? 'Their role stays secret.' : `${out} was ${m.saboteur ? '' : 'not '}a saboteur.`, m.saboteur ? 'sab' : '', EJECT_MS)
+  splash(out ? `${out} was ejected` : 'No one was ejected', !out ? 'Tie or skipped.' : m.jester ? `${out} was the Jester. That's what they wanted.` : m.saboteur === undefined ? 'Their role stays secret.' : `${out} was ${m.saboteur ? '' : 'not '}a saboteur.`, m.saboteur ? 'sab' : '', EJECT_MS)
 }, 250)
 
 // Render live WebRTC webcams through the VHS filter at ~15 fps while the meeting panel is visible

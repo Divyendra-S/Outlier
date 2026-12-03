@@ -42,12 +42,13 @@ function describe(r: Replay, e: ReplayEvent) {
     case 'kill': return `${name(e.a)} killed ${name(e.b)}${e.what ? ' in disguise' : ''}`
     case 'death': return `${name(e.b)} died in the ${e.what === 'flare' ? 'solar flare' : 'hull breach'}`
     case 'shoot': return e.what === 'hit' ? `${name(e.a)} shot ${name(e.b)}, a saboteur` : `${name(e.a)} shot at ${name(e.b)}, a crewmate, and died for it`
-    case 'shield': return `The medic's shield saved ${name(e.b)} from ${name(e.a)}`
+    case 'shield': return e.what === 'guard' ? `${name(e.b)}, the medic, was on guard: ${name(e.a)}'s kill failed` : `The medic's shield saved ${name(e.b)} from ${name(e.a)}`
     case 'vent': return `${name(e.a)} ${e.what === 'in' ? 'went into a vent' : e.what === 'hop' ? 'crawled to another vent' : 'came out of a vent'}`
     case 'sabotage': return e.what === 'disguise' ? `${name(e.a)} disguised as ${name(e.b)}` : `${name(e.a)} sabotaged ${what(e.what, e.room)}`
     case 'fix': return `${name(e.a)} fixed ${what(e.what, e.room)}`
     case 'meeting': return e.b ? `${name(e.a)} reported ${name(e.b)}'s body` : `${name(e.a)} called an emergency meeting`
     case 'eject': return e.b ? `${name(e.b)} was voted out` : 'Nobody was voted out'
+    case 'expose': return `${name(e.a)} lay low too long, and everyone was shown where`
   }
 }
 
@@ -66,7 +67,9 @@ function awards(r: Replay) {
     if (e.kind === 'meeting') caller = e.a
     if (e.kind === 'eject' && p(e.b)?.saboteur && caller && !p(caller)?.saboteur) add('Sharp Eye', name(caller), `called the meeting that caught ${name(e.b)}`)
     if (e.kind === 'shoot') e.what === 'hit' ? add('Dead Shot', name(e.a), `shot ${name(e.b)}, a saboteur`) : add('Wrong Call', name(e.a), `shot ${name(e.b)}, who was crew`)
-    if (e.kind === 'shield') add('Guardian Angel', name(r.players.find(q => q.role === 'medic')?.id), `shielded ${name(e.b)} from a kill`)
+    if (e.kind === 'eject' && p(e.b)?.role === 'jester') add('Last Laugh', name(e.b), 'got voted out, as planned')
+    if (e.kind === 'shield' && e.what) add('Caught Red-Handed', name(e.b), `was on guard when ${name(e.a)} struck`)
+    else if (e.kind === 'shield') add('Guardian Angel', name(r.players.find(q => q.role === 'medic')?.id), `shielded ${name(e.b)} from a kill`)
   }
   const top = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
   const [killer, k] = top(kills), [fixer, f] = top(fixes)
@@ -128,7 +131,7 @@ function build(r: Replay) {
   const shown = el('span', { className: 'r-clock' })
   const foot = el('span', { className: 'label' })
   const action = el('button', { className: 'btn solid' })
-  const winner = r.winner === 'crew' ? 'Crew win' : r.winner === 'saboteurs' ? 'Saboteurs win' : 'Round over'
+  const winner = r.winner === 'crew' ? 'Crew win' : r.winner === 'saboteurs' ? 'Saboteurs win' : r.winner === 'jester' ? 'Jester wins' : 'Round over'
   box.replaceChildren(
     el('div', { className: 'r-head' }, el('h2', { textContent: `Replay · ${winner}` }), el('p', { className: 'label', textContent: `${m.title} · ${clock(duration)} of play, meetings cut` }),
       el('ul', { className: 'r-awards' }, ...awards(r).map(([title, who, why]) => el('li', {}, el('b', { textContent: title }), el('span', { textContent: who }), el('small', { textContent: why }))))),

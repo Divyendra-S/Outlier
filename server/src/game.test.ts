@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DISGUISE_MS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, HACK_MS, INTRO_MS, JESTER_FROM, LIVE_MS, PING_MS, WARN_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -112,9 +112,11 @@ test('move: put somewhere, what you sent before you heard of it neither moves yo
 })
 
 // A started room with n players; returns it plus one saboteur and the crew ids.
-function game(n: number) {
+// only: the crew roles to deal (the rest off), so a test of one is sure to have it
+function game(n: number, only?: string[]) {
   const r = new Room('ABCD', 1)
   for (let i = 0; i < n; i++) r.join(`p${i}`, `P${i}`, 0)
+  if (only) r.setSettings('p0', Object.fromEntries(['sheriff', 'medic', 'detective', 'hacker', 'jester'].map(k => [k, +only.includes(k)])))
   r.start('p0', 0)
   const sab = [...r.saboteurs][0]
   const crew = [...r.players.keys()].filter(id => !r.saboteurs.has(id))
@@ -306,6 +308,7 @@ test('vents: saboteurs only, hop anywhere, hidden from the living, no kills from
 
 test('sabotage: shared cooldown, one system at a time, doors, fixes, meltdown', () => {
   const { r, sab, crew } = game(5)
+  r.settings.idle = 0 // a long round with no kill: not what's tested here
   const [a, b] = crew
   const P = (id: string) => r.players.get(id)!
   const at = (id: string, i: number) => Object.assign(P(id), { x: FIXES[i].x, z: FIXES[i].z })
@@ -898,7 +901,7 @@ test('visual tasks: seen by everyone when a living crewmate does one; never when
 
 test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the sheriff their life', () => {
   for (const hit of [true, false]) {
-    const { r, sab, crew } = game(5)
+    const { r, sab, crew } = game(5, ['sheriff', 'medic'])
     const P = (id: string) => r.players.get(id)!
     const sheriff = crew.find(id => P(id).role === 'sheriff')!
     const other = crew.find(id => !P(id).role)!
@@ -927,7 +930,7 @@ test('sheriff: one shot in kill range; a saboteur dies, a crewmate costs the she
 })
 
 test('medic: a shield stops one kill (the kill is spent) and all three hear of it; a new one after each meeting', () => {
-  const { r, sab, crew } = game(5)
+  const { r, sab, crew } = game(5, ['medic'])
   const P = (id: string) => r.players.get(id)!
   const medic = crew.find(id => P(id).role === 'medic')!
   const target = crew.find(id => !P(id).role)!
@@ -978,6 +981,7 @@ test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in tim
   const r = new Room('ABCD', 1)
   for (let i = 0; i < 5; i++) r.join(`p${i}`, `P${i}`, 0)
   r.setMap('p0', 'town')
+  r.setSettings('p0', { idle: 0 })
   r.start('p0', 0)
   const sab = [...r.saboteurs][0]
   const a = [...r.players.keys()].find(id => id !== sab)!
@@ -1003,9 +1007,9 @@ test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in tim
   assert.equal(r.winner, 'saboteurs')
 })
 
-test('detective: a fresh body gives 2 names (3 from 6 players), the killer\'s look among them; once between meetings', () => {
-  for (const [n, names] of [[5, 2], [6, 3]]) {
-    const { r, sab, crew } = game(n)
+test('detective: a fresh body gives 2 names (3 from 8 players), the killer\'s look among them; once between meetings', () => {
+  for (const [n, names] of [[5, 2], [8, 3]]) {
+    const { r, sab, crew } = game(n, ['detective'])
     const P = (id: string) => r.players.get(id)!
     const det = crew.find(id => P(id).role === 'detective')!
     const [a, b] = crew.filter(id => !P(id).role)
@@ -1025,7 +1029,7 @@ test('detective: a fresh body gives 2 names (3 from 6 players), the killer\'s lo
 })
 
 test('detective: a cold body reads nothing (and keeps the reading); a disguise fools it', () => {
-  const { r, sab, crew } = game(5)
+  const { r, sab, crew } = game(5, ['detective'])
   const P = (id: string) => r.players.get(id)!
   const det = crew.find(id => P(id).role === 'detective')!
   const [a, b, c] = crew.filter(id => id !== det)
@@ -1038,4 +1042,115 @@ test('detective: a cold body reads nothing (and keeps the reading); a disguise f
   r.kill(sab, c, 20_000 + KILL_COOLDOWN)
   assert.ok(r.examine(det, c, 20_000 + KILL_COOLDOWN))
   assert.ok(r.state(det, 0).clue!.includes(P(b).name), 'whose look the killer wore')
+})
+
+test('medic: on guard a while, a kill on them fails and they learn who tried; then a cooldown', () => {
+  const { r, sab, crew } = game(5, ['medic'])
+  const P = (id: string) => r.players.get(id)!
+  const medic = crew.find(id => P(id).role === 'medic')!
+  for (const id of r.players.keys()) Object.assign(P(id), { x: 10, z: 10 })
+  assert.equal(r.guard(medic, 5000), false, 'not before the first kill would be ready')
+  assert.equal(r.guard(crew.find(id => id !== medic)!, 20_000), false, 'the medic only')
+  assert.ok(r.guard(medic, 20_000))
+  assert.equal(r.state(medic, 21_000).guardIn, GUARD_MS - 1000)
+  assert.equal(r.kill(sab, medic, 21_000), 'Shielded')
+  assert.ok(P(medic).alive)
+  assert.deepEqual(r.state(medic, 21_000).clue, [P(sab).name], 'they saw who')
+  assert.deepEqual(r.notes.map(([to, title]) => [to, title]), [[medic, 'ATTACKED'], [sab, 'BLOCKED']])
+  assert.equal(r.guard(medic, 20_000 + GUARD_MS), false, 'cooling down')
+  assert.ok(r.guard(medic, 20_000 + GUARD_MS + GUARD_COOLDOWN))
+  assert.equal(r.kill(sab, medic, 20_000 + GUARD_MS * 2 + GUARD_COOLDOWN), undefined, 'run out: no guard')
+})
+
+test('jester: from JESTER_FROM players, fake tasks, and wins alone when voted out', () => {
+  assert.ok(![...game(JESTER_FROM - 1).r.players.values()].some(p => p.role === 'jester'))
+  const { r, sab, crew } = game(JESTER_FROM, ['jester'])
+  const P = (id: string) => r.players.get(id)!
+  const jester = crew.find(id => P(id).role === 'jester')!
+  assert.ok(jester)
+  for (const id of crew) if (id !== jester) P(id).todo.clear()
+  assert.equal(r.taskBar(), 1, "the jester's tasks don't count")
+  r.players.get(crew.find(id => id !== jester)!)!.todo.add(0) // the round goes on
+  Object.assign(P(sab), SPAWN)
+  r.callMeeting(sab, null, 20_000)
+  r.tick(20_000 + DISCUSS_MS)
+  for (const id of r.players.keys()) r.vote(id, jester)
+  r.tick(20_000 + DISCUSS_MS)
+  assert.equal(r.state(sab, 0).meeting!.jester, true)
+  assert.ok(r.tick(20_000 + DISCUSS_MS + RESULT_MS))
+  assert.ok(r.checkWin(20_000 + DISCUSS_MS + RESULT_MS))
+  assert.equal(r.winner, 'jester')
+})
+
+test('draw: everyone can be picked, bots too, and the same player rarely twice in a row', () => {
+  const r = new Room('ABCD', 1)
+  for (let i = 0; i < 3; i++) r.join(`p${i}`, `P${i}`, 0)
+  r.setSettings('p0', { bots: 3 })
+  let last = '', again = 0, bots = 0
+  for (let i = 0; i < 300; i++) {
+    r.start('p0', 0)
+    const [s] = r.saboteurs
+    if (s === last) again++
+    if (s.startsWith('bot:')) bots++
+    last = s
+    r.phase = 'over'
+    r.reset()
+  }
+  assert.ok(bots > 0, 'bots are in the draw')
+  assert.ok(again < 300 / 10, `${again} repeats in 300 rounds (flat odds: ~50)`)
+})
+
+test('roles: always one crewmate with none', () => {
+  for (const n of [3, 4, 5, 6, 10]) {
+    const { r, crew } = game(n)
+    assert.ok(crew.some(id => !r.players.get(id)!.role), `${n} players`)
+  }
+})
+
+test('hacker: each task banks time on the cameras; watch it from anywhere, stop and keep the rest', () => {
+  const { r, sab, crew } = game(5, ['hacker'])
+  const P = (id: string) => r.players.get(id)!
+  const h = crew.find(id => P(id).role === 'hacker')!
+  const [a, b] = [...P(h).todo].filter(i => !STATIONS[i].game.match(/key|readout|keypad|riddle/))
+  assert.equal(r.hack(h, true, 20_000), false, 'nothing banked')
+  for (const i of [a, b]) Object.assign(P(h), { x: STATIONS[i].x, z: STATIONS[i].z }), assert.ok(r.task(h, i))
+  assert.equal(r.state(h, 20_000).hack, HACK_MS * 2, 'stacked')
+  assert.ok(r.hack(h, true, 20_000))
+  assert.equal(r.state(h, 25_000).hackIn, HACK_MS * 2 - 5000)
+  assert.ok(r.hack(h, false, 25_000))
+  assert.equal(r.state(h, 25_000).hack, HACK_MS * 2 - 5000, 'the rest kept')
+  assert.ok(r.hack(h, true, 30_000))
+  assert.ok(r.tick(30_000 + HACK_MS * 2 - 5000), 'runs out')
+  assert.deepEqual([r.state(h, 0).hack, r.state(h, 0).hackIn], [0, undefined])
+  assert.equal(r.hack(sab, true, 30_000), false, 'the hacker only')
+})
+
+test('idle saboteur: no kill a while after it is ready, warned, then everyone is shown where they stood', () => {
+  const { r, sab, crew } = game(5, [])
+  const P = (id: string) => r.players.get(id)!
+  const limit = DEFAULTS.idle * 1000 + WARN_MS // after the kill's ready: 10 s in, then the cooldown after each
+  for (const id of r.players.keys()) Object.assign(P(id), { x: 12, z: 13 })
+  assert.equal(r.state(sab, 10_000).exposeIn, limit)
+  assert.equal(r.state(crew[0], 10_000).exposeIn, undefined, 'the saboteur only')
+  assert.ok(r.sabotage(sab, 'lights', undefined, 30_000))
+  assert.equal(r.kill(sab, crew[1], 30_000), undefined)
+  const next = 30_000 + KILL_COOLDOWN + limit
+  r.tick(10_000 + limit)
+  assert.equal(r.pings.length, 0, 'the kill wound it back (a sabotage alone would not have)')
+  r.tick(next)
+  assert.deepEqual(r.state(crew[0], next).pings, [{ x: 12, z: 13 }], 'shown to everyone')
+  assert.equal(r.notes.at(-1)![1], 'EXPOSED')
+  Object.assign(P(sab), { x: 20, z: 13 })
+  assert.equal(r.tick(next + 100), false, 'a few times a second, not every tick')
+  assert.ok(r.tick(next + 250))
+  assert.deepEqual(r.state(crew[0], 0).pings, [{ x: 20, z: 13 }], 'followed, live')
+  Object.assign(P(sab), { x: 25, z: 13 })
+  r.tick(next + LIVE_MS)
+  Object.assign(P(sab), { x: 30, z: 13 })
+  r.tick(next + LIVE_MS + 1000)
+  assert.deepEqual(r.state(crew[0], 0).pings, [{ x: 25, z: 13 }], 'then frozen where they were last')
+  r.tick(next + LIVE_MS + PING_MS - 1)
+  assert.ok(r.pings.length)
+  r.tick(next + LIVE_MS + PING_MS)
+  assert.equal(r.state(crew[0], 0).pings, undefined, 'and gone again')
 })

@@ -132,7 +132,7 @@ export const flipVoice = () =>
 voiceBtn.onclick = flipVoice
 
 // Host settings: sliders for the host, the same sliders locked for everyone else. The server clamps them.
-const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : SETTINGS[k][3] === 1 ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
+const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'idle' && !v ? 'Off' : SETTINGS[k][3] === 1 ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
 const sliders = Object.entries(SETTINGS).map(([k, [label, , min, max, step]]) => {
   const key = k as keyof Settings
   const input = Object.assign(document.createElement('input'), { type: 'range', min: String(min), max: String(max), step: String(step), ariaLabel: label })
