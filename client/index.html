@@ -116,7 +116,19 @@
       .links { display: flex; gap: 22px; flex-wrap: wrap; }
       .devices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; align-items: center; }
       .devices label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
-      .devices select { max-width: 150px; background: #141820; color: var(--ink); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; padding: 4px 6px; font: 500 11px var(--mono); }
+      /* Dropdowns (ui/pick.ts): a button that opens a list, over a hidden <select> */
+      .pick { position: relative; display: inline-block; }
+      .pick > button { display: flex; align-items: center; gap: 10px; min-width: 96px; max-width: 170px; padding: 5px 9px; background: #141820; border: 1px solid #ffffff24; border-radius: 3px; font: 500 11px var(--mono); color: var(--ink); text-align: left; }
+      .pick > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pick > button::after { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 1px 0 auto; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform 0.15s, margin 0.15s, border-color 0.15s; }
+      .pick > button:hover:not(:disabled) { background: #1a1f29; border-color: #ffffff55; }
+      .pick > button[aria-expanded='true'] { border-color: var(--signal); }
+      .pick > button[aria-expanded='true']::after { margin-top: 3px; transform: rotate(-135deg); border-color: var(--signal); }
+      .pick-list { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 1px; min-width: 100%; width: max-content; max-width: 280px; max-height: 220px; overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; padding: 4px; background: #0d1016; border: 1px solid #ffffff24; border-radius: 3px; box-shadow: 0 14px 30px #000000b0; }
+      .pick-list button { position: relative; display: block; width: 100%; padding: 7px 12px 7px 20px; border: 0; border-radius: 2px; background: none; font: 500 11px var(--mono); color: var(--dim); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.1s, color 0.1s; }
+      .pick-list button:hover:not(:disabled), .pick-list button:focus-visible { background: #ffffff10; color: var(--ink); outline: none; }
+      .pick-list button[aria-selected='true'] { color: var(--ink); }
+      .pick-list button[aria-selected='true']::before { content: ''; position: absolute; left: 8px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; background: var(--signal); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
       #settings, #audio-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 22px; margin-bottom: 4px; }
       .set { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 8px; font-size: 11px; color: var(--dim); }
       .set b { color: var(--ink); font-weight: 600; }

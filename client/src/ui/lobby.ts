@@ -6,6 +6,7 @@ import { getAudioVolumes, setAudioVolume, type AudioCategory } from '../sound'
 import { listDevices, setDevices, toggleVoice, voiceOn } from '../voice'
 import { splash } from './hud'
 import { plan } from './minimap'
+import { dropdown } from './pick'
 import { hasReplay, openReplay } from './replay'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -95,6 +96,7 @@ const micSel = $<HTMLSelectElement>('dev-mic')
 const outSel = $<HTMLSelectElement>('dev-out')
 const camSel = $<HTMLSelectElement>('dev-cam')
 const detectBtn = $<HTMLButtonElement>('dev-detect')
+for (const sel of [micSel, outSel, camSel]) dropdown(sel)
 async function refreshDevices() {
   const { mics, outs, cams } = await listDevices()
   const hasLabels = [...mics, ...outs, ...cams].some(d => !!d.label)
@@ -103,7 +105,7 @@ async function refreshDevices() {
     const cur = sel.value
     sel.replaceChildren(
       Object.assign(document.createElement('option'), { value: '', textContent: 'Default' }),
-      ...list.map((d, i) => Object.assign(document.createElement('option'), { value: d.deviceId, textContent: d.label || `${fallback} ${i + 1}` })),
+      ...list.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications').map((d, i) => Object.assign(document.createElement('option'), { value: d.deviceId, textContent: d.label || `${fallback} ${i + 1}` })),
     )
     if ([...sel.options].some(o => o.value === cur)) sel.value = cur
   }
