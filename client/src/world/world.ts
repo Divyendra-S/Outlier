@@ -261,6 +261,10 @@ export function buildWorld(id: MapId) {
   const bodyMark = new THREE.Sprite(new THREE.SpriteMaterial({ map: chevron, color: 0xff3355, fog: false, depthWrite: false, depthTest: false }))
   bodyMark.visible = false
   group.add(bodyMark)
+  // Where an idle saboteur stood when everyone was shown (main.ts): one each, at most three saboteurs.
+  const pingMat = new THREE.SpriteMaterial({ map: chevron, color: 0xb04dff, fog: false, depthWrite: false, depthTest: false })
+  const pings = [0, 1, 2].map(() => Object.assign(new THREE.Sprite(pingMat), { visible: false, renderOrder: 1 }))
+  for (const p of pings) p.scale.setScalar(1.1), group.add(p)
   // Task consoles; main.ts brightens the screens of your own unfinished tasks.
   // The jungle and the town have props for their tasks (a pump, a sluice, a fire pit...), not consoles.
   const themed = id === 'jungle' || id === 'town'
@@ -534,7 +538,7 @@ export function buildWorld(id: MapId) {
   cast(group, false)
   theme.shade?.(group, lights)
 
-  return { group, colliders, bodyMark: bodyMark.material, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, balloon: theme.balloon, cine: theme.cine, post: theme.post, detail: theme.detail ?? (() => {}) }
+  return { group, colliders, bodyMark: bodyMark.material, pings, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, balloon: theme.balloon, cine: theme.cine, post: theme.post, detail: theme.detail ?? (() => {}) }
 }
 
 // Free the GPU side of a world we're leaving.

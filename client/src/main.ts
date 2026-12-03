@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, GUARD_MS, HACK_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, GUARD_MS, HACK_MS, WARN_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
@@ -366,6 +366,8 @@ let disguiseEnd = 0 // a saboteur's disguise wears off
 let guardEnd = 0 // the medic's guard runs out
 let hackEnd = 0 // the hacker's watch runs out
 let hacking = false // the cameras are open on the hacker's bank, not at a monitor
+let exposeEnd = 0 // a saboteur: everyone's shown where you are, unless you kill first
+let warned = false // and it's close: the warning's up
 let doorsAt = 0
 let introEnd = 0 // a story map's opening cutscene: nobody walks till then (skipped or not, or rejoined during it)
 let fixOpen: number | undefined // the fix panel on screen
@@ -523,6 +525,8 @@ function aim() {
     $('scope-ring').classList.toggle('lock', sc.signal > 0.97)
   }
   const sabIn = secsTo(sabReadyAt)
+  const warn = !!exposeEnd && exposeEnd - performance.now() <= WARN_MS
+  if (warn !== warned && (warned = warn)) splash('KILL OR BE SEEN', `Your location will be revealed to everyone if you don't kill in the next ${WARN_MS / 1000}s.`, 'sab', 4000), play('clank')
   act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
   act('a-voice', voiceOn())
   act('a-report', !!report)
@@ -542,6 +546,7 @@ function aim() {
     s?.kind === 'breach' && `HULL BREACH in ${s.room}: patch it in ${secsTo(sabEndAt)}s, or get out (a space suit protects you)`,
     s?.kind === 'flood' && `FLOOD in ${secsTo(sabEndAt)}s: open the sluices at the ${map.fixes.filter(f => f.kind === 'flood').map(f => f.room).join(' and the ')} (${s.done?.length ?? 0}/2)`,
     hacking && `Hacked cameras: ${secsTo(hackEnd)}s left · [Esc] stop and keep the rest`,
+    warned && `Kill in the next ${secsTo(exposeEnd)}s, or your location is revealed to everyone`,
     guardEnd > performance.now() && `On guard (${secsTo(guardEnd)}s): a kill on you fails, and you see who tried`,
     state?.disguise && `Disguised as ${state.players.find(p => p.id === state!.disguise!.as)?.name} (${secsTo(disguiseEnd)}s)`,
     d && (d.room === AIRLOCKS ? `Airlocks sealed (${secsTo(doorsAt)}s)` : `${d.room} doors locked (${secsTo(doorsAt)}s)`),
@@ -994,9 +999,15 @@ socket.on('room', r => {
   disguiseEnd = performance.now() + (r.disguise?.endIn ?? 0)
   guardEnd = performance.now() + (r.guardIn ?? 0)
   hackEnd = performance.now() + (r.hackIn ?? 0)
+  exposeEnd = r.exposeIn === undefined ? 0 : performance.now() + r.exposeIn
   // The hacker's watch: the cameras open when the server starts it, and close when it runs out (a meeting: announce)
   if (r.phase === 'playing' && r.hackIn && !watching) watch('cams'), (hacking = true)
   else if (r.phase === 'playing' && !r.hackIn && hacking) (hacking = false), watching === 'cams' && resume()
+  world.pings.forEach((s, i) => {
+    const p = r.pings?.[i]
+    s.visible = !!p
+    if (p) s.position.set(p.x, (grid(map).h(p.x, p.z) ?? 0) + 2.6, p.z)
+  })
   doorsAt = performance.now() + (r.doors?.endIn ?? 0)
   introEnd = performance.now() + r.introIn
   renderRoom(r)
@@ -1020,7 +1031,7 @@ socket.on('room', r => {
   const hint = (i: number) => todo.has(i) && s !== 'comms' && r.phase === 'playing' && r.hunt?.station !== i // a read riddle: its answer's the way
   for (const c of world.consoles) lit(c, hint(c.userData.station)), (c.userData.marker.visible = hint(c.userData.station))
   for (const c of world.fixes) lit(c, fixes(map.fixes[c.userData.fix], c.userData.fix), 3), (c.userData.marker.visible = fixes(map.fixes[c.userData.fix], c.userData.fix))
-  mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(fixes))
+  mapMarks(map.stations.filter((_, i) => hint(i)), map.fixes.filter(fixes), r.pings)
   const leak = r.phase === 'playing' && s === 'breach' ? r.sabotage?.room : undefined
   for (const [room, mesh] of world.doors) mesh.visible = r.doors?.room === room || leak === room
   player.door = r.doors && doorTrees.get(r.doors.room)

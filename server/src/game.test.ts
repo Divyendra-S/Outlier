@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, HACK_MS, INTRO_MS, JESTER_FROM, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, HACK_MS, INTRO_MS, JESTER_FROM, LIVE_MS, PING_MS, WARN_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -308,6 +308,7 @@ test('vents: saboteurs only, hop anywhere, hidden from the living, no kills from
 
 test('sabotage: shared cooldown, one system at a time, doors, fixes, meltdown', () => {
   const { r, sab, crew } = game(5)
+  r.settings.idle = 0 // a long round with no kill: not what's tested here
   const [a, b] = crew
   const P = (id: string) => r.players.get(id)!
   const at = (id: string, i: number) => Object.assign(P(id), { x: FIXES[i].x, z: FIXES[i].z })
@@ -980,6 +981,7 @@ test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in tim
   const r = new Room('ABCD', 1)
   for (let i = 0; i < 5; i++) r.join(`p${i}`, `P${i}`, 0)
   r.setMap('p0', 'town')
+  r.setSettings('p0', { idle: 0 })
   r.start('p0', 0)
   const sab = [...r.saboteurs][0]
   const a = [...r.players.keys()].find(id => id !== sab)!
@@ -1121,4 +1123,34 @@ test('hacker: each task banks time on the cameras; watch it from anywhere, stop 
   assert.ok(r.tick(30_000 + HACK_MS * 2 - 5000), 'runs out')
   assert.deepEqual([r.state(h, 0).hack, r.state(h, 0).hackIn], [0, undefined])
   assert.equal(r.hack(sab, true, 30_000), false, 'the hacker only')
+})
+
+test('idle saboteur: no kill a while after it is ready, warned, then everyone is shown where they stood', () => {
+  const { r, sab, crew } = game(5, [])
+  const P = (id: string) => r.players.get(id)!
+  const limit = DEFAULTS.idle * 1000 + WARN_MS // after the kill's ready: 10 s in, then the cooldown after each
+  for (const id of r.players.keys()) Object.assign(P(id), { x: 12, z: 13 })
+  assert.equal(r.state(sab, 10_000).exposeIn, limit)
+  assert.equal(r.state(crew[0], 10_000).exposeIn, undefined, 'the saboteur only')
+  assert.ok(r.sabotage(sab, 'lights', undefined, 30_000))
+  assert.equal(r.kill(sab, crew[1], 30_000), undefined)
+  const next = 30_000 + KILL_COOLDOWN + limit
+  r.tick(10_000 + limit)
+  assert.equal(r.pings.length, 0, 'the kill wound it back (a sabotage alone would not have)')
+  r.tick(next)
+  assert.deepEqual(r.state(crew[0], next).pings, [{ x: 12, z: 13 }], 'shown to everyone')
+  assert.equal(r.notes.at(-1)![1], 'EXPOSED')
+  Object.assign(P(sab), { x: 20, z: 13 })
+  assert.equal(r.tick(next + 100), false, 'a few times a second, not every tick')
+  assert.ok(r.tick(next + 250))
+  assert.deepEqual(r.state(crew[0], 0).pings, [{ x: 20, z: 13 }], 'followed, live')
+  Object.assign(P(sab), { x: 25, z: 13 })
+  r.tick(next + LIVE_MS)
+  Object.assign(P(sab), { x: 30, z: 13 })
+  r.tick(next + LIVE_MS + 1000)
+  assert.deepEqual(r.state(crew[0], 0).pings, [{ x: 25, z: 13 }], 'then frozen where they were last')
+  r.tick(next + LIVE_MS + PING_MS - 1)
+  assert.ok(r.pings.length)
+  r.tick(next + LIVE_MS + PING_MS)
+  assert.equal(r.state(crew[0], 0).pings, undefined, 'and gone again')
 })

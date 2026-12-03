@@ -2710,8 +2710,9 @@ export const mapYou = (x: number, z: number, yaw: number) => {
   // The round minimap: slid so you're in its middle, turned so the way you face is up (the CSS in index.html)
   if (radar) mapEl.style.setProperty('--x', x.toFixed(2)), mapEl.style.setProperty('--z', z.toFixed(2)), mapEl.style.setProperty('--yaw', yaw.toFixed(4))
 }
-export function mapMarks(tasks: { x: number; z: number }[], fixes: { x: number; z: number }[]) {
+export function mapMarks(tasks: { x: number; z: number }[], fixes: { x: number; z: number }[], pings: { x: number; z: number }[] = []) {
   marks.replaceChildren(
+    ...pings.map(p => svg('circle', { cx: p.x, cy: p.z, r: 2, class: 'seen' })), // an idle saboteur was here
     ...tasks.map(p => svg('circle', { cx: p.x, cy: p.z, r: 1.1, class: 'task' })),
     ...fixes.map(p => svg('circle', { cx: p.x, cy: p.z, r: 1.3, class: 'fix' })),
   )

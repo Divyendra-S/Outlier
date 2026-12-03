@@ -19,6 +19,8 @@ import {
   MAX_PLAYERS,
   MELTDOWN_MS,
   PAGE_LEN,
+  LIVE_MS,
+  PING_MS,
   PRINT_CAP,
   REACH,
   RESULT_MS,
@@ -26,6 +28,7 @@ import {
   SETTINGS,
   SPRINT,
   TRAIL_MS,
+  WARN_MS,
   pack,
   saboteurCount,
   shuffle,
@@ -87,6 +90,7 @@ interface Player {
   guard?: number // the medic: on guard till this ms timestamp
   hack?: number // the hacker: ms on the cameras banked
   hackEnd?: number // the hacker: watching till this ms timestamp
+  exposeAt?: number // a saboteur: shown to everyone at this ms timestamp, unless they kill first
   dry: number // rounds since they were last a saboteur (the draw favours a long wait)
   plain: number // rounds since they last had a role
 }
@@ -108,6 +112,7 @@ const CHAT_GAP = 500 // ms between one player's chat messages
 const PAGE_GAP = 1200 // ms between one player's pages
 const ENTER_GAP = 1500 // ms between tries at a keypad: no guessing the code
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const LIVE_STEP = 250 // ms between updates of an idle saboteur's live spot (each one a sync for everyone)
 const CLUE_SAMPLE_MS = 200 // 5 Hz movement sampling for overhead CCTV clues
 const CLUE_WINDOW_MS = 30_000 // keep last 30 s of footage
 const CLUE_SKIP_MS = 4_000 // corrupted tape skip duration
@@ -166,6 +171,7 @@ export class Room {
   surgeAt = 0 // undercity: ms timestamp when the 30 s grid surge ends
   preCoolAt = 0 // selene: ms timestamp until pre-cool notice expires
   fxs: { station: number; by: string }[] = [] // visual tasks the crew just finished, for everyone to see (index.ts drains it)
+  pings: { x: number; z: number; endAt: number; live?: { id: string; until: number; at: number } }[] = [] // idle saboteurs shown: followed while live, then where they were last
 
   constructor(
     public code: string,
@@ -340,6 +346,7 @@ export class Room {
       p.todo = new Set([...chain, ...duo, ...shuffle([...single]).slice(0, Math.max(0, this.settings.tasks - chain.length - duo.length))])
       p.dealt = p.todo.size
       p.killAt = this.introAt + FIRST_KILL
+      this.idle(p, now)
     }
     this.sabAt = this.introAt + FIRST_KILL
     this.prints = []
@@ -377,6 +384,7 @@ export class Room {
     if (a.vent !== undefined) return 'In a vent'
     if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
     a.killAt = now + this.settings.killCooldown * 1000
+    this.idle(a, now) // a try counts, even one that's stopped
     // The medic on guard: the kill fails, and the medic sees who tried (whose look: a disguise fools it)
     if (t.guard !== undefined && now < t.guard) {
       const who = this.look(a).name
@@ -470,6 +478,36 @@ export class Room {
     else p.hack = (p.hack ?? 0) + HACK_MS
   }
 
+  // A saboteur's clock: the host's idle limit, counted from when their kill is next ready (or now, if it is), plus the
+  // warning. A kill (even one a shield stops) winds it back.
+  private idle(p: Player, now: number) {
+    p.exposeAt = Math.max(now, p.killAt) + this.settings.idle * 1000 + WARN_MS
+  }
+  // Past it: everyone's shown where they are (not who) for LIVE_MS as they move, then that last spot for PING_MS; then
+  // the clock starts again.
+  private expose(now: number): boolean {
+    const left = this.pings.filter(p => p.endAt > now)
+    let changed = left.length !== this.pings.length
+    this.pings = left
+    for (const g of this.pings) {
+      const p = g.live && this.players.get(g.live.id)
+      if (!g.live) continue
+      const over = now >= g.live.until || !p?.alive
+      if (p && (over || now - g.live.at >= LIVE_STEP) && (p.x !== g.x || p.z !== g.z)) Object.assign(g, { x: p.x, z: p.z }), (g.live.at = now), (changed = true)
+      if (over) g.live = undefined // frozen where they were last
+    }
+    if (this.phase !== 'playing' || !this.settings.idle) return changed
+    for (const p of this.players.values()) {
+      if (!p.alive || !this.saboteurs.has(p.id) || p.exposeAt === undefined || now < p.exposeAt) continue
+      this.pings.push({ x: p.x, z: p.z, endAt: now + LIVE_MS + PING_MS, live: { id: p.id, until: now + LIVE_MS, at: now } })
+      this.notes.push([p.id, 'EXPOSED', `You lay low too long: everyone can see where you are for ${LIVE_MS / 1000}s, then where you were.`])
+      this.log('expose', { a: p.id, x: p.x, z: p.z })
+      this.idle(p, now)
+      changed = true
+    }
+    return changed
+  }
+
   // The station kills (a flare outside, a breached module): a body where they stood, and `killed` sent to them.
   private die(p: Player, cause: Death) {
     p.alive = false
@@ -499,6 +537,7 @@ export class Room {
     this.meeting = { caller: id, body: found?.id, stage: 'discuss', endAt: now + this.settings.discuss * 1000, votes: new Map() }
     this.log('meeting', { a: id, b: found?.id })
     this.bodies = []
+    this.pings = []
     this.trails.clear()
     this.doors = undefined
     if (this.critical) this.broken = undefined // a report stops a meltdown (everyone's seated inside: a flare or a breach too); lights and comms stay broken
@@ -529,7 +568,8 @@ export class Room {
     let worn = false // disguises wearing off, or on someone dead
     for (const p of this.players.values()) if (p.disguise && (now >= p.disguise.endAt || !p.alive)) (p.disguise = undefined), (worn = true)
     for (const p of this.players.values()) if (p.hackEnd !== undefined && now >= p.hackEnd) (p.hackEnd = undefined), (worn = true) // the hacker's watch ran out
-    return this.stages(now) || keys || worn
+    const shown = this.expose(now)
+    return this.stages(now) || keys || worn || shown
   }
   private stages(now: number): boolean {
     this.record(now)
@@ -566,7 +606,7 @@ export class Room {
       this.clues = []
       this.phase = 'playing'
       if (this.rec) this.rec.last = now
-      for (const p of this.players.values()) (p.killAt = now + this.settings.killCooldown * 1000), (p.cam = false)
+      for (const p of this.players.values()) (p.killAt = now + this.settings.killCooldown * 1000), (p.cam = false), this.idle(p, now)
     } else return false
     return true
   }
@@ -910,7 +950,8 @@ export class Room {
     this.preCoolAt = 0
     this.keys.clear()
     this.fxs = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined, hack: undefined, hackEnd: undefined })
+    this.pings = []
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined, hack: undefined, hackEnd: undefined, exposeAt: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -1022,6 +1063,8 @@ export class Room {
       ...(me?.shield !== undefined && { shield: me.shield }),
       ...(me?.guard !== undefined && me.guard > now && { guardIn: me.guard - now }),
       ...(me?.role === 'hacker' && { hack: me.hack ?? 0, ...(me.hackEnd !== undefined && { hackIn: Math.max(0, me.hackEnd - now) }) }),
+      ...(this.phase === 'playing' && this.settings.idle && me?.alive && me.exposeAt !== undefined && this.saboteurs.has(viewer) && { exposeIn: Math.max(0, me.exposeAt - now) }),
+      ...(this.phase === 'playing' && this.pings.length && { pings: this.pings.map(({ x, z }) => ({ x, z })) }),
       ...(me?.examined && { examined: true }),
       ...(me?.clue && { clue: me.clue }),
       winner: this.winner,

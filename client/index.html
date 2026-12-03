@@ -202,7 +202,8 @@
       @keyframes halo { from { transform: scale(0.7); opacity: 0.5; } to { transform: scale(1.5); opacity: 0; } }
       #map .task { fill: var(--warn); stroke: #ffc43d66; stroke-width: 1.4px; }
       #map .fix { fill: var(--bad); stroke: #ff335577; stroke-width: 1.6px; }
-      @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix { animation: ping 1.2s ease-in-out infinite alternate; } }
+      #map .seen { fill: #b04dff; stroke: #b04dff77; stroke-width: 1.8px; }
+      @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix, #map .seen { animation: ping 1.2s ease-in-out infinite alternate; } }
       @keyframes ping { from { stroke-width: 0.2px; } }
       #map p { margin: 7px 1px 0; font-size: 10px; }
       #map.big { right: 50%; top: 50%; transform: translate(50%, -50%); width: min(84vw, calc((94vh - 110px) * var(--aspect, 1.2) + 28px)); padding: 14px; } /* the plan's height fits the screen, whatever the map's shape (--aspect: width / depth, set by showMap) */

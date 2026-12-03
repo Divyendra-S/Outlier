@@ -48,6 +48,7 @@ function describe(r: Replay, e: ReplayEvent) {
     case 'fix': return `${name(e.a)} fixed ${what(e.what, e.room)}`
     case 'meeting': return e.b ? `${name(e.a)} reported ${name(e.b)}'s body` : `${name(e.a)} called an emergency meeting`
     case 'eject': return e.b ? `${name(e.b)} was voted out` : 'Nobody was voted out'
+    case 'expose': return `${name(e.a)} lay low too long, and everyone was shown where`
   }
 }
 

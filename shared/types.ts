@@ -34,6 +34,9 @@ export const GUARD_MS = 10_000 // the medic on guard: a kill on them fails, and 
 export const GUARD_COOLDOWN = 30_000 // after a guard runs out, before the next
 export const JESTER_FROM = 6 // players: fewer, and a jester leaves too few crew
 export const HACK_MS = 30_000 // the hacker: each task done banks this long on the cameras, watched from anywhere
+export const WARN_MS = 30_000 // a saboteur who hasn't killed past the host's limit is warned this long before everyone sees where they are
+export const LIVE_MS = 3000 // then everyone sees where they are, as they move, this long
+export const PING_MS = 15_000 // and then where they were last, this long
 // wanted 0 = auto (1, or 2 from 7 players). Always fewer than half, and 0 below 3 players, so a solo test round doesn't end instantly.
 export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted || (players >= 7 ? 2 : 1), Math.floor((players - 1) / 2))
 
@@ -54,6 +57,7 @@ export const SETTINGS = {
   detective: ['Detective', 1, 0, 1, 1, ''], // a crewmate who reads a fresh body once between meetings: a few names, the killer's look among them
   jester: ['Jester', 1, 0, 1, 1, ''], // neither side (from JESTER_FROM players): wins alone if voted out
   hacker: ['Hacker', 1, 0, 1, 1, ''], // a crewmate whose every task banks HACK_MS on the cameras, from anywhere
+  idle: ['Warn idle killer after', 20, 0, 120, 5, 's'], // no kill this long after it's ready: warned, WARN_MS later everyone sees where (0 = off)
   bots: ['Bots', 0, 0, 6, 1, ''], // fill seats at the start: play or practise with fewer people
 } as const
 export type Settings = Record<keyof typeof SETTINGS, number>
@@ -150,6 +154,8 @@ export interface RoomState {
   guardIn?: number // the medic: ms left on guard (killIn: till the next guard)
   hack?: number // the hacker: ms on the cameras banked
   hackIn?: number // the hacker: ms left of the watch you're on
+  exposeIn?: number // a living saboteur: ms till everyone's shown where you are, unless you kill first
+  pings?: { x: number; z: number }[] // idle saboteurs shown: where they are (LIVE_MS), then where they were last (PING_MS)
   examined?: boolean // the detective: you've read a body since the last meeting
   clue?: string[] // the detective: the names your last reading gave, shuffled (one looked like the killer); the medic: who tried to kill you
   winner?: Winner
@@ -211,10 +217,11 @@ export interface Replay {
 // t: ms of play. kill: a killed b (what 'disguised': in someone else's look); death: b died of `what` (flare/breach);
 // shoot: the sheriff a shot b (what 'hit': a saboteur; 'miss': a crewmate, and a died); shield: the medic's shield saved b
 // from a (what 'guard': b is the medic, on guard); vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as
-// b); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody).
+// b); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody); expose: a sat idle
+// too long, and everyone was shown x,z.
 export interface ReplayEvent {
   t: number
-  kind: 'kill' | 'death' | 'shoot' | 'shield' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject'
+  kind: 'kill' | 'death' | 'shoot' | 'shield' | 'vent' | 'sabotage' | 'fix' | 'meeting' | 'eject' | 'expose'
   a?: string
   b?: string
   x?: number
