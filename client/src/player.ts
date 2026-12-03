@@ -8,7 +8,8 @@ import { SPEED, SPRINT } from '../../shared/types'
 const RADIUS = 0.35
 const EYE = 1.6
 export const GRAVITY = 25 // m/s², a bit more than real: drops feel snappy
-const HOP = 2.2 // m/s up off the regolith: in lunar gravity, a 1.5 m hop that hangs nearly three seconds
+export const JUMP = 5 // m/s up: half a metre, a step's height, so a jump lands nowhere you couldn't walk up to
+export const HOP = 2.2 // m/s up off the regolith: in lunar gravity, a 1.5 m hop that hangs nearly three seconds
 
 const forward = new THREE.Vector3()
 const right = new THREE.Vector3()
@@ -20,7 +21,7 @@ const view = new THREE.Euler(0, 0, 0, 'YXZ')
 // switch for it), so walking with WASD you can't steer with it.
 const TURN = 2.4
 
-// Walking FPP controller; the only jump is a hop outside on the Moon. The floor isn't in the octree: its height comes
+// Walking FPP controller; Space jumps (outside on the Moon, a long hop). The floor isn't in the octree: its height comes
 // from the map (`ground`), so we glide up ramps and steps, and fall off ledges (hopping, you can land up on one). Walls
 // are fenced well over a hop's height. Collisions only ever push us sideways out of walls, ledges and consoles. Ghosts
 // skip collision.
@@ -36,7 +37,7 @@ export class Player {
   breach?: Octree // a breached module's doors, shut to you without a space suit
   ground?: (x: number, z: number) => number | undefined // floor height, if there's floor here
   gravity = GRAVITY // m/s², where you are
-  hop = false // Space hops (outside on the Moon)
+  jump = JUMP // m/s up when Space is pressed (outside on the Moon, a hop)
   vy = 0 // m/s, up
   air = 0 // m your feet are off the floor
   landed = 0 // m/s you came down at, the frame you land (else 0)
@@ -118,9 +119,9 @@ export class Player {
     const feet = this.collider.start.y - RADIUS
     const floor = this.ground?.(this.collider.end.x, this.collider.end.z)
     if (floor !== undefined) {
-      if (this.hop && !this.ghost && this.vy === 0 && feet - floor <= STEP && k.has('Space')) this.vy = HOP // only from the ground
+      if (!this.ghost && this.vy === 0 && feet - floor <= STEP && k.has('Space')) this.vy = this.jump // only from the ground
       // On the ground (vy 0), stick to the floor a step below: walking down a ramp. Off it, rise and fall till the feet
-      // touch down (a hop coming down near the floor mustn't snap the last half metre), or meet a floor rising under them.
+      // touch down (a jump coming down near the floor mustn't snap the last half metre), or meet a floor rising under them.
       const stick = this.ghost || (this.vy <= 0 && (feet <= floor || (this.vy === 0 && feet - floor <= STEP)))
       this.vy = stick ? 0 : this.vy - this.gravity * dt
       const dy = stick ? floor - feet : Math.max(floor - feet, this.vy * dt)

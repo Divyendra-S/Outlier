@@ -200,7 +200,7 @@ export interface Meeting {
   saboteur?: boolean // result: whether they were a saboteur
   jester?: boolean // result: they were the jester (always told: it ends the round)
 }
-// air: m off the floor (a moon hop); suit: in a space suit; carry: what they're carrying between two steps of a task
+// air: m off the floor (a jump or a moon hop); suit: in a space suit; carry: what they're carrying between two steps of a task
 export type Move = [id: string, x: number, z: number, yaw: number, air: number, suit: 0 | 1, carry: Item | '']
 
 // After a round: everyone's path and what happened, for the replay. Only sent once the round is over.

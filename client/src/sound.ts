@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import type { MapId } from '../../shared/maps'
 
-// Every sound is synthesized here at load, but one: the helicopter's turbine, from sounds/ (LICENSE.txt). Positional ones
-// use the listener on the camera.
+// Every sound is synthesized here at load, but two from sounds/ (LICENSE.txt): the helicopter's turbine and the buttons'
+// click. Positional ones use the listener on the camera.
 export const listener = new THREE.AudioListener()
 const ctx = listener.context
 export const audioCtx = ctx
@@ -394,6 +394,16 @@ fetch(new URL('./sounds/engineCircular_000.ogg', import.meta.url))
     for (let i = 0; i < n; i++) o[i] = i < f ? d[i] * Math.sqrt(i / f) + d[n + i] * Math.sqrt(1 - i / f) : d[i]
   })
   .catch(e => console.warn('turbine:', e))
+
+// The buttons' click: Kenney's (sounds/LICENSE.txt), short and soft, fetched at load. A click is what unlocks audio, so
+// it waits for that instead of being skipped: the very first button you press clicks too.
+let tick: AudioBuffer | undefined
+fetch(new URL('./sounds/click1.ogg', import.meta.url))
+  .then(r => r.arrayBuffer())
+  .then(a => ctx.decodeAudioData(a))
+  .then(b => (tick = b))
+  .catch(e => console.warn('click:', e))
+export const uiClick = () => tick && void ctx.resume().then(() => tick && start(tick, 0.35))
 
 // A loop whose pitch and volume the caller rides: the helicopter's rotor spinning up or dying.
 export function engine(s: Sound, volume: number, pitch = 1) {

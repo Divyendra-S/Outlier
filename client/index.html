@@ -116,7 +116,19 @@
       .links { display: flex; gap: 22px; flex-wrap: wrap; }
       .devices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; align-items: center; }
       .devices label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
-      .devices select { max-width: 150px; background: #141820; color: var(--ink); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; padding: 4px 6px; font: 500 11px var(--mono); }
+      /* Dropdowns (ui/pick.ts): a button that opens a list, over a hidden <select> */
+      .pick { position: relative; display: inline-block; }
+      .pick > button { display: flex; align-items: center; gap: 10px; min-width: 96px; max-width: 170px; padding: 5px 9px; background: #141820; border: 1px solid #ffffff24; border-radius: 3px; font: 500 11px var(--mono); color: var(--ink); text-align: left; }
+      .pick > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .pick > button::after { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 1px 0 auto; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform 0.15s, margin 0.15s, border-color 0.15s; }
+      .pick > button:hover:not(:disabled) { background: #1a1f29; border-color: #ffffff55; }
+      .pick > button[aria-expanded='true'] { border-color: var(--signal); }
+      .pick > button[aria-expanded='true']::after { margin-top: 3px; transform: rotate(-135deg); border-color: var(--signal); }
+      .pick-list { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; display: grid; gap: 1px; min-width: 100%; width: max-content; max-width: 280px; max-height: 220px; overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; padding: 4px; background: #0d1016; border: 1px solid #ffffff24; border-radius: 3px; box-shadow: 0 14px 30px #000000b0; }
+      .pick-list button { position: relative; display: block; width: 100%; padding: 7px 12px 7px 20px; border: 0; border-radius: 2px; background: none; font: 500 11px var(--mono); color: var(--dim); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background 0.1s, color 0.1s; }
+      .pick-list button:hover:not(:disabled), .pick-list button:focus-visible { background: #ffffff10; color: var(--ink); outline: none; }
+      .pick-list button[aria-selected='true'] { color: var(--ink); }
+      .pick-list button[aria-selected='true']::before { content: ''; position: absolute; left: 8px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; background: var(--signal); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
       #settings, #audio-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 22px; margin-bottom: 4px; }
       .set { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 4px 8px; font-size: 11px; color: var(--dim); }
       .set b { color: var(--ink); font-weight: 600; }
@@ -184,8 +196,11 @@
       #map .cmp.W { left: 4px; top: 50%; transform: translateY(-50%); }
       #map.big .cmp { font-size: 14px; }
       #map.venting .vent { opacity: 1; }
-      #map.big.venting { pointer-events: auto; } /* in a vent: click a room to go there */
+      #map.big { pointer-events: auto; } /* the mouse is free over it: click to mark a spot (in a vent: a room to go there) */
+      #map.big svg { cursor: crosshair; }
       #map.big.venting svg { cursor: pointer; }
+      #map .flag circle { fill: var(--ok); stroke: #05070b; stroke-width: 0.35px; }
+      #map .flag .ring { fill: #3ddc8433; stroke: var(--ok); stroke-width: 0.45px; }
       #map .pick line { stroke: var(--bad); stroke-width: 0.3px; }
       #map .pick circle { fill: none; stroke: var(--bad); stroke-width: 0.4px; }
       #map .pick .dot { fill: var(--bad); stroke: none; }
@@ -206,6 +221,7 @@
       @media (prefers-reduced-motion: no-preference) { #map .task, #map .fix, #map .seen { animation: ping 1.2s ease-in-out infinite alternate; } }
       @keyframes ping { from { stroke-width: 0.2px; } }
       #map p { margin: 7px 1px 0; font-size: 10px; }
+      #map:not(.big) .mark-key { display: none; }
       #map.big { right: 50%; top: 50%; transform: translate(50%, -50%); width: min(84vw, calc((94vh - 110px) * var(--aspect, 1.2) + 28px)); padding: 14px; } /* the plan's height fits the screen, whatever the map's shape (--aspect: width / depth, set by showMap) */
       #map.big text { font-size: 1.85px; fill: #fff; }
       .sheets { position: relative; }
@@ -213,18 +229,18 @@
       /* The round minimap (the jungle, for now): centred on you and turned so the way you face is up, fading out
          toward its rim, with the places' names kept upright and N E S W riding round it. --x, --z (m) and --yaw (rad) are set as you move, --W, --D (m) and --k
          (px per m) by showMap. */
-      #map.radar:not(.big) { width: 236px; padding: 0; background: none; border: 0; }
+      #map.radar:not(.big) { width: 300px; padding: 0; background: none; border: 0; }
       #map.radar:not(.big) .map-head { display: none; }
-      #map.radar:not(.big) #map-plan { height: 236px; border: 0; background: none; overflow: visible; }
+      #map.radar:not(.big) #map-plan { height: 300px; border: 0; background: none; overflow: visible; }
       /* solid in the middle, then an eased fade to nothing at the rim: no edge, no ring */
       #map.radar:not(.big) .sheets { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; -webkit-mask-image: radial-gradient(closest-side, #000 52%, #000000e0 62%, #000000a6 72%, #0000005c 82%, #0000001f 91%, #0000 100%); mask-image: radial-gradient(closest-side, #000 52%, #000000e0 62%, #000000a6 72%, #0000005c 82%, #0000001f 91%, #0000 100%); }
       #map.radar:not(.big) .sheets svg { position: absolute; left: 50%; top: 50%; width: calc(var(--W) * var(--k)); height: calc(var(--D) * var(--k)); overflow: visible; transform-origin: 0 0; transform: rotate(calc(var(--yaw, 0) * 1rad)) translate(calc(var(--x, 0) * var(--k) * -1), calc(var(--z, 0) * var(--k) * -1)); }
       #map.radar:not(.big) .sheets svg:first-child { will-change: transform; } /* the plan is drawn once, then only moved */
       #map.radar:not(.big) .vig { display: none; }
-      #map.radar:not(.big) text { font-size: 2.15px; letter-spacing: 0.08em; stroke-width: 0.75px; }
+      #map.radar:not(.big) text { font-size: 3.2px; letter-spacing: 0.08em; stroke-width: 1.1px; } /* names in m: bigger as the minimap's zoomed out (RADAR_K) */
       #map.radar:not(.big) .spin { transform: rotate(calc(var(--yaw, 0) * -1rad)); } /* the names stay upright as the map turns */
-      #map.radar:not(.big) .cmp { --a: 0deg; z-index: 1; inset: auto; left: 50%; top: 50%; font-size: 9px; color: #f1efe9b3; text-shadow: 0 0 3px #000, 0 0 6px #000; transform: translate(-50%, -50%) rotate(calc(var(--yaw, 0) * 1rad + var(--a))) translateY(-109px) rotate(calc(var(--yaw, 0) * -1rad - var(--a))); }
-      #map.radar:not(.big) .cmp.N { font-size: 11px; color: var(--warn); }
+      #map.radar:not(.big) .cmp { --a: 0deg; z-index: 1; inset: auto; left: 50%; top: 50%; font-size: 10px; color: #f1efe9b3; text-shadow: 0 0 3px #000, 0 0 6px #000; transform: translate(-50%, -50%) rotate(calc(var(--yaw, 0) * 1rad + var(--a))) translateY(-139px) rotate(calc(var(--yaw, 0) * -1rad - var(--a))); }
+      #map.radar:not(.big) .cmp.N { font-size: 12px; color: var(--warn); }
       #map.radar:not(.big) .cmp.N::before { display: none; }
       #map.radar:not(.big) .cmp.E { --a: 90deg; }
       #map.radar:not(.big) .cmp.S { --a: 180deg; }
@@ -246,6 +262,12 @@
       .c-tick.major { height: 8px; background: rgba(255,255,255,0.6); }
       .c-lbl { position: absolute; bottom: 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: rgba(255,255,255,0.78); text-shadow: 0 1px 3px #000; white-space: nowrap; }
       .c-lbl.card { color: var(--warn); font-size: 12px; }
+      #compass-flag { position: absolute; left: -5px; top: 29px; width: 10px; height: 10px; z-index: 3; background: var(--ok); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); } /* main.ts slides it along */
+      /* The spot marked on the map, on screen: a pin over it with how far (main.ts moves it) */
+      #waypoint { position: fixed; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; margin: -11px 0 0 -30px; width: 60px; pointer-events: none; }
+      #waypoint i { width: 12px; height: 12px; border: 2px solid var(--ok); background: #3ddc8440; rotate: 45deg; box-shadow: 0 0 6px #000; }
+      #waypoint span { font: 700 11px var(--mono); color: var(--ok); text-shadow: 0 1px 2px #000, 0 0 4px #000; font-variant-numeric: tabular-nums; }
+      #waypoint.edge { opacity: 0.75; }
       #compass-deg { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: var(--ink); background: rgba(10,12,16,0.72); border: 1px solid rgba(255,255,255,0.14); padding: 0 6px; border-radius: 2px; line-height: 15px; font-variant-numeric: tabular-nums; }
       body.alarm::before { content: ''; position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 180px #ff3355bb; }
       @media (prefers-reduced-motion: no-preference) { body.alarm::before { animation: alarm 1s ease-in-out infinite alternate; } }
@@ -277,7 +299,7 @@
       #cinema { position: fixed; inset: 0; display: none; pointer-events: none; border-block: 9vh solid #000; }
       #cinema small { position: absolute; right: 16px; bottom: calc(12px - 9vh); color: var(--dim); font-size: 11px; letter-spacing: 0.06em; }
       body.cinema #cinema { display: block; }
-      body.cinema :is(#hud, #map, #actions, #prompt, #crosshair, #alert, #compass) { visibility: hidden; }
+      body.cinema :is(#hud, #map, #actions, #prompt, #crosshair, #alert, #compass, #waypoint) { visibility: hidden; }
       /* The ending's title: low in the frame, clear of the helicopter */
       body.cinema #splash { place-content: end start; padding: 0 4vw 12vh; text-align: left; background: linear-gradient(0deg, transparent 9vh, #000000b0 9vh, transparent 34vh); }
       body.cinema #splash h1 { font-size: clamp(40px, 6vw, 88px); }
@@ -305,7 +327,7 @@
       #cams.off div::before { content: 'No signal · comms down'; color: var(--dim); animation: none; }
       #game:has(.admin) { width: auto; height: auto; }
       #game svg.admin { position: static; width: min(72vw, 120vh, 760px); height: auto; }
-      body:has(#cams:not([hidden])) :is(#hud, #map, #actions, #prompt, #crosshair, #compass) { visibility: hidden; }
+      body:has(#cams:not([hidden])) :is(#hud, #map, #actions, #prompt, #crosshair, #compass, #waypoint) { visibility: hidden; }
       .admin text { font: 800 2.4px var(--display); letter-spacing: 0.04em; text-transform: uppercase; fill: #fff; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000a; stroke-width: 0.5px; }
       .admin g circle { fill: var(--ok); stroke: #000; stroke-width: 0.3px; }
 
@@ -414,7 +436,7 @@
     <div id="map" class="panel" hidden>
       <div class="map-head"><span id="map-name" class="label"></span><span class="label">FLOOR PLAN</span></div>
       <div id="map-plan"></div>
-      <p class="label"><kbd>Tab</kbd> map · <span style="color: var(--warn)">●</span> tasks · <span style="color: var(--accent)">●</span> cams</p>
+      <p class="label"><kbd>Tab</kbd> map<span class="mark-key"> · click to mark a spot</span> · <span style="color: var(--warn)">●</span> tasks · <span style="color: var(--accent)">●</span> cams</p>
     </div>
     <div id="actions" hidden>
       <div class="act" id="a-voice"><kbd>T</kbd>Voice</div>
@@ -424,7 +446,8 @@
       <div class="act sab" id="a-sab"><kbd>F</kbd><span>Sabotage</span><b></b></div>
       <div class="act sab" id="a-kill"><kbd>Q</kbd><span>Kill</span><b></b></div>
     </div>
-    <div id="compass" hidden><div id="compass-track"></div><div id="compass-deg">0°</div></div>
+    <div id="compass" hidden><div id="compass-track"></div><div id="compass-flag" hidden></div><div id="compass-deg">0°</div></div>
+    <div id="waypoint" hidden><i></i><span></span></div>
     <div id="alert" hidden></div>
     <div id="scope" aria-hidden="true"><div id="scope-ring"></div><div id="scope-meter"><span id="scope-label"></span><progress id="scope-signal" max="1" value="0" aria-label="Signal"></progress><progress id="scope-lock" max="1" value="0" aria-label="Lock"></progress></div></div>
     <div id="pager" class="panel" hidden>
@@ -532,7 +555,7 @@
         <p id="error" role="alert"></p>
         <footer class="keys">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Shift</kbd> run</span><span><kbd>E</kbd> use</span><span><kbd>R</kbd> report</span>
-          <span><kbd>Q</kbd> kill (sheriff: shoot, medic: shield, detective: examine a body, hacker: cameras)</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage (medic: go on guard)</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> hop (on the Moon)</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
+          <span><kbd>Q</kbd> kill (sheriff: shoot, medic: shield, detective: examine a body, hacker: cameras)</span><span><kbd>V</kbd> vent</span><span><kbd>F</kbd> sabotage (medic: go on guard)</span><span><kbd>Tab</kbd> map</span><span><kbd>Space</kbd> jump</span><span><kbd>T</kbd> voice</span><span><kbd>M</kbd> mute</span><span><kbd>Esc</kbd> free mouse</span>
           <small class="credit">Credits: helicopter based on <a href="https://sketchfab.com/3d-models/uh-1-b-with-half-modeled-cockpit-08d48d13e6ac46a6a2d3fcd68db41799" target="_blank" rel="noopener">“UH-1 B with (half modeled cockpit)”</a> by <a href="https://sketchfab.com/TonyWony" target="_blank" rel="noopener">TonyWony</a>, balloon on <a href="https://sketchfab.com/3d-models/hot-air-balloon-zell-am-seekaprun-a71cefe9b7c746c1b2fef86e28c994bf" target="_blank" rel="noopener">“hot air balloon „Zell am See/Kaprun“”</a> by <a href="https://sketchfab.com/haberlerm" target="_blank" rel="noopener">haberlerm</a>, both <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, changed for the game.</small>
         </footer>
       </div>

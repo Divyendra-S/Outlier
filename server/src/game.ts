@@ -71,7 +71,7 @@ interface Player {
   vent?: number // hiding in this vent (saboteurs)
   voice: boolean // voice chat on
   cam: boolean // webcam on (VHS video meet)
-  air: number // m off the floor, mid-hop (only for drawing them: the server keeps to the map's floor)
+  air: number // m off the floor, mid-jump (only for drawing them: the server keeps to the map's floor)
   suit: boolean // wearing a space suit (the moon); also only for drawing them. ponytail: trusted from the client, so a
   // hacked one survives a hull breach; check suits on the server (racks, airlocks) if that ever matters
   dealt: number // tasks dealt this round (a chain counts once): the task bar's share
@@ -139,7 +139,7 @@ function draw(ids: string[], waited: (id: string) => number, n: number) {
 export class Room {
   hostId = ''
   phase: RoomState['phase'] = 'lobby'
-  map: MapId = 'cyberpunk'
+  map: MapId = 'town' // Hollowmere till the host picks another
   players = new Map<string, Player>()
   saboteurs = new Set<string>() // kept after they leave, so "every saboteur is gone" is checkable
   bodies: Body[] = []
