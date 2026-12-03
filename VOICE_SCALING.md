@@ -4,9 +4,11 @@
 Right now, Outlier uses a **WebRTC P2P Mesh** in [`client/src/voice.ts`](client/src/voice.ts), with signaling relayed through Socket.IO in [`server/src/index.ts`](server/src/index.ts).
 
 What we fixed to stabilize 4–10 player rooms without adding an SFU server:
-1. **Polite-peer glare handling:** Prevents offer collisions when multiple players toggle mic or meeting webcams simultaneously (`makingOffer` / `ignoreOffer`, lower player ID is polite).
-2. **ICE restart on failure:** `pc.restartIce()` on `iceConnectionState === 'failed'`.
-3. **Optional TURN relay:** Supports `VITE_TURN_URL`, `VITE_TURN_USER`, and `VITE_TURN_PASS` environment variables so players behind strict/symmetric NATs or mobile hotspots can connect.
+1. **Everyone is on a call with everyone:** every pair in the room is connected from the moment they're both in it, whether they talk or not. Mic, speaker, distance, ghosts and the radios only change what's sent and how loud it plays, so two players can no longer disagree about whether they should be connected.
+2. **No handshake after the first:** each call opens one audio and one video channel up front; turning the mic or meeting webcam on or off only swaps the track (`replaceTrack`). Glare is still handled the polite-peer way (`makingOffer` / `ignoreOffer`, lower player ID is polite) for anything unexpected.
+3. **Broken calls mend themselves:** each call has an id (`sid`) both ends tag their signals with. A call that fails, isn't connected within 15 s, or stays disconnected for 6 s is hung up on both ends (`bye`) and the lower ID calls again; a fresh offer replaces a stale call instead of being turned down; the higher ID rings the lower one if it hasn't been called for 5 s.
+4. **Debugging:** `voice()` in the browser console lists each call, its state, its route (`relay` means it goes through TURN) and how much audio has arrived.
+5. **Optional TURN relay:** Supports `VITE_TURN_URL`, `VITE_TURN_USER`, and `VITE_TURN_PASS` environment variables so players behind strict/symmetric NATs or mobile hotspots can connect.
 
 ---
 

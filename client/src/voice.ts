@@ -26,20 +26,32 @@ const RANGE = 9 // m
 // WebRTC stream to Web Audio while a media element plays it), band-limited and clipped, with a level gate to hear
 // when they start and stop talking. Made the first time it's needed.
 type Radio = { level: AnalyserNode; voice: GainNode; open: boolean; quiet: number; buf: Float32Array<ArrayBuffer> }
+// Everyone in the room is on a call with everyone else, whether they talk or not: mic, speaker and distance only set what's
+// sent and how loud it plays. Each call carries one audio and one video channel from the start, so turning the mic or cam
+// on later only swaps the track, never a new handshake. The lower id calls; a call that breaks is hung up on both ends
+// and the lower id calls again.
 type Peer = {
   pc: RTCPeerConnection
+  sid: string // this call's id: both ends tag their signals with it, so a stale call is told from a fresh one
   audio: HTMLAudioElement
   videoStream?: MediaStream
-  videoSender?: RTCRtpSender
   chain: Promise<unknown>
   makingOffer: boolean
   ignoreOffer: boolean
+  born: number
+  deadline: number // hang up if it isn't connected by then (0: it is)
   radio?: Radio
   on: boolean // on the suit radio
 }
 const peers = new Map<string, Peer>()
+const want = new Set<string>()
+const retry = new Map<string, number>() // the lower id calls them again no sooner than this
+const lonely = new Map<string, number>() // since when the lower id hasn't called us
+let room: RoomState | undefined
+let housekeep = 0
 let myId = ''
 let mic: MediaStream | undefined
+let asking: Promise<MediaStream> | undefined
 let camStream: MediaStream | undefined
 let globalVoice = false // [T] mic toggle (independent of speaker & Jungle radio)
 let speakerOn = true // incoming voice speaker toggle (like BGMI: hear even with mic off)
@@ -53,6 +65,14 @@ export const toggleSpeaker = () => (speakerOn = !speakerOn)
 export const camOn = () => !!camStream
 export const getLocalVideo = () => camStream
 export const getRemoteVideo = (id: string) => peers.get(id)?.videoStream
+
+const micTrack = () => mic?.getAudioTracks()[0] ?? null
+const camTrack = () => camStream?.getVideoTracks()[0] ?? null
+const send = (kind: 'audio' | 'video', track: MediaStreamTrack | null) => {
+  for (const p of peers.values())
+    for (const t of p.pc.getTransceivers()) if (t.receiver.track.kind === kind) t.sender.replaceTrack(track).catch(() => {})
+}
+const who = (id: string) => room?.players.find(p => p.id === id)?.name ?? id
 
 export async function listDevices() {
   if (!navigator.mediaDevices?.enumerateDevices) return { mics: [], outs: [], cams: [] }
@@ -69,14 +89,9 @@ export async function setDevices(next: { micId?: string; camId?: string; outId?:
     micId = next.micId
     if (mic) {
       const fresh = await navigator.mediaDevices.getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-      const track = fresh.getAudioTracks()[0]
       for (const t of mic.getTracks()) t.stop()
       mic = fresh
-      if (track) for (const [id, p] of peers) {
-        const sender = p.pc.getSenders().find(s => s.track?.kind === 'audio')
-        if (sender) await sender.replaceTrack(track)
-        else (p.pc.addTrack(track, mic), renegotiate(id, p))
-      }
+      send('audio', micTrack())
     }
   }
   if (next.camId !== undefined && next.camId !== camId) {
@@ -92,23 +107,13 @@ export async function setDevices(next: { micId?: string; camId?: string; outId?:
   }
 }
 
-async function acquireMic() {
-  if (mic) return mic
-  mic = await navigator.mediaDevices.getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-  const track = mic.getAudioTracks()[0]
-  if (track) {
-    for (const [id, p] of peers) {
-      const tr = p.pc.getTransceivers().find(t => t.receiver.track?.kind === 'audio')
-      if (tr) {
-        tr.direction = 'sendrecv'
-        await tr.sender.replaceTrack(track)
-      } else {
-        p.pc.addTrack(track, mic)
-      }
-      renegotiate(id, p)
-    }
-  }
-  return mic
+function acquireMic() {
+  return (asking ??= navigator.mediaDevices
+    .getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    .then(
+      m => ((mic = m), send('audio', micTrack()), m),
+      e => ((asking = undefined), Promise.reject(e)), // refused: ask again next time
+    ))
 }
 
 export async function ensureRadioMic() {
@@ -133,14 +138,7 @@ export async function toggleCam() {
       video: { ...(camId && { deviceId: { exact: camId } }), width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 } },
       audio: false,
     })
-    const track = camStream.getVideoTracks()[0]
-    for (const [id, p] of peers) {
-      if (p.videoSender) await p.videoSender.replaceTrack(track)
-      else {
-        p.videoSender = p.pc.addTrack(track, camStream)
-        renegotiate(id, p)
-      }
-    }
+    send('video', camTrack())
   }
   socket.emit('cam', !!camStream)
 }
@@ -155,52 +153,57 @@ function stopCamStream() {
   if (!camStream) return
   for (const t of camStream.getTracks()) t.stop()
   camStream = undefined
-  for (const p of peers.values()) {
-    if (p.videoSender) p.videoSender.replaceTrack(null).catch(() => {})
-  }
+  send('video', null)
 }
 
-function renegotiate(id: string, p: Peer) {
-  queue(p, async () => {
-    if (p.pc.signalingState !== 'stable') return
-    p.makingOffer = true
-    try {
-      await p.pc.setLocalDescription()
-      socket.emit('signal', id, { sdp: p.pc.localDescription!.toJSON() })
-    } finally {
-      p.makingOffer = false
-    }
-  })
-}
-
-function peer(id: string): Peer {
-  let p = peers.get(id)
-  if (p) return p
+// caller: we're the lower id, so we open the channels and make the offer; the other end fills its side in on answering.
+function peer(id: string, sid: string, caller: boolean): Peer {
   const pc = new RTCPeerConnection({ iceServers: ICE })
   const audio = new Audio() // a media element (not Web Audio), so the browser's echo cancellation works on speakers
   audio.autoplay = true
   if (outId) (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(outId).catch(() => {})
-  p = { pc, audio, chain: Promise.resolve(), makingOffer: false, ignoreOffer: false, on: false }
+  const now = performance.now()
+  const p: Peer = { pc, sid, audio, chain: Promise.resolve(), makingOffer: false, ignoreOffer: false, born: now, deadline: now + 15_000, on: false }
   pc.ontrack = e => {
     const stream = e.streams[0] ?? new MediaStream([e.track])
     if (e.track.kind === 'audio') {
-      p!.audio.srcObject = stream
-      void p!.audio.play().catch(() => {})
-      p!.radio?.voice.disconnect() // a new stream: plug the radio into it afresh
-      p!.radio = undefined
-    } else if (e.track.kind === 'video') p!.videoStream = stream
+      p.audio.srcObject = stream
+      void p.audio.play().catch(() => {})
+      p.radio?.voice.disconnect() // a new stream: plug the radio into it afresh
+      p.radio = undefined
+    } else if (e.track.kind === 'video') p.videoStream = stream
   }
-  pc.onicecandidate = e => e.candidate && socket.emit('signal', id, { candidate: e.candidate.toJSON() })
-  pc.oniceconnectionstatechange = () => pc.iceConnectionState === 'failed' && pc.restartIce?.()
-  pc.onconnectionstatechange = () => pc.connectionState === 'failed' && drop(id) // the lower id calls again on the next update
-  if (mic) for (const t of mic.getTracks()) pc.addTrack(t, mic)
-  else pc.addTransceiver('audio', { direction: 'recvonly' })
-  if (camStream) {
-    const vt = camStream.getVideoTracks()[0]
-    if (vt) p.videoSender = pc.addTrack(vt, camStream)
+  pc.onicecandidate = e => e.candidate && socket.emit('signal', id, { sid, candidate: e.candidate.toJSON() })
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState
+    if (peers.get(id) !== p) return
+    console.info('[voice]', who(id), s)
+    p.deadline = s === 'connected' ? 0 : s === 'disconnected' ? performance.now() + 6_000 : p.deadline // a blip often mends itself
+    if (s === 'failed') hangUp(id)
   }
+  pc.onnegotiationneeded = () =>
+    queue(p, async () => {
+      if (pc.signalingState !== 'stable') return // asked again once it is
+      p.makingOffer = true
+      try {
+        await pc.setLocalDescription()
+        socket.emit('signal', id, { sid, sdp: pc.localDescription!.toJSON() })
+      } finally {
+        p.makingOffer = false
+      }
+    })
   peers.set(id, p)
+  if (caller) pc.addTransceiver(micTrack() ?? 'audio', { direction: 'sendrecv' }), pc.addTransceiver(camTrack() ?? 'video', { direction: 'sendrecv' })
   return p
+}
+
+// Give up on a call that broke, and tell them, so both ends start clean and the lower id calls again.
+function hangUp(id: string) {
+  const p = peers.get(id)
+  if (!p) return
+  socket.emit('signal', id, { sid: p.sid, bye: true })
+  drop(id)
+  retry.set(id, performance.now() + 2_000)
 }
 
 function drop(id: string) {
@@ -267,56 +270,120 @@ setInterval(() => {
 }, 50)
 
 // Signals are handled one at a time per peer, in order: a candidate must not land before its offer.
-const queue = (p: Peer, f: () => Promise<unknown>) => (p.chain = p.chain.then(f).catch(() => {}))
+const queue = (p: Peer, f: () => Promise<unknown>) => (p.chain = p.chain.then(f).catch(e => console.warn('[voice]', e)))
 
+type Signal = { sid?: string; sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit; bye?: boolean; ring?: boolean }
 socket.on('signal', (from, data) => {
   if (typeof data !== 'object' || !data) return
-  const { sdp, candidate } = data as { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
-  const p = peer(from)
-  queue(p, async () => {
+  const { sid, sdp, candidate, bye, ring } = data as Signal
+  let p = peers.get(from)
+  if (ring) {
+    // They have no call with us, so whatever we hold is stale (unless we only just rang them): call afresh.
+    if (!p || performance.now() - p.born > 3_000) drop(from), retry.delete(from)
+    return
+  }
+  if (typeof sid !== 'string') return
+  if (p && p.sid !== sid) {
+    if (sdp?.type !== 'offer') return // the tail of a call that's over
+    drop(from) // they're calling afresh: ours is stale (it would turn their new offer down)
+    p = undefined
+  }
+  if (bye) return void (p && (drop(from), retry.set(from, performance.now() + 500)))
+  if (!p) {
+    if (sdp?.type !== 'offer') return
+    p = peer(from, sid, false)
+  }
+  const q = p
+  queue(q, async () => {
     if (candidate) {
-      if (!p.ignoreOffer) await p.pc.addIceCandidate(candidate)
+      try {
+        await q.pc.addIceCandidate(candidate)
+      } catch (e) {
+        if (!q.ignoreOffer) throw e
+      }
       return
     }
     if (!sdp) return
     const polite = myId < from
-    const offerCollision = sdp.type === 'offer' && (p.makingOffer || p.pc.signalingState !== 'stable')
-    p.ignoreOffer = !polite && offerCollision
-    if (p.ignoreOffer) return
-    await p.pc.setRemoteDescription(sdp)
-    if (sdp.type !== 'offer') return
-    await p.pc.setLocalDescription()
-    socket.emit('signal', from, { sdp: p.pc.localDescription!.toJSON() })
+    const offerCollision = sdp.type === 'offer' && (q.makingOffer || q.pc.signalingState !== 'stable')
+    q.ignoreOffer = !polite && offerCollision
+    if (q.ignoreOffer) return
+    try {
+      await q.pc.setRemoteDescription(sdp)
+      if (sdp.type !== 'offer') return
+      // Their offer opened our channels: send down them whatever we have.
+      for (const t of q.pc.getTransceivers())
+        if (t.direction === 'recvonly') (t.direction = 'sendrecv'), await t.sender.replaceTrack(t.receiver.track.kind === 'audio' ? micTrack() : camTrack())
+      await q.pc.setLocalDescription()
+      socket.emit('signal', from, { sid, sdp: q.pc.localDescription!.toJSON() })
+    } catch (e) {
+      console.warn('[voice]', who(from), e)
+      if (peers.get(from) === q) hangUp(from)
+    }
   })
 })
 
-// A few times a second: call whoever turned voice or meeting cam on (the lower id calls, so two never call each other),
-// hang up on whoever turned it off, and set each voice's volume. suit: you're in a space suit (so on the radio).
+// For testers: type voice() in the browser console to see each call, its route (host/srflx: direct, relay: through
+// TURN) and whether sound is arriving. Wanted calls with no row are ones not set up yet.
+Object.assign(window, {
+  voice: async () => {
+    const kind = (stats: RTCStatsReport, id?: string) => (id && stats.get(id)?.candidateType) || '?'
+    const rows: Record<string, unknown>[] = []
+    for (const [id, p] of peers) {
+      const stats = await p.pc.getStats()
+      let pair: RTCIceCandidatePairStats | undefined
+      let heard = 0
+      stats.forEach(s => {
+        if (s.type === 'transport' && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId)
+        if (s.type === 'candidate-pair' && !pair && (s.selected || (s.nominated && s.state === 'succeeded'))) pair = s
+        if (s.type === 'inbound-rtp' && s.kind === 'audio') heard = s.bytesReceived ?? 0
+      })
+      rows.push({
+        name: who(id),
+        call: p.pc.connectionState,
+        ice: p.pc.iceConnectionState,
+        route: pair ? `${kind(stats, pair.localCandidateId)} → ${kind(stats, pair.remoteCandidateId)}` : '-',
+        'audio in kB': Math.round(heard / 1000),
+        volume: +p.audio.volume.toFixed(2),
+        'their mic': !!room?.players.find(o => o.id === id)?.voice,
+      })
+    }
+    console.table(rows)
+    const missing = [...want].filter(id => !peers.has(id)).map(who)
+    if (missing.length) console.info('[voice] no call yet with', missing.join(', '))
+    console.info('[voice] my mic', globalVoice ? 'on' : 'off', '· speaker', speakerOn ? 'on' : 'off', '· TURN', ICE.length > 1 ? 'set' : 'none')
+  },
+})
+
+// Every frame: be on a call with everyone in the room (the lower id calls, so two never call each other), mend broken
+// calls, and set each voice's volume. suit: you're in a space suit (so on the radio).
 export function updateVoice(r: RoomState | undefined, x: number, z: number, suit = false) {
+  room = r
   if (r) myId = r.you
   if (r && r.phase !== 'meeting' && camStream) stopCam()
   const me = r?.players.find(p => p.id === r.you)
-  const inMeeting = r?.phase === 'meeting'
-  const myCam = inMeeting && !!camStream
-  const myVoice = globalVoice
   const rad = r?.phase === 'playing' ? r.radio : undefined
   const onJungleRadio = !!rad?.tuned && !me?.dead && !rad.deaf
-  const want = new Set<string>()
-  if (r) {
-    for (const p of r.players) {
-      if (p.id === r.you) continue
-      const theirCam = inMeeting && !!p.cam
-      const needAudio = myVoice || (speakerOn && !!p.voice)
-      if (needAudio || myCam || theirCam || (onJungleRadio && !p.dead)) want.add(p.id)
+  want.clear()
+  if (r) for (const p of r.players) if (p.id !== r.you && !p.bot) want.add(p.id)
+  for (const id of peers.keys()) if (!want.has(id)) drop(id)
+  const now = performance.now()
+  for (const id of want)
+    if (!peers.has(id) && r!.you < id && now >= (retry.get(id) ?? 0)) peer(id, Math.random().toString(36).slice(2, 10), true)
+  if (!r) return void (retry.clear(), lonely.clear())
+  if (now > housekeep) {
+    housekeep = now + 1_000
+    for (const [id, p] of peers) {
+      if (p.deadline && now > p.deadline) hangUp(id) // never connected, or dropped and didn't come back
+      else if (p.audio.paused && p.audio.srcObject && p.audio.volume > 0) void p.audio.play().catch(() => {}) // autoplay was blocked
+    }
+    // The lower id should have called us: if it hasn't for a while, ring it (its side of the call is stale or lost).
+    for (const id of want) {
+      if (id > r.you || peers.has(id)) lonely.delete(id)
+      else if (!lonely.has(id)) lonely.set(id, now)
+      else if (now - lonely.get(id)! > 5_000) socket.emit('signal', id, { ring: true }), lonely.set(id, now)
     }
   }
-  for (const id of peers.keys()) if (!want.has(id)) drop(id)
-  for (const id of want)
-    if (!peers.has(id) && r!.you < id) {
-      const p = peer(id)
-      renegotiate(id, p)
-    }
-  if (!r) return
   const { at } = grid(MAPS[r.map])
   const vacuum = (x: number, z: number) => at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
   const out = vacuum(x, z)
