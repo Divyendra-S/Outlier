@@ -84,6 +84,7 @@ $('m-form').onsubmit = e => {
 skip.onclick = () => socket.emit('vote', null)
 
 socket.on('chat', (from, text, ghost) => {
+  if (room?.phase !== 'meeting') return
   const who = Object.assign(document.createElement('b'), { textContent: `${name(from)}${ghost ? ' (ghost)' : ''}: ` })
   who.style.color = hex(COLORS[player(from)?.color ?? 8])
   const line = Object.assign(document.createElement('p'), { className: ghost ? 'ghost' : '' })

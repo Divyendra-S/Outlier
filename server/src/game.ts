@@ -616,7 +616,7 @@ export class Room {
   chat(id: string, text: unknown, now: number): { to: string[]; text: string; ghost: boolean } | undefined {
     const p = this.players.get(id)
     const msg = String(text ?? '').trim().slice(0, 200)
-    if (this.phase !== 'meeting' || !p || !msg || now - p.chatAt < CHAT_GAP) return
+    if ((this.phase !== 'meeting' && this.phase !== 'lobby' && this.phase !== 'over') || !p || !msg || now - p.chatAt < CHAT_GAP) return
     p.chatAt = now
     const to = [...this.players.values()].filter(o => p.alive || !o.alive).map(o => o.id)
     return { to, text: msg, ghost: !p.alive }

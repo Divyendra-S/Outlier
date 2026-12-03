@@ -3,7 +3,7 @@ import { COLORS, MAX_PLAYERS, PICKABLE, SETTINGS, SKINS, type RoomState, type Se
 import { SKIN_NAMES } from '../figures'
 import { socket } from '../net'
 import { getAudioVolumes, setAudioVolume, type AudioCategory } from '../sound'
-import { listDevices, setDevices, toggleVoice, voiceOn } from '../voice'
+import { isSpeakerOn, listDevices, setDevices, toggleSpeaker, toggleVoice, voiceOn } from '../voice'
 import { splash } from './hud'
 import { plan } from './minimap'
 import { dropdown } from './pick'
@@ -90,12 +90,17 @@ $('watch').onclick = () => openReplay()
 $('copy').onclick = e => navigator.clipboard?.writeText(location.href).then(() => ((e.target as HTMLElement).textContent = 'Copied')) // the ?room= link
 startBtn.onclick = () => socket.emit('start', err => (error.textContent = err ?? ''))
 
-// Voice & device selection in the lobby.
+// Voice & Speaker + device selection in the lobby.
+const speakerBtn = $<HTMLButtonElement>('speaker')
 const voiceBtn = $<HTMLButtonElement>('voice')
 const micSel = $<HTMLSelectElement>('dev-mic')
 const outSel = $<HTMLSelectElement>('dev-out')
 const camSel = $<HTMLSelectElement>('dev-cam')
 const detectBtn = $<HTMLButtonElement>('dev-detect')
+speakerBtn.onclick = () => {
+  const on = toggleSpeaker()
+  speakerBtn.textContent = on ? 'Speaker: On' : 'Speaker: Off'
+}
 for (const sel of [micSel, outSel, camSel]) dropdown(sel)
 async function refreshDevices() {
   const { mics, outs, cams } = await listDevices()
@@ -128,10 +133,31 @@ camSel.onchange = () => void setDevices({ camId: camSel.value })
 navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices())
 export const flipVoice = () =>
   toggleVoice().then(
-    () => ((voiceBtn.textContent = voiceOn() ? 'Voice on · T to mute' : 'Turn on voice'), void refreshDevices()),
+    () => ((voiceBtn.textContent = voiceOn() ? 'Mic: On (T)' : 'Mic: Off (T)'), void refreshDevices()),
     () => splash('NO MIC', 'Voice needs microphone access, and the https link (or localhost)', 'sab', 3500),
   )
 voiceBtn.onclick = flipVoice
+
+// Room chat before the game starts
+const lobbyLog = $('lobby-log')
+const lobbyChatInput = $<HTMLInputElement>('lobby-chat-input')
+let curRoom: RoomState | undefined
+$<HTMLFormElement>('lobby-chat-form').onsubmit = e => {
+  e.preventDefault()
+  const msg = lobbyChatInput.value.trim()
+  if (msg) socket.emit('chat', msg)
+  lobbyChatInput.value = ''
+}
+socket.on('chat', (from, text) => {
+  if (!curRoom || (curRoom.phase !== 'lobby' && curRoom.phase !== 'over')) return
+  const p = curRoom.players.find(o => o.id === from)
+  const who = Object.assign(document.createElement('b'), { textContent: `${p?.name ?? 'Player'}: ` })
+  who.style.color = hex(COLORS[p?.color ?? 8])
+  const line = document.createElement('p')
+  line.append(who, text)
+  lobbyLog.append(line)
+  lobbyLog.scrollTop = lobbyLog.scrollHeight
+})
 
 // Host settings: sliders for the host, the same sliders locked for everyone else. The server clamps them.
 const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'idle' && !v ? 'Off' : SETTINGS[k][3] === 1 ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
@@ -169,6 +195,8 @@ for (const [cat, label] of AUDIO_CATS) {
 }
 
 export function renderRoom(r: RoomState) {
+  if (curRoom?.code !== r.code) lobbyLog.replaceChildren()
+  curRoom = r
   $('menu').hidden = true // also when a refresh rejoins without the menu
   $('lobby').hidden = false
   void refreshDevices()

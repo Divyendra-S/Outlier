@@ -116,6 +116,11 @@
       .links { display: flex; gap: 22px; flex-wrap: wrap; }
       .devices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; align-items: center; }
       .devices label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+      #lobby-chat { margin-top: 12px; display: grid; gap: 6px; }
+      #lobby-log { height: 110px; overflow-y: auto; padding: 8px 10px; background: #0c0e14; border: 1px solid rgba(255,255,255,0.1); border-radius: 3px; font-size: 12px; line-height: 1.45; }
+      #lobby-log p { margin: 0 0 3px; word-break: break-word; }
+      #lobby-chat-form { display: flex; gap: 6px; }
+      #lobby-chat-input { flex: 1; background: #141820; color: var(--ink); border: 1px solid rgba(255,255,255,0.14); border-radius: 3px; padding: 6px 8px; font: 500 12px var(--mono); }
       /* Dropdowns (ui/pick.ts): a button that opens a list, over a hidden <select> */
       .pick { position: relative; display: inline-block; }
       .pick > button { display: flex; align-items: center; gap: 10px; min-width: 96px; max-width: 170px; padding: 5px 9px; background: #141820; border: 1px solid #ffffff24; border-radius: 3px; font: 500 11px var(--mono); color: var(--ink); text-align: left; }
@@ -439,7 +444,7 @@
       <p class="label"><kbd>Tab</kbd> map<span class="mark-key"> · click to mark a spot</span> · <span style="color: var(--warn)">●</span> tasks · <span style="color: var(--accent)">●</span> cams</p>
     </div>
     <div id="actions" hidden>
-      <div class="act" id="a-voice"><kbd>T</kbd>Voice</div>
+      <div class="act" id="a-voice"><kbd>T</kbd>Mic</div>
       <div class="act" id="a-use"><kbd>E</kbd>Use</div>
       <div class="act" id="a-report"><kbd>R</kbd>Report</div>
       <div class="act sab" id="a-vent"><kbd>V</kbd>Vent</div>
@@ -517,7 +522,7 @@
         <section id="lobby" hidden>
           <div class="code-row">
             <div><p class="label">Room code</p><div id="room-code"></div></div>
-            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="voice" class="link">Turn on voice</button><button id="detail" class="link" title="How much grass and leaves the Jungle draws. Auto lowers it on a slow machine">Detail: Auto</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
+            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="speaker" class="link">Speaker: On</button><button id="voice" class="link">Mic: Off (T)</button><button id="detail" class="link" title="How much grass and leaves the Jungle draws. Auto lowers it on a slow machine">Detail: Auto</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
           </div>
           <div class="devices">
             <label>Mic <select id="dev-mic"><option value="">Default</option></select></label>
@@ -531,6 +536,11 @@
               <ol id="players"></ol>
               <p class="label" style="margin-top: 10px">Your color</p>
               <div id="colors"></div>
+              <div id="lobby-chat">
+                <p class="label">Room chat</p>
+                <div id="lobby-log" aria-live="polite"></div>
+                <form id="lobby-chat-form"><input id="lobby-chat-input" maxlength="200" autocomplete="off" placeholder="Chat in room…" aria-label="Room chat" /></form>
+              </div>
               <p class="label" style="margin-top: 10px">Your character</p>
               <div id="skins"></div>
             </div>
