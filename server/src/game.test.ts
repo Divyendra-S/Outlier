@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, INTRO_MS, JESTER_FROM, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, HACK_MS, INTRO_MS, JESTER_FROM, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -116,7 +116,7 @@ test('move: put somewhere, what you sent before you heard of it neither moves yo
 function game(n: number, only?: string[]) {
   const r = new Room('ABCD', 1)
   for (let i = 0; i < n; i++) r.join(`p${i}`, `P${i}`, 0)
-  if (only) r.setSettings('p0', Object.fromEntries(['sheriff', 'medic', 'detective', 'jester'].map(k => [k, +only.includes(k)])))
+  if (only) r.setSettings('p0', Object.fromEntries(['sheriff', 'medic', 'detective', 'hacker', 'jester'].map(k => [k, +only.includes(k)])))
   r.start('p0', 0)
   const sab = [...r.saboteurs][0]
   const crew = [...r.players.keys()].filter(id => !r.saboteurs.has(id))
@@ -1103,4 +1103,22 @@ test('roles: always one crewmate with none', () => {
     const { r, crew } = game(n)
     assert.ok(crew.some(id => !r.players.get(id)!.role), `${n} players`)
   }
+})
+
+test('hacker: each task banks time on the cameras; watch it from anywhere, stop and keep the rest', () => {
+  const { r, sab, crew } = game(5, ['hacker'])
+  const P = (id: string) => r.players.get(id)!
+  const h = crew.find(id => P(id).role === 'hacker')!
+  const [a, b] = [...P(h).todo].filter(i => !STATIONS[i].game.match(/key|readout|keypad|riddle/))
+  assert.equal(r.hack(h, true, 20_000), false, 'nothing banked')
+  for (const i of [a, b]) Object.assign(P(h), { x: STATIONS[i].x, z: STATIONS[i].z }), assert.ok(r.task(h, i))
+  assert.equal(r.state(h, 20_000).hack, HACK_MS * 2, 'stacked')
+  assert.ok(r.hack(h, true, 20_000))
+  assert.equal(r.state(h, 25_000).hackIn, HACK_MS * 2 - 5000)
+  assert.ok(r.hack(h, false, 25_000))
+  assert.equal(r.state(h, 25_000).hack, HACK_MS * 2 - 5000, 'the rest kept')
+  assert.ok(r.hack(h, true, 30_000))
+  assert.ok(r.tick(30_000 + HACK_MS * 2 - 5000), 'runs out')
+  assert.deepEqual([r.state(h, 0).hack, r.state(h, 0).hackIn], [0, undefined])
+  assert.equal(r.hack(sab, true, 30_000), false, 'the hacker only')
 })

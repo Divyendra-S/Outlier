@@ -216,6 +216,9 @@ io.on('connection', socket => {
   socket.on('guard', () => {
     if (room?.guard(me, Date.now())) sync(room)
   })
+  socket.on('hack', on => {
+    if (room?.hack(me, on, Date.now())) sync(room)
+  })
   socket.on('examine', body => {
     if (!room) return
     if (room.examine(me, String(body), Date.now())) sync(room)

@@ -12,6 +12,7 @@ import {
   FLARE_MS,
   GUARD_COOLDOWN,
   GUARD_MS,
+  HACK_MS,
   JESTER_FROM,
   KEY_MS,
   LOCKOUT_MS,
@@ -84,6 +85,8 @@ interface Player {
   examined?: boolean // the detective has read a body since the last meeting
   clue?: string[] // the detective's last reading; the medic: who tried to kill them
   guard?: number // the medic: on guard till this ms timestamp
+  hack?: number // the hacker: ms on the cameras banked
+  hackEnd?: number // the hacker: watching till this ms timestamp
   dry: number // rounds since they were last a saboteur (the draw favours a long wait)
   plain: number // rounds since they last had a role
 }
@@ -300,7 +303,7 @@ export class Room {
     const P = (id: string) => this.players.get(id)!
     this.saboteurs = new Set(draw(ids, id => P(id).dry, saboteurCount(ids.length, this.settings.saboteurs)))
     this.respawn()
-    const roles = shuffle((['sheriff', 'medic', 'detective', 'jester'] as const).filter(k => this.settings[k] && (k !== 'jester' || ids.length >= JESTER_FROM)))
+    const roles = shuffle((['sheriff', 'medic', 'detective', 'hacker', 'jester'] as const).filter(k => this.settings[k] && (k !== 'jester' || ids.length >= JESTER_FROM)))
     const crew = ids.filter(id => !this.saboteurs.has(id))
     draw(crew, id => P(id).plain, Math.min(roles.length, crew.length - 1)).forEach((id, i) => (P(id).role = roles[i]))
     for (const p of this.players.values()) (p.dry = this.saboteurs.has(p.id) ? 0 : p.dry + 1), (p.plain = p.role ? 0 : p.plain + 1)
@@ -450,6 +453,23 @@ export class Room {
     return true
   }
 
+  // The hacker's watch: on, on everything banked (not with comms down); or off, the rest banked again.
+  hack(id: string, on: unknown, now: number): boolean {
+    const p = this.players.get(id)
+    if (p?.role !== 'hacker') return false
+    if (on !== true) return p.hackEnd !== undefined && ((p.hack = Math.max(0, p.hackEnd - now)), (p.hackEnd = undefined), true)
+    if (this.phase !== 'playing' || !p.alive || p.hackEnd !== undefined || !p.hack || this.broken?.kind === 'comms') return false
+    p.hackEnd = now + p.hack
+    p.hack = 0
+    return true
+  }
+  // A task done by the living hacker: HACK_MS more, banked, or onto the watch they're on.
+  private charge(p?: Player) {
+    if (p?.role !== 'hacker' || !p.alive) return
+    if (p.hackEnd !== undefined) p.hackEnd += HACK_MS
+    else p.hack = (p.hack ?? 0) + HACK_MS
+  }
+
   // The station kills (a flare outside, a breached module): a body where they stood, and `killed` sent to them.
   private die(p: Player, cause: Death) {
     p.alive = false
@@ -483,6 +503,7 @@ export class Room {
     this.doors = undefined
     if (this.critical) this.broken = undefined // a report stops a meltdown (everyone's seated inside: a flare or a breach too); lights and comms stay broken
     this.holding.clear()
+    for (const o of this.players.values()) if (o.hackEnd !== undefined) this.hack(o.id, false, now) // the hacker's watch stops; the rest stays banked
     for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined, shield: undefined, examined: undefined, guard: undefined }) // everyone learns who's dead; disguises off; the medic shields, the detective reads anew
     this.seat()
   }
@@ -507,6 +528,7 @@ export class Room {
     const keys = this.turnKeys(now)
     let worn = false // disguises wearing off, or on someone dead
     for (const p of this.players.values()) if (p.disguise && (now >= p.disguise.endAt || !p.alive)) (p.disguise = undefined), (worn = true)
+    for (const p of this.players.values()) if (p.hackEnd !== undefined && now >= p.hackEnd) (p.hackEnd = undefined), (worn = true) // the hacker's watch ran out
     return this.stages(now) || keys || worn
   }
   private stages(now: number): boolean {
@@ -653,6 +675,7 @@ export class Room {
       p.hunt = undefined
     } else if (this.dist(p, s) > RANGE) return false
     p.todo.delete(i)
+    this.charge(p)
     if (s.next !== undefined) p.todo.add(this.m.stations.findIndex(o => o.name === s.next))
     if (s.visual && p.alive && !this.saboteurs.has(id) && p.role !== 'jester') this.fxs.push({ station: i, by: id })
     if (this.map === 'jungle' && s.game === 'tune') this.boostRadio()
@@ -670,7 +693,7 @@ export class Room {
   }
   private finish(d: Duo) {
     d.done = true
-    for (const [id, i] of [[d.a, d.sa], [d.b, d.sb]] as const) this.players.get(id)?.todo.delete(i), this.keys.delete(id)
+    for (const [id, i] of [[d.a, d.sa], [d.b, d.sb]] as const) this.players.get(id)?.todo.delete(i), this.keys.delete(id), this.charge(this.players.get(id))
   }
   // A duo's key: holding it (i), or letting go (null). Returns true if anything changed.
   hold(id: string, i: number | null, now: number): boolean {
@@ -887,7 +910,7 @@ export class Room {
     this.preCoolAt = 0
     this.keys.clear()
     this.fxs = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined })
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined, hack: undefined, hackEnd: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -998,6 +1021,7 @@ export class Room {
       ...(me?.shot && { shot: true }),
       ...(me?.shield !== undefined && { shield: me.shield }),
       ...(me?.guard !== undefined && me.guard > now && { guardIn: me.guard - now }),
+      ...(me?.role === 'hacker' && { hack: me.hack ?? 0, ...(me.hackEnd !== undefined && { hackIn: Math.max(0, me.hackEnd - now) }) }),
       ...(me?.examined && { examined: true }),
       ...(me?.clue && { clue: me.clue }),
       winner: this.winner,

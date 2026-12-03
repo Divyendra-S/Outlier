@@ -9,7 +9,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
-import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, GUARD_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
+import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, GUARD_MS, HACK_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
@@ -364,6 +364,8 @@ let surgeSplash = false
 let preCoolSplash = false
 let disguiseEnd = 0 // a saboteur's disguise wears off
 let guardEnd = 0 // the medic's guard runs out
+let hackEnd = 0 // the hacker's watch runs out
+let hacking = false // the cameras are open on the hacker's bank, not at a monitor
 let doorsAt = 0
 let introEnd = 0 // a story map's opening cutscene: nobody walks till then (skipped or not, or rejoined during it)
 let fixOpen: number | undefined // the fix panel on screen
@@ -524,7 +526,7 @@ function aim() {
   act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
   act('a-voice', voiceOn())
   act('a-report', !!report)
-  act('a-kill', !!victim || examine, role === 'medic' || role === 'detective' ? 0 : killIn)
+  act('a-kill', !!victim || examine || (role === 'hacker' && living && !!state?.hack), me?.saboteur || role === 'sheriff' ? killIn : 0)
   act('a-vent', vent >= 0 || hiding !== undefined)
   if (role === 'medic') act('a-sab', living && killIn <= 0, killIn) // the medic's guard: its cooldown is the kill's
   else act('a-sab', playing && sabIn <= 0, sabIn)
@@ -539,6 +541,7 @@ function aim() {
     s?.kind === 'flare' && `SOLAR FLARE in ${secsTo(sabEndAt)}s: get inside, or into an airlock`,
     s?.kind === 'breach' && `HULL BREACH in ${s.room}: patch it in ${secsTo(sabEndAt)}s, or get out (a space suit protects you)`,
     s?.kind === 'flood' && `FLOOD in ${secsTo(sabEndAt)}s: open the sluices at the ${map.fixes.filter(f => f.kind === 'flood').map(f => f.room).join(' and the ')} (${s.done?.length ?? 0}/2)`,
+    hacking && `Hacked cameras: ${secsTo(hackEnd)}s left · [Esc] stop and keep the rest`,
     guardEnd > performance.now() && `On guard (${secsTo(guardEnd)}s): a kill on you fails, and you see who tried`,
     state?.disguise && `Disguised as ${state.players.find(p => p.id === state!.disguise!.as)?.name} (${secsTo(disguiseEnd)}s)`,
     d && (d.room === AIRLOCKS ? `Airlocks sealed (${secsTo(doorsAt)}s)` : `${d.room} doors locked (${secsTo(doorsAt)}s)`),
@@ -679,7 +682,11 @@ function watch(kind: 'cams' | 'admin') {
   }
   player.controls.unlock()
 }
-const unwatch = () => ((watching = admin = undefined), (camsBox.hidden = true))
+const unwatch = () => {
+  if (hacking) socket.emit('hack', false), (hacking = false) // the rest stays banked
+  watching = admin = undefined
+  camsBox.hidden = true
+}
 function watchTick() {
   const comms = state?.sabotage?.kind === 'comms' // no signal
   camsBox.classList.toggle('off', comms)
@@ -754,6 +761,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyE' && found !== undefined) socket.emit('task', found), play('task'), hide()
   else if (e.code === 'KeyE' && station !== undefined) useStation(station)
   if (e.code === 'KeyQ' && examine && report) socket.emit('examine', report)
+  if (e.code === 'KeyQ' && me?.role === 'hacker' && !me.dead && state?.phase === 'playing' && state.hack) socket.emit('hack', true), play('click')
   if (e.code === 'KeyQ' && victim) {
     if (me?.role === 'medic') socket.emit('shield', victim.id), play('click')
     else socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
@@ -985,6 +993,10 @@ socket.on('room', r => {
   preCoolSplash = preCooled
   disguiseEnd = performance.now() + (r.disguise?.endIn ?? 0)
   guardEnd = performance.now() + (r.guardIn ?? 0)
+  hackEnd = performance.now() + (r.hackIn ?? 0)
+  // The hacker's watch: the cameras open when the server starts it, and close when it runs out (a meeting: announce)
+  if (r.phase === 'playing' && r.hackIn && !watching) watch('cams'), (hacking = true)
+  else if (r.phase === 'playing' && !r.hackIn && hacking) (hacking = false), watching === 'cams' && resume()
   doorsAt = performance.now() + (r.doors?.endIn ?? 0)
   introEnd = performance.now() + r.introIn
   renderRoom(r)
@@ -1145,6 +1157,7 @@ function roleSplash(r: RoomState) {
     const among = `${n} saboteur${n === 1 ? ' is' : 's are'} among you.`
     if (me?.role === 'sheriff') splash('SHERIFF', `One shot [Q]. Hit a saboteur and they're out; hit a crewmate and you die instead. ${among}`, '', 5000)
     else if (me?.role === 'medic') splash('MEDIC', `Shield someone [Q]: it stops one kill, a fresh one after every meeting. Go on guard [F] for ${GUARD_MS / 1000}s: a kill on you fails, and you see who tried. ${among}`, '', 6000)
+    else if (me?.role === 'hacker') splash('HACKER', `Every task you finish banks ${HACK_MS / 1000}s on the security cameras, watched from anywhere [Q]. Save them up or spend them now. ${among}`, '', 6000)
     else if (me?.role === 'jester') splash('JESTER', `You're on nobody's side. Get yourself voted out and you win alone. Your tasks are fake. ${among}`, '', 6000)
     else if (me?.role === 'detective') splash('DETECTIVE', `Examine a body [Q] within ${TRAIL_MS / 1000}s of the kill: when they died, and ${suspects(r.players.length)} names, one of them the killer's look. Once between meetings. ${among}`, '', 6000)
     else splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${among}`, '', 4000)

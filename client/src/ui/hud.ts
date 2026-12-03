@@ -63,7 +63,7 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('a-vent').hidden = !me.saboteur || !!me.dead
   $('a-kill').hidden = !(me.saboteur || (me.role && me.role !== 'jester')) || !!me.dead
   $('a-kill').classList.toggle('sab', !!me.saboteur) // the sheriff and the medic use Q too
-  $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : me.role === 'medic' ? 'Shield' : me.role === 'detective' ? 'Examine' : 'Kill'
+  $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : me.role === 'medic' ? 'Shield' : me.role === 'detective' ? 'Examine' : me.role === 'hacker' ? `Cams ${Math.round((r.hack ?? 0) / 1000)}s` : 'Kill'
   $('a-sab').hidden = !(me.saboteur || (me.role === 'medic' && !me.dead)) // the medic's F: on guard
   $('a-sab').classList.toggle('sab', !!me.saboteur)
   $('a-sab').querySelector('span')!.textContent = me.saboteur ? 'Sabotage' : 'Guard'
