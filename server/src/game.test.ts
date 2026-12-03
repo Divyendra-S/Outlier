@@ -1005,8 +1005,8 @@ test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in tim
   assert.equal(r.winner, 'saboteurs')
 })
 
-test('detective: a fresh body gives 2 names (3 from 6 players), the killer\'s look among them; once between meetings', () => {
-  for (const [n, names] of [[5, 2], [6, 3]]) {
+test('detective: a fresh body gives 2 names (3 from 8 players), the killer\'s look among them; once between meetings', () => {
+  for (const [n, names] of [[5, 2], [8, 3]]) {
     const { r, sab, crew } = game(n, ['detective'])
     const P = (id: string) => r.players.get(id)!
     const det = crew.find(id => P(id).role === 'detective')!

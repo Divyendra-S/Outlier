@@ -1138,7 +1138,7 @@ function roleSplash(r: RoomState) {
     const among = `${n} saboteur${n === 1 ? ' is' : 's are'} among you.`
     if (me?.role === 'sheriff') splash('SHERIFF', `One shot [Q]. Hit a saboteur and they're out; hit a crewmate and you die instead. ${among}`, '', 5000)
     else if (me?.role === 'medic') splash('MEDIC', `Shield someone [Q]: it stops one kill. A fresh shield after every meeting. ${among}`, '', 5000)
-    else if (me?.role === 'detective') splash('DETECTIVE', `Examine a body [Q] within ${TRAIL_MS / 1000}s of the kill: ${suspects(r.players.length)} names, one of them the killer's look. Once between meetings. ${among}`, '', 6000)
+    else if (me?.role === 'detective') splash('DETECTIVE', `Examine a body [Q] within ${TRAIL_MS / 1000}s of the kill: when they died, and ${suspects(r.players.length)} names, one of them the killer's look. Once between meetings. ${among}`, '', 6000)
     else splash('CREW', `${story ? 'The chopper is wrecked. Fix it to get out.' : 'Finish your tasks.'} ${among}`, '', 4000)
   }
 }

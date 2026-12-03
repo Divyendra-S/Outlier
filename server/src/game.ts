@@ -397,7 +397,7 @@ export class Room {
     const others = [...this.players.values()].filter(o => o.alive && o !== p && o !== killer && o.id !== bodyId)
     const names = shuffle([...(killer ? [killer.name] : []), ...shuffle(others).slice(0, suspects(this.players.size) - 1).map(o => o.name)])
     Object.assign(p, { examined: true, clue: names })
-    this.notes.push([id, 'CLUE', `One of them killed ${this.players.get(bodyId)?.name ?? 'them'}, or looked like it: ${names.join(', ')}.`])
+    this.notes.push([id, 'CLUE', `${this.players.get(bodyId)?.name ?? 'They'} died ${Math.round((now - trail.at) / 1000)}s ago. One of them did it, or looked like it: ${names.join(', ')}.`])
     return true
   }
 

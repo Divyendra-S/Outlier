@@ -27,9 +27,9 @@ export const BREACH_MS = 40_000 // the moon: patch the hull before the module's 
 export const AIRLOCKS = 'Airlocks' // the doors sabotage's pseudo-room on maps with airlocks: the lockout
 export const PRINT_CAP = 6000 // boot prints kept per round; past it the oldest go
 export const DISGUISE_MS = 10_000 // a saboteur wears someone else's look this long (it takes a sabotage's cooldown)
-export const TRAIL_MS = 30_000 // the detective reads a body only this soon after the kill
+export const TRAIL_MS = 45_000 // the detective reads a body only this soon after the kill
 // How many names the detective's reading gives (the killer's look among them): more in a bigger room.
-export const suspects = (players: number) => (players >= 6 ? 3 : 2)
+export const suspects = (players: number) => (players >= 8 ? 3 : 2)
 // wanted 0 = auto (1, or 2 from 7 players). Always fewer than half, and 0 below 3 players, so a solo test round doesn't end instantly.
 export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted || (players >= 7 ? 2 : 1), Math.floor((players - 1) / 2))
 
