@@ -9,13 +9,15 @@ import { audioCtx as ctx, play, radioBus, radioStatic } from './sound'
 // On the Moon sound doesn't carry in vacuum: outside, nobody hears you near them. Anyone in a space suit is on the suit
 // radio instead, wherever they are: a narrow, crackly band, a squelch click as each transmission opens and closes,
 // static under it; the comms sabotage leaves only the static.
-// ponytail: STUN only, no TURN server, so a strict NAT (some phone hotspots, offices) can't connect; add TURN if someone can't hear.
+// Without TURN, two players behind strict NATs (mobile data, hotspots, CGNAT, IPv6-only next to IPv4-only) can never
+// connect: some pairs hear each other and others don't. VITE_TURN_URL takes a comma-separated list, so give it UDP and
+// TCP/TLS on 443 (the only way out of networks that block UDP).
 // ponytail: muting is done by the listener, so a hacked client could hear everyone.
 const ICE: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   ...(import.meta.env.VITE_TURN_URL
     ? [{
-        urls: import.meta.env.VITE_TURN_URL as string,
+        urls: (import.meta.env.VITE_TURN_URL as string).split(',').map(u => u.trim()),
         ...(import.meta.env.VITE_TURN_USER && { username: import.meta.env.VITE_TURN_USER as string }),
         ...(import.meta.env.VITE_TURN_PASS && { credential: import.meta.env.VITE_TURN_PASS as string }),
       }]
