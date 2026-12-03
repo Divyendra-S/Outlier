@@ -95,9 +95,18 @@ export async function setDevices(next: { micId?: string; camId?: string; outId?:
 async function acquireMic() {
   if (mic) return mic
   mic = await navigator.mediaDevices.getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-  for (const [id, p] of peers) {
-    for (const t of mic.getTracks()) p.pc.addTrack(t, mic)
-    renegotiate(id, p)
+  const track = mic.getAudioTracks()[0]
+  if (track) {
+    for (const [id, p] of peers) {
+      const tr = p.pc.getTransceivers().find(t => t.receiver.track?.kind === 'audio')
+      if (tr) {
+        tr.direction = 'sendrecv'
+        await tr.sender.replaceTrack(track)
+      } else {
+        p.pc.addTrack(track, mic)
+      }
+      renegotiate(id, p)
+    }
   }
   return mic
 }
@@ -176,6 +185,7 @@ function peer(id: string): Peer {
     const stream = e.streams[0] ?? new MediaStream([e.track])
     if (e.track.kind === 'audio') {
       p!.audio.srcObject = stream
+      void p!.audio.play().catch(() => {})
       p!.radio?.voice.disconnect() // a new stream: plug the radio into it afresh
       p!.radio = undefined
     } else if (e.track.kind === 'video') p!.videoStream = stream
@@ -184,6 +194,7 @@ function peer(id: string): Peer {
   pc.oniceconnectionstatechange = () => pc.iceConnectionState === 'failed' && pc.restartIce?.()
   pc.onconnectionstatechange = () => pc.connectionState === 'failed' && drop(id) // the lower id calls again on the next update
   if (mic) for (const t of mic.getTracks()) pc.addTrack(t, mic)
+  else pc.addTransceiver('audio', { direction: 'recvonly' })
   if (camStream) {
     const vt = camStream.getVideoTracks()[0]
     if (vt) p.videoSender = pc.addTrack(vt, camStream)
@@ -295,7 +306,7 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     for (const p of r.players) {
       if (p.id === r.you) continue
       const theirCam = inMeeting && !!p.cam
-      const needAudio = (myVoice && !!p.voice) || (speakerOn && !!p.voice)
+      const needAudio = myVoice || (speakerOn && !!p.voice)
       if (needAudio || myCam || theirCam || (onJungleRadio && !p.dead)) want.add(p.id)
     }
   }
