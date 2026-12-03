@@ -13,7 +13,7 @@ import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, 
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
-import { GRAVITY, Player } from './player'
+import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
 import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, underground } from './sound'
 import { Dock } from './dock'
@@ -809,16 +809,17 @@ renderer.setAnimationLoop(t => {
   const dt = Math.min((t - last) / 1000, 0.05)
   last = t
   const hiding = state?.vent !== undefined
-  // Outside on the Moon: a sixth of Earth's gravity, so you can hop (inside, the station's grav plating holds you to the
-  // floor). The suit: you can't get out without one (the airlock's outer door stays shut), and you leave it on the rack
-  // as you go back in (stepping out of the airlock into the station, it's hung up for you).
+  // Outside on the Moon: a sixth of Earth's gravity, so a jump is a long slow hop (inside, the station's grav plating
+  // holds you to the floor and you jump as anywhere else). The suit: you can't get out without one (the airlock's outer
+  // door stays shut), and you leave it on the rack as you go back in (stepping out of the airlock into the station, it's
+  // hung up for you).
   const here = grid(map).at(Math.floor(camera.position.x), Math.floor(camera.position.z))
   const out = here?.zone === 'vacuum'
   if (!player.ghost && out) suit(true) // only a teleport could get you out here bare: it's on
   const breach = state?.phase === 'playing' && state.sabotage?.kind === 'breach' ? state.sabotage.room : undefined
   if (!player.ghost && here && !here.zone && suited && !breach) suit(false) // in a breach you keep it on: you may be going in to help
   player.gravity = out ? LUNAR_G : GRAVITY
-  player.hop = out
+  player.jump = out ? HOP : JUMP
   player.seal = player.ghost || (suited && !lockout()) ? undefined : sealTree // the lockout seals them, suit or not
   player.breach = breach && !suited && !player.ghost ? doorTrees.get(breach) : undefined // its doors open for a suit
   arms.group.visible = false // shown below, or by a cutscene (the saboteur's glimpse)

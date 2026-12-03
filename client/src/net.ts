@@ -17,7 +17,7 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 // at any frame rate, and through network jitter (updates bunching up, or one arriving late) too.
 const DELAY = 180 // ms behind the server: absorbs 3-4 ticks of jitter without feeling laggy
 let clock: number | undefined // our clock minus the server's, smoothed against jitter
-type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a moon hop)
+type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a jump or a moon hop)
 // skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in; look: the name and
 // colour on their tag.
 type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
