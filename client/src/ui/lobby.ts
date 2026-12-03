@@ -164,13 +164,66 @@ $<HTMLFormElement>('lobby-chat-form').onsubmit = e => {
 socket.on('chat', (from, text) => {
   if (!curRoom || (curRoom.phase !== 'lobby' && curRoom.phase !== 'over')) return
   const p = curRoom.players.find(o => o.id === from)
-  const who = Object.assign(document.createElement('b'), { textContent: `${p?.name ?? 'Player'}: ` })
-  who.style.color = hex(COLORS[p?.color ?? 8])
+  const name = `${p?.name ?? 'Player'}: `
+  const color = hex(COLORS[p?.color ?? 8])
+  const who = Object.assign(document.createElement('b'), { textContent: name })
+  who.style.color = color
   const line = document.createElement('p')
   line.append(who, text)
   lobbyLog.append(line)
   lobbyLog.scrollTop = lobbyLog.scrollHeight
+  addWalkLine(name, color, text)
 })
+
+// Walkaround chat: faded overlay messages while roaming in the lobby before the game starts
+const walkChat = $('walk-chat')
+const walkLog = $('walk-chat-log')
+const walkForm = $<HTMLFormElement>('walk-chat-form')
+const walkInput = $<HTMLInputElement>('walk-chat-input')
+function openWalkChat() {
+  walkForm.hidden = false
+  walkChat.classList.add('typing')
+  walkInput.value = ''
+  walkInput.focus()
+}
+function closeWalkChat() {
+  walkForm.hidden = true
+  walkChat.classList.remove('typing')
+  walkInput.blur()
+}
+function syncWalkChat() {
+  const active = !!curRoom && (curRoom.phase === 'lobby' || curRoom.phase === 'over') && !!document.pointerLockElement
+  walkChat.hidden = !active
+  if (!active) closeWalkChat()
+}
+function addWalkLine(whoText: string, whoColor: string | null, msg: string) {
+  const line = document.createElement('p')
+  if (whoColor) {
+    const who = Object.assign(document.createElement('b'), { textContent: whoText })
+    who.style.color = whoColor
+    line.append(who, msg)
+  } else line.textContent = msg
+  walkLog.append(line)
+  while (walkLog.children.length > 5) walkLog.firstElementChild!.remove()
+  setTimeout(() => line.classList.add('fade'), 7000)
+  setTimeout(() => line.remove(), 8300)
+}
+walkForm.onsubmit = e => {
+  e.preventDefault()
+  const msg = walkInput.value.trim()
+  if (msg) socket.emit('chat', msg)
+  closeWalkChat()
+}
+walkInput.addEventListener('keydown', e => {
+  e.stopPropagation() // typing isn't walking
+  if (e.code === 'Escape') (e.stopImmediatePropagation(), closeWalkChat())
+})
+addEventListener('keydown', e => {
+  if (e.code !== 'Enter' || e.target instanceof HTMLInputElement || walkChat.hidden || !walkForm.hidden || !document.pointerLockElement) return
+  e.preventDefault()
+  openWalkChat()
+})
+document.addEventListener('pointerlockchange', syncWalkChat)
 
 // Host settings: sliders for the host, the same sliders locked for everyone else. The server clamps them.
 const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'idle' && !v ? 'Off' : SETTINGS[k][3] === 1 ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
@@ -299,4 +352,5 @@ export function renderRoom(r: RoomState) {
   startBtn.textContent = !host ? 'Host starts' : need > 0 ? `Need ${need} more` : 'Start game'
   if (!startBtn.disabled) startBtn.append(Object.assign(document.createElement('i'), { textContent: '→' }))
   $('play').textContent = lobby ? 'Walk around' : 'Resume'
+  syncWalkChat()
 }

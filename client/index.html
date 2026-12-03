@@ -185,6 +185,15 @@
       #pager-log .old { opacity: 0.4; }
       #pager-form input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: #fff; background: #000a; border: 1px solid var(--accent); border-radius: 2px; outline: none; }
       @media (prefers-reduced-motion: no-preference) { #pager-log .them:last-child { animation: rise 0.35s both; } }
+      /* Walkaround chat: faded overlay messages while roaming in the lobby */
+      #walk-chat { position: fixed; left: 16px; bottom: 16px; width: 310px; display: grid; gap: 6px; padding: 8px 10px; font-size: 12px; pointer-events: none; z-index: 5; background: transparent; border: 1px solid transparent; border-radius: 2px; transition: background 0.3s, border-color 0.3s; }
+      #walk-chat.typing { background: rgba(8, 10, 16, 0.72); border-color: var(--rule); pointer-events: auto; }
+      #walk-chat-hint { font: 600 10px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: rgba(216, 220, 228, 0.45); transition: opacity 0.3s; }
+      #walk-chat.typing #walk-chat-hint { color: var(--dim); }
+      #walk-chat-log { display: grid; gap: 4px; }
+      #walk-chat-log p { margin: 0; padding: 4px 8px; background: rgba(8, 10, 16, 0.55); border-radius: 2px; color: #e8ecf4; line-height: 1.4; word-break: break-word; transition: opacity 1.2s ease; }
+      #walk-chat-log p.fade { opacity: 0; }
+      #walk-chat-form input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: 500 12px var(--mono); color: #fff; background: rgba(7, 8, 13, 0.85); border: 1px solid var(--accent); border-radius: 2px; outline: none; }
       #prompt { position: fixed; left: 50%; top: 57%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 8px; border-radius: 2px; background: #08080bd9; border: 1px solid var(--rule); font-size: 13px; pointer-events: none; white-space: nowrap; }
       .panel { background: #08080be0; border: 1px solid var(--rule); border-radius: 3px; }
       #hud { position: fixed; left: 16px; top: 16px; width: 260px; display: grid; gap: 12px; padding: 14px 16px 16px; pointer-events: none; }
@@ -471,6 +480,11 @@
       <div id="pager-head"><span class="label">📟 Pager</span><span id="pager-help" class="label"></span></div>
       <div id="pager-log" aria-live="polite"></div>
       <form id="pager-form" hidden><input id="pager-input" autocomplete="off" placeholder="Message your partner…" aria-label="Page your partner" /></form>
+    </div>
+    <div id="walk-chat" hidden>
+      <div id="walk-chat-log" aria-live="polite"></div>
+      <form id="walk-chat-form" hidden><input id="walk-chat-input" maxlength="200" autocomplete="off" placeholder="Chat in room…" aria-label="Walkaround chat" /></form>
+      <div id="walk-chat-hint">[Enter] Chat</div>
     </div>
     <div id="cams" hidden><div></div><div></div><div></div><div></div><small>Esc to close</small></div>
     <div id="task" class="panel" hidden>
