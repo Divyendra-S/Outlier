@@ -40,7 +40,7 @@ export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted ||
 // Host settings, picked in the lobby: [label, default, min, max, step, unit]. The server clamps whatever it's sent.
 export const SETTINGS = {
   saboteurs: ['Saboteurs', 0, 0, 3, 1, ''], // 0 = auto
-  killCooldown: ['Kill cooldown', 20, 10, 60, 5, 's'], // the first kill is ready 10 s into the round
+  killCooldown: ['Kill cooldown', 40, 10, 60, 5, 's'], // the first kill is ready 10 s into the round
   killRange: ['Kill range', 2, 1, 3, 0.5, 'm'],
   speed: ['Walk speed', 4, 3, 6, 0.5, 'm/s'],
   tasks: ['Tasks each', 4, 2, 8, 1, ''],
