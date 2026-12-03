@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DEFAULTS, DISGUISE_MS, DOORS_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
+import { DEFAULTS, DISGUISE_MS, DOORS_MS, GUARD_COOLDOWN, GUARD_MS, INTRO_MS, MELTDOWN_MS, RESULT_MS, SAB_COOLDOWN, SPRINT, TRAIL_MS } from '../../shared/types'
 import { MAPS } from '../../shared/maps'
 import { Room } from './game'
 
@@ -1040,6 +1040,24 @@ test('detective: a cold body reads nothing (and keeps the reading); a disguise f
   r.kill(sab, c, 20_000 + KILL_COOLDOWN)
   assert.ok(r.examine(det, c, 20_000 + KILL_COOLDOWN))
   assert.ok(r.state(det, 0).clue!.includes(P(b).name), 'whose look the killer wore')
+})
+
+test('medic: on guard a while, a kill on them fails and they learn who tried; then a cooldown', () => {
+  const { r, sab, crew } = game(5, ['medic'])
+  const P = (id: string) => r.players.get(id)!
+  const medic = crew.find(id => P(id).role === 'medic')!
+  for (const id of r.players.keys()) Object.assign(P(id), { x: 10, z: 10 })
+  assert.equal(r.guard(medic, 5000), false, 'not before the first kill would be ready')
+  assert.equal(r.guard(crew.find(id => id !== medic)!, 20_000), false, 'the medic only')
+  assert.ok(r.guard(medic, 20_000))
+  assert.equal(r.state(medic, 21_000).guardIn, GUARD_MS - 1000)
+  assert.equal(r.kill(sab, medic, 21_000), 'Shielded')
+  assert.ok(P(medic).alive)
+  assert.deepEqual(r.state(medic, 21_000).clue, [P(sab).name], 'they saw who')
+  assert.deepEqual(r.notes.map(([to, title]) => [to, title]), [[medic, 'ATTACKED'], [sab, 'BLOCKED']])
+  assert.equal(r.guard(medic, 20_000 + GUARD_MS), false, 'cooling down')
+  assert.ok(r.guard(medic, 20_000 + GUARD_MS + GUARD_COOLDOWN))
+  assert.equal(r.kill(sab, medic, 20_000 + GUARD_MS * 2 + GUARD_COOLDOWN), undefined, 'run out: no guard')
 })
 
 test('draw: everyone can be picked, bots too, and the same player rarely twice in a row', () => {

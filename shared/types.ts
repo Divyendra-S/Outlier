@@ -30,6 +30,8 @@ export const DISGUISE_MS = 10_000 // a saboteur wears someone else's look this l
 export const TRAIL_MS = 45_000 // the detective reads a body only this soon after the kill
 // How many names the detective's reading gives (the killer's look among them): more in a bigger room.
 export const suspects = (players: number) => (players >= 8 ? 3 : 2)
+export const GUARD_MS = 10_000 // the medic on guard: a kill on them fails, and they see who tried
+export const GUARD_COOLDOWN = 30_000 // after a guard runs out, before the next
 // wanted 0 = auto (1, or 2 from 7 players). Always fewer than half, and 0 below 3 players, so a solo test round doesn't end instantly.
 export const saboteurCount = (players: number, wanted = 0) => Math.min(wanted || (players >= 7 ? 2 : 1), Math.floor((players - 1) / 2))
 
@@ -140,8 +142,9 @@ export interface RoomState {
   disguise?: { as: string; endIn: number } // a saboteur: whose look you're wearing, for how long
   shot?: boolean // the sheriff: your shot is spent
   shield?: string // the medic: who you're shielding ('' = it saved someone; a new one after the next meeting)
+  guardIn?: number // the medic: ms left on guard (killIn: till the next guard)
   examined?: boolean // the detective: you've read a body since the last meeting
-  clue?: string[] // the detective: the names your last reading gave, shuffled (one looked like the killer)
+  clue?: string[] // the detective: the names your last reading gave, shuffled (one looked like the killer); the medic: who tried to kill you
   winner?: 'crew' | 'saboteurs'
   clues?: ClueClip[] // overhead CCTV clue clips shown during meetings
   duo?: DuoView // your team task, till it's done
@@ -199,7 +202,7 @@ export interface Replay {
 }
 // t: ms of play. kill: a killed b (what 'disguised': in someone else's look); death: b died of `what` (flare/breach);
 // shoot: the sheriff a shot b (what 'hit': a saboteur; 'miss': a crewmate, and a died); shield: the medic's shield saved b
-// from a; vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as
+// from a (what 'guard': b is the medic, on guard); vent: a went in, hopped or (what 'out') came out at x,z; sabotage: a broke `what` (room: where; 'disguise': as
 // b); fix: a fixed `what`; meeting: a called it (b: whose body); eject: b was voted out (none: nobody).
 export interface ReplayEvent {
   t: number
@@ -243,6 +246,7 @@ export interface ClientToServer {
   kill: (target: string) => void
   shoot: (target: string) => void // the sheriff
   shield: (target: string) => void // the medic
+  guard: () => void // the medic: on guard for GUARD_MS
   examine: (body: string) => void // the detective
   task: (station: number) => void
   meeting: (body: string | null) => void // report this body, or null = press the emergency button

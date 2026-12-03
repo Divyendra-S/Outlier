@@ -10,6 +10,8 @@ import {
   INTRO_MS,
   FLARE_COOLDOWN,
   FLARE_MS,
+  GUARD_COOLDOWN,
+  GUARD_MS,
   KEY_MS,
   LOCKOUT_MS,
   MAX_PLAYERS,
@@ -79,7 +81,8 @@ interface Player {
   shield?: string // the medic's: who they shield ('' = it saved someone; undefined = ready, after each meeting)
   disguise?: { as: string; endAt: number } // a saboteur in someone else's look
   examined?: boolean // the detective has read a body since the last meeting
-  clue?: string[] // the detective's last reading
+  clue?: string[] // the detective's last reading; the medic: who tried to kill them
+  guard?: number // the medic: on guard till this ms timestamp
   dry: number // rounds since they were last a saboteur (the draw favours a long wait)
   plain: number // rounds since they last had a role
 }
@@ -370,6 +373,14 @@ export class Room {
     if (a.vent !== undefined) return 'In a vent'
     if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
     a.killAt = now + this.settings.killCooldown * 1000
+    // The medic on guard: the kill fails, and the medic sees who tried (whose look: a disguise fools it)
+    if (t.guard !== undefined && now < t.guard) {
+      const who = this.look(a).name
+      Object.assign(t, { guard: undefined, clue: [who] })
+      this.notes.push([targetId, 'ATTACKED', `${who} just tried to kill you, or someone in their look. Your guard held.`], [id, 'BLOCKED', `${t.name} was on guard: your kill is spent, and they saw you.`])
+      this.log('shield', { a: id, b: targetId, x: t.x, z: t.z, what: 'guard' })
+      return 'Shielded'
+    }
     // The medic's shield takes the blow, once: the kill is spent, and all three hear of it (who tried, nobody says)
     const medic = [...this.players.values()].find(m => m.alive && m.shield === targetId)
     if (medic) {
@@ -429,6 +440,15 @@ export class Room {
     return true
   }
 
+  // The medic goes on guard for GUARD_MS, once the cooldown's run (killAt: like everyone's, it restarts at a meeting).
+  guard(id: string, now: number): boolean {
+    const p = this.players.get(id)
+    if (this.phase !== 'playing' || now < this.introAt || !p?.alive || p.role !== 'medic' || now < p.killAt) return false
+    p.guard = now + GUARD_MS
+    p.killAt = p.guard + GUARD_COOLDOWN
+    return true
+  }
+
   // The station kills (a flare outside, a breached module): a body where they stood, and `killed` sent to them.
   private die(p: Player, cause: Death) {
     p.alive = false
@@ -462,7 +482,7 @@ export class Room {
     this.doors = undefined
     if (this.critical) this.broken = undefined // a report stops a meltdown (everyone's seated inside: a flare or a breach too); lights and comms stay broken
     this.holding.clear()
-    for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined, shield: undefined, examined: undefined }) // everyone learns who's dead; disguises off; the medic shields, the detective reads anew
+    for (const o of this.players.values()) Object.assign(o, { revealed: o.revealed || !o.alive, disguise: undefined, shield: undefined, examined: undefined, guard: undefined }) // everyone learns who's dead; disguises off; the medic shields, the detective reads anew
     this.seat()
   }
 
@@ -866,7 +886,7 @@ export class Room {
     this.preCoolAt = 0
     this.keys.clear()
     this.fxs = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined })
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -976,6 +996,7 @@ export class Room {
       ...(me?.disguise && { disguise: { as: me.disguise.as, endIn: Math.max(0, me.disguise.endAt - now) } }),
       ...(me?.shot && { shot: true }),
       ...(me?.shield !== undefined && { shield: me.shield }),
+      ...(me?.guard !== undefined && me.guard > now && { guardIn: me.guard - now }),
       ...(me?.examined && { examined: true }),
       ...(me?.clue && { clue: me.clue }),
       winner: this.winner,
