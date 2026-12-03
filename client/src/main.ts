@@ -247,7 +247,7 @@ onFigure(skin => {
   if (state) syncAvatars(scene, state.players, state.map, state.you)
 })
 want(PICKABLE[0]) // everyone's look to start with: fetch it now, not when the first player turns up
-load('cyberpunk')
+load('town')
 
 // What you carry, drawn after the world over a cleared depth buffer so it never sinks into walls. Your forearms are
 // hidden but for the saboteur's glimpse in the crash story; built here all the same (compiled now, shown then).

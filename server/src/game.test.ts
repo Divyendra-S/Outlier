@@ -7,10 +7,11 @@ import { Room } from './game'
 const DISCUSS_MS = DEFAULTS.discuss * 1000
 const KILL_COOLDOWN = DEFAULTS.killCooldown * 1000
 const TASKS_PER_PLAYER = DEFAULTS.tasks
-const { stations: STATIONS, vents: VENTS, fixes: FIXES, spawn: SPAWN } = MAPS.cyberpunk // a new Room's map
+const { stations: STATIONS, vents: VENTS, fixes: FIXES, spawn: SPAWN } = MAPS.cyberpunk // the map these tests play on
+const room = (max: number) => Object.assign(new Room('ABCD', max), { map: 'cyberpunk' as const }) // a new Room starts on Hollowmere
 
 test('join: unique colors, first player hosts, host passes on leave, full room rejected', () => {
-  const r = new Room('ABCD', 4)
+  const r = room(4)
   for (let i = 0; i < 10; i++) assert.equal(r.join(`p${i}`, `  name${i}  `, 0), undefined)
   assert.equal(new Set(r.state('p0', 0).players.map(p => p.color)).size, 10)
   assert.equal(r.state('p0', 0).players[0].name, 'name0')
@@ -27,7 +28,7 @@ test('join: unique colors, first player hosts, host passes on leave, full room r
 })
 
 test('start: host only, needs min players, closes the room to new joins', () => {
-  const r = new Room('ABCD', 2)
+  const r = room(2)
   r.join('a', 'A', 0)
   assert.match(r.start('a', 0)!, /at least 2/)
   r.join('b', 'B', 0)
@@ -38,7 +39,7 @@ test('start: host only, needs min players, closes the room to new joins', () => 
 })
 
 test('move: walking speed passes, teleports and garbage are rejected', () => {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   r.join('a', 'A', 0)
   const p = r.players.get('a')!
   let { x, z } = p
@@ -51,7 +52,7 @@ test('move: walking speed passes, teleports and garbage are rejected', () => {
 })
 
 test('move: a moon hop and a space suit are passed on to the others, within reason', () => {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   r.join('a', 'A', 0)
   const { x, z } = r.players.get('a')!
   const seen = () => r.moves(false).find(([id]) => id === 'a')!.slice(4, 6)
@@ -65,7 +66,7 @@ test('move: a moon hop and a space suit are passed on to the others, within reas
 })
 
 test('move: a lag spike is followed at the speed cap, not snapped back', () => {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   r.join('a', 'A', 0)
   const p = r.players.get('a')!
   const x0 = p.x
@@ -81,7 +82,7 @@ test('move: a lag spike is followed at the speed cap, not snapped back', () => {
 
 test('move: running over a long link that loses packets, you are never pulled back', () => {
   for (const speed of [3, 4, 6]) {
-    const r = new Room('ABCD', 1)
+    const r = room(1)
     r.join('a', 'A', 0)
     r.setSettings('a', { speed })
     const p = r.players.get('a')!
@@ -97,7 +98,7 @@ test('move: running over a long link that loses packets, you are never pulled ba
 })
 
 test('move: put somewhere, what you sent before you heard of it neither moves you nor has you put there again', () => {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   r.join('a', 'A', 0)
   const p = r.players.get('a')!
   const { x, z } = p
@@ -114,7 +115,7 @@ test('move: put somewhere, what you sent before you heard of it neither moves yo
 // A started room with n players; returns it plus one saboteur and the crew ids.
 // only: the crew roles to deal (the rest off), so a test of one is sure to have it
 function game(n: number, only?: string[]) {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   for (let i = 0; i < n; i++) r.join(`p${i}`, `P${i}`, 0)
   if (only) r.setSettings('p0', Object.fromEntries(['sheriff', 'medic', 'detective', 'hacker', 'jester'].map(k => [k, +only.includes(k)])))
   r.start('p0', 0)
@@ -381,7 +382,7 @@ test('sabotage: a report stops a meltdown, lights stay out through the meeting',
 })
 
 test('map: host picks it in the lobby, everyone moves to its table, bad ids ignored', () => {
-  const r = new Room('ABCD', 2)
+  const r = room(2)
   r.join('a', 'A', 0)
   r.join('b', 'B', 0)
   assert.equal(r.setMap('b', 'jungle'), false, 'host only')
@@ -397,7 +398,7 @@ test('map: host picks it in the lobby, everyone moves to its table, bad ids igno
 
 test('map: every map can be picked and played, its tasks all on it', () => {
   for (const id of Object.keys(MAPS) as (keyof typeof MAPS)[]) {
-    const r = new Room('ABCD', 1)
+    const r = room(1)
     for (const p of ['a', 'b', 'c', 'd']) r.join(p, p, 0)
     assert.ok(r.setMap('a', id), id)
     const { x, z } = MAPS[id].spawn
@@ -409,7 +410,7 @@ test('map: every map can be picked and played, its tasks all on it', () => {
 })
 
 test('settings: host only, lobby only, clamped and snapped; they change the round', () => {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
   assert.equal(r.setSettings('b', { tasks: 2 }), false, 'not the host')
   assert.ok(r.setSettings('a', { tasks: 99, killRange: 1.2, speed: 'fast', vote: NaN, nope: 1, reveal: 0, saboteurs: 2 }))
@@ -433,7 +434,7 @@ test('settings: host only, lobby only, clamped and snapped; they change the roun
 })
 
 test('story: the jungle opens with the crash; no moves, meetings, kills or sabotage till it is over', () => {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
   r.setMap('a', 'jungle')
   r.start('a', 0)
@@ -458,7 +459,7 @@ test('story: the jungle opens with the crash; no moves, meetings, kills or sabot
 })
 
 test('story: the town opens with everyone coming in by balloon, as long as the crash', () => {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
   r.setMap('a', 'town')
   r.start('a', 0)
@@ -477,7 +478,7 @@ test('story: maps without one start at once', () => {
 })
 
 test('clues: records movement, redacts corrupted skip window on server, clears after meeting', () => {
-  const r = new Room('ABCD', 4)
+  const r = room(4)
   for (const id of ['a', 'b', 'c', 'd']) r.join(id, id, 0)
   assert.equal(r.start('a', 0), undefined)
   const sab = [...r.saboteurs][0]
@@ -517,7 +518,7 @@ import { REPLAY_STEP } from './game'
 
 // A started moon round with n players (all crew if n < 3).
 function moon(n: number) {
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   for (let i = 0; i < n; i++) r.join(`p${i}`, `P${i}`, 0)
   r.setMap('p0', 'moon')
   r.start('p0', 0)
@@ -727,7 +728,7 @@ test('replay: positions only while playing, every kind of event, and nothing unt
 })
 
 test('bots: join at the start, marked, count toward the minimum, leave with the round', () => {
-  const r = new Room('ABCD', 4)
+  const r = room(4)
   r.join('h', 'Ada', 0)
   r.setSettings('h', { bots: 5 })
   assert.equal(r.start('h', 0), undefined)
@@ -978,7 +979,7 @@ test('flood: Hollowmere only; both sluices opened (anyone, one at a time) in tim
   const g = game(5)
   assert.equal(g.r.sabotage(g.sab, 'flood', undefined, 20_000), false, 'not on a map without sluices')
   assert.ok(g.r.sabotage(g.sab, 'lights', undefined, 20_000), 'but ready to sabotage')
-  const r = new Room('ABCD', 1)
+  const r = room(1)
   for (let i = 0; i < 5; i++) r.join(`p${i}`, `P${i}`, 0)
   r.setMap('p0', 'town')
   r.setSettings('p0', { idle: 0 })

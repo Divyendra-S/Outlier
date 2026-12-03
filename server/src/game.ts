@@ -139,7 +139,7 @@ function draw(ids: string[], waited: (id: string) => number, n: number) {
 export class Room {
   hostId = ''
   phase: RoomState['phase'] = 'lobby'
-  map: MapId = 'cyberpunk'
+  map: MapId = 'town' // Hollowmere till the host picks another
   players = new Map<string, Player>()
   saboteurs = new Set<string>() // kept after they leave, so "every saboteur is gone" is checkable
   bodies: Body[] = []
