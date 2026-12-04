@@ -20,6 +20,7 @@ const view = new THREE.Euler(0, 0, 0, 'YXZ')
 // rad/s, turning with the arrow keys. A laptop's touchpad goes dead while a key is held (palm rejection: macOS has no
 // switch for it), so walking with WASD you can't steer with it.
 const TURN = 2.4
+const BUFFER = 150 // ms a press of Space waits for the ground
 
 // Walking FPP controller; Space jumps (outside on the Moon, a long hop). The floor isn't in the octree: its height comes
 // from the map (`ground`), so we glide up ramps and steps, and fall off ledges (hopping, you can land up on one). Walls
@@ -40,6 +41,9 @@ export class Player {
   jump = JUMP // m/s up when Space is pressed (outside on the Moon, a hop)
   vy = 0 // m/s, up
   air = 0 // m your feet are off the floor
+  // ms when Space was pressed, till it's jumped on. A press jumps once: held down, you don't bounce at every landing;
+  // pressed just before you land, you jump as you touch down.
+  pressed = -Infinity
   landed = 0 // m/s you came down at, the frame you land (else 0)
   lift: THREE.Vector3[] = [] // riding the lift: the points still to pass; no walking, walls or floor till the last
   // m the eye is behind the body, easing out. The body takes a step (a kerb where two areas meet, a ghost gliding up a
@@ -58,7 +62,7 @@ export class Player {
   ) {
     this.controls = new PointerLockControls(camera, dom)
     this.collider = new Capsule(new THREE.Vector3(spawn.x, RADIUS, spawn.z), new THREE.Vector3(spawn.x, EYE, spawn.z), RADIUS)
-    addEventListener('keydown', e => this.keys.add(e.code))
+    addEventListener('keydown', e => (this.keys.add(e.code), e.code === 'Space' && !e.repeat && (this.pressed = performance.now())))
     addEventListener('keyup', e => this.keys.delete(e.code))
     addEventListener('blur', () => this.keys.clear())
     camera.position.copy(this.collider.end)
@@ -119,7 +123,7 @@ export class Player {
     const feet = this.collider.start.y - RADIUS
     const floor = this.ground?.(this.collider.end.x, this.collider.end.z)
     if (floor !== undefined) {
-      if (!this.ghost && this.vy === 0 && feet - floor <= STEP && k.has('Space')) this.vy = this.jump // only from the ground
+      if (!this.ghost && this.vy === 0 && feet - floor <= STEP && performance.now() - this.pressed < BUFFER) (this.vy = this.jump), (this.pressed = -Infinity) // only from the ground
       // On the ground (vy 0), stick to the floor a step below: walking down a ramp. Off it, rise and fall till the feet
       // touch down (a jump coming down near the floor mustn't snap the last half metre), or meet a floor rising under them.
       const stick = this.ghost || (this.vy <= 0 && (feet <= floor || (this.vy === 0 && feet - floor <= STEP)))
