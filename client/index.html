@@ -360,6 +360,17 @@
       /* Replay, after a round */
       body.cine #crosshair, body.cine #visor, body.cine #prompt { display: none !important; }
       #replay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax #000000b0; width: min(1180px, 96vw); max-height: 94vh; box-sizing: border-box; display: grid; grid-template-rows: auto 1fr auto auto; gap: 12px; padding: 18px 22px; }
+      #graphics-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax #000000b0; width: min(440px, 92vw); box-sizing: border-box; padding: 18px 22px; display: grid; gap: 16px; z-index: 40; }
+      #graphics-modal[hidden] { display: none; }
+      .gfx-head { display: flex; align-items: center; justify-content: space-between; }
+      .gfx-head h2 { margin: 0; font: 800 22px/1 var(--display); letter-spacing: 0.04em; text-transform: uppercase; }
+      .gfx-row { display: grid; gap: 6px; }
+      .gfx-row .label { margin: 0; display: flex; justify-content: space-between; align-items: baseline; }
+      .gfx-row .label small { font-size: 11px; color: var(--dim); font-weight: 400; text-transform: none; letter-spacing: 0; }
+      .gfx-seg { display: flex; gap: 4px; flex-wrap: wrap; }
+      .gfx-seg button { flex: 1; min-width: 58px; padding: 7px 10px; background: #ffffff0a; border: 1px solid var(--rule); color: var(--dim); font: 600 12px var(--display); letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; border-radius: 2px; }
+      .gfx-seg button:hover { color: #fff; border-color: #ffffff44; }
+      .gfx-seg button.on { background: var(--accent); border-color: var(--accent); color: #050508; }
       .r-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px 16px; }
       .r-awards { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
       .r-awards li { display: grid; gap: 2px; padding: 6px 12px 7px; border: 1px solid var(--rule); border-left: 2px solid var(--accent); }
@@ -548,7 +559,7 @@
         <section id="lobby" hidden>
           <div class="code-row">
             <div><p class="label">Room code</p><div id="room-code"></div></div>
-            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="speaker" class="link">Speaker: On</button><button id="voice" class="link">Mic: Off (T)</button><button id="detail" class="link" title="How much grass and leaves the Jungle draws. Auto lowers it on a slow machine">Detail: Auto</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
+            <div class="links"><button id="watch" class="link" hidden>Watch last round</button><button id="speaker" class="link">Speaker: On</button><button id="voice" class="link">Mic: Off (T)</button><button id="graphics" class="link">Graphics</button><button id="copy" class="link">Copy invite link</button><button id="leave" class="link" hidden>Leave room</button></div>
           </div>
           <div class="devices">
             <label>Mic <select id="dev-mic"><option value="">Default</option></select></label>
@@ -602,6 +613,45 @@
     <div id="cinema"><small><kbd>Space</kbd> skip</small></div>
     <div id="fade"></div>
     <div id="replay" class="panel" hidden></div>
+    <div id="graphics-modal" class="panel" hidden>
+      <div class="gfx-head">
+        <h2>Graphics</h2>
+        <button id="gfx-close" class="link" type="button">Close (Esc)</button>
+      </div>
+      <div class="gfx-row">
+        <p class="label">Preset <small>Auto manages Resolution Scale &amp; Detail</small></p>
+        <div class="gfx-seg" id="gfx-master">
+          <button type="button" data-v="auto">Auto</button>
+          <button type="button" data-v="custom">Custom</button>
+        </div>
+      </div>
+      <div class="gfx-row">
+        <p class="label">Resolution Scale <small id="gfx-scale-note"></small></p>
+        <div class="gfx-seg" id="gfx-scale">
+          <button type="button" data-v="auto">Auto</button>
+          <button type="button" data-v="0.5">50%</button>
+          <button type="button" data-v="0.75">75%</button>
+          <button type="button" data-v="1">100%</button>
+          <button type="button" data-v="1.25">125%</button>
+        </div>
+      </div>
+      <div class="gfx-row">
+        <p class="label">FPS Cap</p>
+        <div class="gfx-seg" id="gfx-fps">
+          <button type="button" data-v="high">High (60)</button>
+          <button type="button" data-v="low">Low (30)</button>
+        </div>
+      </div>
+      <div class="gfx-row">
+        <p class="label">Detail <small id="gfx-detail-note"></small></p>
+        <div class="gfx-seg" id="gfx-detail">
+          <button type="button" data-v="auto">Auto</button>
+          <button type="button" data-v="2">Low</button>
+          <button type="button" data-v="1">Medium</button>
+          <button type="button" data-v="0">High</button>
+        </div>
+      </div>
+    </div>
     <div id="splash" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
