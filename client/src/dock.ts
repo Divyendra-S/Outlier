@@ -10,6 +10,7 @@ const PANEL_FOV = 58
 const SCOPE_FOV = 12
 const SCOPE_NEAR = 30 // m: past the treetops round the lens (the jungle's reach 20 m), short of the targets (70 m out)
 const REACH = 1.6 // m from the eye: the panel's parts
+const LEAN = 0.5 // rad the panel leans back
 const ray = new THREE.Raycaster(undefined, undefined, 0, REACH)
 const CENTER = new THREE.Vector2()
 const plane = new THREE.Plane()
@@ -68,8 +69,9 @@ export class Dock {
   }
 
   // Step up to the console at x, z (its floor at y). It's a box 1.2 m along x and 0.7 along z: the panel goes on the
-  // side you're standing at.
-  start(rig: Rig, x: number, y: number, z: number) {
+  // side you're standing at. `solid` is the console's own meshes: whatever of them stands above the 1 m deck (a
+  // screen, a hood) pushes the panel out, so it doesn't come through the panel.
+  start(rig: Rig, x: number, y: number, z: number, solid: THREE.Mesh[] = []) {
     this.stop()
     this.rig = rig
     this.down = this.was = false // the E that docked you isn't a press
@@ -87,14 +89,25 @@ export class Dock {
     }
     const side = Math.abs(p.x - x) / 0.6 > Math.abs(p.z - z) / 0.35 ? (p.x > x ? 1 : 3) : p.z > z ? 0 : 2 // +z, +x, -z, -x
     const e = side % 2 ? 0.6 : 0.35 // the box's half-depth that way
+    let out = e - 0.12 // the console's top is at 1 m: the panel stands up off it, leaning back
+    for (const m of solid) {
+      const v = m.geometry.attributes.position
+      for (let i = 0; i < v.count; i++) {
+        const h = m.position.y - y + v.getY(i)
+        if (h < 1.03) continue
+        const dx = m.position.x - x + v.getX(i), dz = m.position.z - z + v.getZ(i)
+        const d = side === 0 ? dz : side === 1 ? dx : side === 2 ? -dz : -dx // toward you
+        out = Math.max(out, d + 0.09 + Math.tan(LEAN) * (Math.min(h, 1.52) - 1.3)) // in front of the panel's back at that height
+      }
+    }
     this.holder.position.set(x, y, z)
     this.holder.rotation.set(0, (side * Math.PI) / 2, 0)
-    this.tilt.position.set(0, 1.3, e - 0.12) // the console's top is at 1 m: the panel stands up off it, leaning back
-    this.tilt.rotation.set(-0.5, 0, 0)
+    this.tilt.position.set(0, 1.3, out)
+    this.tilt.rotation.set(-LEAN, 0, 0)
     this.tilt.add(rig.group)
     this.scene.add(this.holder)
     this.holder.updateMatrixWorld(true)
-    this.holder.localToWorld(this.to.set(0, 1.64, e + 0.58))
+    this.holder.localToWorld(this.to.set(0, 1.64, out + 0.7))
     const at = this.tilt.getWorldPosition(this.at)
     this.toQ.setFromRotationMatrix(look.lookAt(this.to, at, this.camera.up))
     euler.setFromQuaternion(this.toQ)

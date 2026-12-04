@@ -749,7 +749,8 @@ function useStation(i: number) {
   }), s)
 }
 function dockAt(rig: ReturnType<(typeof RIGS)['wires']>, at: { x: number; z: number }) {
-  dock.start(rig, at.x, grid(map).h(at.x, at.z) ?? 0, at.z)
+  const c = markers.find(c => c.position.x === at.x && c.position.z === at.z)
+  dock.start(rig, at.x, grid(map).h(at.x, at.z) ?? 0, at.z, c ? [c, c.userData.screen] : [])
   player.keys.clear()
 }
 function leaveDock() {
