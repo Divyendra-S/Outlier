@@ -5,6 +5,7 @@ import { COLORS, SPEED, type Body, type ClientToServer, type PlayerInfo, type Se
 import { STRIDE, ghostly, pose, type Character } from './character'
 import { ASTRONAUT, hasFigure, person, want } from './figures'
 import { play } from './sound'
+import { speakingLevel } from './voice'
 
 // A secret per tab (survives a refresh, not a new tab): the server gives you your seat back for 30 s after a drop.
 const token = (sessionStorage.token ||= [...crypto.getRandomValues(new Uint32Array(4))].map(n => n.toString(36)).join(''))
@@ -20,7 +21,7 @@ let clock: number | undefined // our clock minus the server's, smoothed against 
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a jump or a moon hop)
 // skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in; look: the name and
 // colour on their tag.
-type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
+type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; drawTag: (level: number, t: number) => void; tagAt: number; talking: boolean; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
@@ -47,33 +48,102 @@ function dress(a: Avatar) {
   Object.assign(a, { c, skin })
 }
 
-// A name tag: the name on a pill of their chosen room color, with contrasting text and a subtle border.
-function nameTag(text: string, color: number, data: object) {
+// A name tag: the name on a pill of their chosen room color, a mic on/off icon, and a waving border while speaking.
+function nameTag(text: string, color: number, data: object, voice: boolean) {
   const canvas = Object.assign(document.createElement('canvas'), { width: 512, height: 96 })
   const g = canvas.getContext('2d')!
-  g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
-  const name = text.length > 16 ? text.slice(0, 15) + '…' : text
-  const w = Math.min(500, g.measureText(name).width + 56)
+  g.font = '600 38px "IBM Plex Mono", ui-monospace, monospace'
+  const name = text.length > 15 ? text.slice(0, 14) + '…' : text
+  const tw = g.measureText(name).width
+  const w = Math.min(484, tw + 86)
   const x = (512 - w) / 2
   const r = (color >> 16) & 255, gr = (color >> 8) & 255, b = color & 255
-  g.fillStyle = `rgba(${r}, ${gr}, ${b}, 0.86)`
-  g.strokeStyle = 'rgba(8, 10, 16, 0.55)'
-  g.lineWidth = 3
-  g.beginPath()
-  g.roundRect(x, 14, w, 68, 34)
-  g.fill()
-  g.stroke()
-  g.fillStyle = 0.299 * r + 0.587 * gr + 0.114 * b > 145 ? '#0c0e14' : '#f4f6fa'
-  g.textAlign = 'center'
-  g.textBaseline = 'middle'
-  g.fillText(name, 256, 50)
+  const ink = 0.299 * r + 0.587 * gr + 0.114 * b > 145 ? '#0c0e14' : '#f4f6fa'
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }))
   tag.scale.set(1.2, 0.225, 1)
   tag.position.y = 2.28
   tag.userData = data
-  return tag
+
+  const draw = (level: number, t: number) => {
+    g.clearRect(0, 0, 512, 96)
+    g.fillStyle = `rgba(${r}, ${gr}, ${b}, 0.86)`
+    g.beginPath()
+    g.roundRect(x, 14, w, 68, 34)
+    g.fill()
+    if (level > 0.04) {
+      const amp = 1.6 + level * 5.2
+      const rad = 34
+      const straight = Math.max(0, w - 2 * rad)
+      const perim = 2 * straight + 2 * Math.PI * rad
+      const N = 72
+      g.beginPath()
+      for (let i = 0; i <= N; i++) {
+        let d = (i / N) * perim
+        let px = 0, py = 0, nx = 0, ny = 0
+        if (d < straight) {
+          px = x + rad + d; py = 14; nx = 0; ny = -1
+        } else if ((d -= straight) < Math.PI * rad) {
+          const a = -Math.PI / 2 + d / rad
+          nx = Math.cos(a); ny = Math.sin(a)
+          px = x + w - rad + nx * rad; py = 48 + ny * rad
+        } else if ((d -= Math.PI * rad) < straight) {
+          px = x + w - rad - d; py = 82; nx = 0; ny = 1
+        } else {
+          d -= straight
+          const a = Math.PI / 2 + d / rad
+          nx = Math.cos(a); ny = Math.sin(a)
+          px = x + rad + nx * rad; py = 48 + ny * rad
+        }
+        const wave = Math.sin((i / N) * Math.PI * 10 - t * 14) * amp
+        const vx = px + nx * wave, vy = py + ny * wave
+        if (i === 0) g.moveTo(vx, vy)
+        else g.lineTo(vx, vy)
+      }
+      g.closePath()
+      g.strokeStyle = 'rgba(92, 240, 168, 0.95)'
+      g.lineWidth = 4
+      g.stroke()
+    } else {
+      g.strokeStyle = 'rgba(8, 10, 16, 0.55)'
+      g.lineWidth = 3
+      g.stroke()
+    }
+    g.fillStyle = ink
+    g.font = '600 38px "IBM Plex Mono", ui-monospace, monospace'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(name, 256 - 14, 50)
+    const mx = x + w - 28, my = 48
+    g.save()
+    g.strokeStyle = ink
+    g.fillStyle = ink
+    g.globalAlpha = voice ? 0.95 : 0.45
+    g.lineWidth = 2.6
+    g.lineCap = 'round'
+    g.beginPath()
+    g.roundRect(mx - 4.5, my - 11, 9, 14, 4.5)
+    g.fill()
+    g.beginPath()
+    g.arc(mx, my - 1, 8.5, 0, Math.PI)
+    g.moveTo(mx, my + 7.5)
+    g.lineTo(mx, my + 12)
+    g.moveTo(mx - 4.5, my + 12)
+    g.lineTo(mx + 4.5, my + 12)
+    g.stroke()
+    if (!voice) {
+      g.globalAlpha = 0.9
+      g.beginPath()
+      g.moveTo(mx - 10, my - 10)
+      g.lineTo(mx + 10, my + 10)
+      g.stroke()
+    }
+    g.restore()
+    map.needsUpdate = true
+  }
+  draw(0, 0)
+  return { tag, draw }
 }
 
 export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: MapId, you: string) {
@@ -88,18 +158,22 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
       const pick = p.skin ?? 0
       const skin = hasFigure(pick) ? pick : 0 // the crew till their figure has arrived
       const c = person(style, COLORS[p.color], data, skin)
-      const tag = nameTag(p.name, COLORS[p.color], data)
-      c.group.add(tag)
+      const built = nameTag(p.name, COLORS[p.color], data, !!p.voice)
+      c.group.add(built.tag)
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      a = { c, skin, pick, looks: new Map([[skin, c]]), tag, look: `${p.name}|${p.color}`, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
+      a = { c, skin, pick, looks: new Map([[skin, c]]), tag: built.tag, drawTag: built.draw, tagAt: 0, talking: false, look: `${p.name}|${p.color}|${p.voice ? 1 : 0}`, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
       avatars.set(p.id, a)
     }
-    // A new tag when their name or colour changes (a saboteur's disguise)
-    const look = `${p.name}|${p.color}`
+    // A new tag when their name, colour, or mic state changes
+    const look = `${p.name}|${p.color}|${p.voice ? 1 : 0}`
     if (a.look !== look) {
       a.tag.removeFromParent(), a.tag.material.map?.dispose(), a.tag.material.dispose()
-      a.c.group.add((a.tag = nameTag(p.name, COLORS[p.color], a.data)))
+      const built = nameTag(p.name, COLORS[p.color], a.data, !!p.voice)
+      a.tag = built.tag
+      a.drawTag = built.draw
+      a.talking = false
+      a.c.group.add(a.tag)
       a.tag.layers.set(veiled.has(a.data.id) ? 1 : 0)
       a.look = look
     }
@@ -207,8 +281,16 @@ export function veil(near?: { x: number; z: number }, r = 1.1) {
 export function updateAvatars(dt: number, t: number) {
   const k = 1 - Math.exp(-12 * dt)
   const then = clock === undefined ? 0 : performance.now() - clock - DELAY // the server time to draw
+  const nowMs = performance.now()
   for (const a of avatars.values()) {
     const g = a.c.group
+    const lv = g.visible ? speakingLevel(a.data.id) : 0
+    if (lv > 0.04) {
+      if (nowMs - a.tagAt > 65) a.drawTag(lv, t), (a.tagAt = nowMs), (a.talking = true)
+    } else if (a.talking) {
+      a.drawTag(0, t)
+      a.talking = false
+    }
     const s = a.snaps
     while (s.length > 2 && s[1].t <= then) s.shift() // s[0] at or before then, s[1] after it (or the newest two)
     const [A, B = A] = s

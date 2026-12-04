@@ -1,7 +1,7 @@
 import { COLORS, type ClueClip, type RoomState } from '../../../shared/types'
 import { socket } from '../net'
 import { drawVhsFrame } from '../vhs'
-import { camOn, getLocalVideo, getRemoteVideo, toggleCam } from '../voice'
+import { camOn, getLocalVideo, getRemoteVideo, micBadge, toggleCam, updateMicBadges } from '../voice'
 import { splash } from './hud'
 import { hex } from './lobby'
 
@@ -149,7 +149,7 @@ export function renderMeeting(r: RoomState) {
       b.onclick = () => socket.emit('vote', p.id)
 
       const row = Object.assign(document.createElement('span'), { className: 'card-row' })
-      row.append(p.name + (p.id === r.you ? ' (you)' : p.bot ? ' (bot)' : ''), m.voted.includes(p.id) ? ' ✓' : '', ...dots(votersFor(p.id)))
+      row.append(p.name + (p.id === r.you ? ' (you)' : p.bot ? ' (bot)' : ''), ...(p.bot ? [] : [micBadge(p.id, !!p.voice)]), m.voted.includes(p.id) ? ' ✓' : '', ...dots(votersFor(p.id)))
       b.append(row)
 
       const showCam = !!p.cam && (me?.dead || !p.dead)
@@ -171,3 +171,5 @@ export function renderMeeting(r: RoomState) {
   skip.replaceChildren('Skip vote', ...dots(votersFor('')))
   input.placeholder = me?.dead ? 'Ghost chat: only ghosts see this' : 'Chat'
 }
+
+setInterval(() => !$('meeting').hidden && updateMicBadges($('m-cards')), 75)
