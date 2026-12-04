@@ -50,6 +50,7 @@ export const SETTINGS = {
   crewVision: ['Crew vision', 10, 5, 20, 1, 'm'],
   saboteurVision: ['Saboteur vision', 14, 5, 25, 1, 'm'],
   voiceRange: ['Proximity voice', 15, 5, 25, 1, 'm'],
+  ghostWhispers: ['Ghost whispers', 1, 0, 1, 1, ''],
   discuss: ['Discussion', 15, 0, 60, 5, 's'], // meeting: talk first, voting opens after this
   vote: ['Voting', 30, 10, 120, 5, 's'], // closes early once every living player has voted
   reveal: ['Eject reveals role', 1, 0, 1, 1, ''],
@@ -245,6 +246,7 @@ export interface ServerToClient {
   page: (from: string, text: string) => void // your duo partner paged you
   chat: (from: string, text: string, ghost: boolean) => void
   signal: (from: string, data: unknown) => void // voice chat handshake, relayed from another player
+  whispers: (list: [id: string, x: number, z: number][]) => void // ghosts within 9 m of a living saboteur
   kicked: () => void // removed from the room by the host
   lost: () => void // you have no seat (server restarted, or you were gone over 30 s)
   ice: (servers: IceServer[]) => void // the voice relay (TURN) and a short-lived login for it, on connecting

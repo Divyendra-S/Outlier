@@ -334,6 +334,7 @@ io.on('connection', socket => {
 })
 
 const printsSent = new WeakMap<Room, number>()
+const haunted = new Set<string>()
 setInterval(() => {
   for (const r of rooms.values()) {
     const now = Date.now()
@@ -349,6 +350,19 @@ setInterval(() => {
     const all = r.moves(true)
     const at = performance.now()
     for (const p of r.players.values()) if (!p.bot) io.to(p.id).emit('moves', p.alive ? living : all, at)
+    if (r.phase === 'playing' && r.settings.ghostWhispers) {
+      const ghosts = [...r.players.values()].filter(g => !g.alive && !g.bot)
+      for (const p of r.players.values()) {
+        if (!p.alive || !r.saboteurs.has(p.id) || p.bot) continue
+        const near: [string, number, number][] = []
+        for (const g of ghosts) if (Math.hypot(g.x - p.x, g.z - p.z) <= 9) near.push([g.id, g.x, g.z])
+        if (near.length || haunted.has(p.id)) {
+          io.to(p.id).emit('whispers', near)
+          if (near.length) haunted.add(p.id)
+          else haunted.delete(p.id)
+        }
+      }
+    }
     // New boot prints, to everyone in the room (evidence: every client sees the same ones).
     const sent = Math.max(printsSent.get(r) ?? 0, r.dropped), count = r.printCount
     if (count < sent) printsSent.set(r, count) // a new round: start counts again

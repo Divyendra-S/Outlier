@@ -2,6 +2,7 @@ import { MAPS, grid } from '../../shared/maps'
 import type { RoomState } from '../../shared/types'
 import { seen, socket } from './net'
 import { audioCtx as ctx, play, radioBus, radioStatic } from './sound'
+import { splash } from './ui/hud'
 
 // Proximity voice + optional VHS meeting webcam over a WebRTC mesh (fine for 10 players); the server only relays the handshake.
 // Who you hear: everyone in the lobby; in play, only people you can see, fading out with distance
@@ -17,10 +18,12 @@ const STUN: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 let relay: RTCIceServer[] = []
 socket.on('ice', s => (relay = s))
 const DEFAULT_RANGE = 15 // m (host-adjustable 5..25 m)
+const GHOST_RANGE = 9 // m (ghost whispers to living saboteurs)
+const HAUNT_COOLDOWN = 25_000 // ms between haunt warning prompts
 // The radio & proximity voice through Web Audio (the <audio> element stays on, at volume 0 when Web Audio plays it:
 // Chrome only feeds a remote WebRTC stream to Web Audio while a media element plays it).
 type Radio = { level: AnalyserNode; voice: GainNode; open: boolean; quiet: number; buf: Float32Array<ArrayBuffer> }
-type Prox = { panner: PannerNode; filter: BiquadFilterNode; voice: GainNode }
+type Prox = { panner: PannerNode; hi: BiquadFilterNode; filter: BiquadFilterNode; voice: GainNode; wet: GainNode }
 // Everyone in the room is on a call with everyone else, whether they talk or not: mic, speaker and distance only set what's
 // sent and how loud it plays. Each call carries one audio and one video channel from the start, so turning the mic or cam
 // on later only swaps the track, never a new handshake. The lower id calls; a call that breaks is hung up on both ends
@@ -44,6 +47,13 @@ const peers = new Map<string, Peer>()
 const want = new Set<string>()
 const retry = new Map<string, number>() // the lower id calls them again no sooner than this
 const lonely = new Map<string, number>() // since when the lower id hasn't called us
+const ghostsNear = new Map<string, { x: number; z: number }>() // ghosts within GHOST_RANGE of you (living saboteur only)
+socket.on('whispers', list => {
+  ghostsNear.clear()
+  for (const [id, x, z] of list) ghostsNear.set(id, { x, z })
+})
+let hauntWarnAt = 0
+let ghostWarnAt = 0
 let room: RoomState | undefined
 let housekeep = 0
 let myId = ''
@@ -260,23 +270,25 @@ function proxReverb() {
     }
   }
   const conv = new ConvolverNode(ctx, { buffer: buf })
-  reverbSend = new GainNode(ctx, { gain: 0.18 })
+  reverbSend = new GainNode(ctx, { gain: 1 })
   reverbSend.connect(conv).connect(ctx.destination)
   return reverbSend
 }
 
-// Spatial proximity chain: lowpass (wall occlusion + air absorption) -> HRTF 3D panner -> gain -> dry + reverb.
+// Spatial proximity chain: highpass -> lowpass (occlusion + air absorption) -> HRTF 3D panner -> gain -> dry + reverb.
 function prox(p: Peer): Prox | undefined {
   if (p.prox) return p.prox
   const src = streamSrc(p)
   if (!src) return undefined
+  const hi = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 20, Q: 0.7 })
   const filter = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 16000, Q: 0.7 })
   const panner = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0 })
   const voice = new GainNode(ctx, { gain: 0 })
-  src.connect(filter).connect(panner).connect(voice)
+  const wet = new GainNode(ctx, { gain: 0.18 })
+  src.connect(hi).connect(filter).connect(panner).connect(voice)
   voice.connect(ctx.destination)
-  voice.connect(proxReverb())
-  return (p.prox = { panner, filter, voice })
+  voice.connect(wet).connect(proxReverb())
+  return (p.prox = { panner, hi, filter, voice, wet })
 }
 
 // 2D grid step check for walls and closed doors between listener (x0, z0) and speaker (x1, z1).
@@ -459,8 +471,31 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     const sendAudio = globalVoice || (onJungleRadio && rad!.tx === r.you)
     for (const t of mic.getTracks()) t.enabled = sendAudio
   }
+  if (!r || r.phase !== 'playing') {
+    ghostsNear.clear()
+    hauntWarnAt = 0
+    ghostWarnAt = 0
+  } else if (!r.settings.ghostWhispers) {
+    ghostsNear.clear()
+  }
   const range = r.settings.voiceRange ?? DEFAULT_RANGE
   const t = ctx.currentTime
+  const whispersOn = r.phase === 'playing' && !!r.settings.ghostWhispers
+  if (whispersOn && !me?.dead && me?.saboteur && ghostsNear.size > 0 && now > hauntWarnAt) {
+    hauntWarnAt = now + HAUNT_COOLDOWN
+    splash('A COLD PRESENCE', 'Ghosts are whispering in your ear. Answer at your own risk — the living only hear you talking to yourself.', 'sab', 4500)
+  }
+  if (whispersOn && !!me?.dead && now > ghostWarnAt) {
+    for (const o of others.values()) {
+      if (o.ghost) continue
+      const pl = r.players.find(q => q.id === o.id)
+      if (pl?.saboteur && Math.hypot(o.x - x, o.z - z) < GHOST_RANGE) {
+        ghostWarnAt = now + HAUNT_COOLDOWN
+        splash('IN THEIR EAR', 'The killer can hear you now. Bait them into replying — nearby crew only hear them talking to thin air.', '', 4500)
+        break
+      }
+    }
+  }
   for (const [id, p] of peers) {
     const them = r.players.find(o => o.id === id)
     const o = others.get(id)
@@ -468,18 +503,35 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     p.on = speakerOn && r.phase === 'playing' && !me?.dead && !o?.ghost && ((suit && !!o?.suit && !!them?.voice) || (onJungleRadio && rad!.tx === id))
     const d = o ? Math.hypot(o.x - x, o.z - z) : Infinity
     const ghostChat = speakerOn && r.phase === 'playing' && !!me?.dead && !!them?.dead && !!them?.voice
-    const near = !ghostChat && speakerOn && r.phase === 'playing' && !p.on && !!them?.voice && o && d < range && !out && !vacuum(o.x, o.z)
+    const gPos = !ghostChat && speakerOn && whispersOn && !me?.dead && !!me?.saboteur && !!them?.dead && !!them?.voice ? ghostsNear.get(id) : undefined
+    const near = !ghostChat && !gPos && speakerOn && r.phase === 'playing' && !p.on && !!them?.voice && o && d < range && !out && !vacuum(o.x, o.z)
     p.audio.volume =
       !speakerOn ? 0
       : r.phase === 'lobby' || r.phase === 'over' ? (them?.voice ? 1 : 0)
       : r.phase === 'meeting' ? (them?.voice && (me?.dead || !them?.dead) ? 1 : 0)
       : ghostChat ? 1
-      : 0 // in play: proximity & radio both run through Web Audio (p.audio stays silent at 0)
+      : 0 // in play: proximity, whispers & radio run through Web Audio (p.audio stays silent at 0)
     const set = p.on ? radio(p) : p.radio
     set?.voice.gain.setTargetAtTime(p.on && !jammed ? 1 : 0, t, 0.05)
-    const pr = near ? prox(p) : p.prox
+    const pr = gPos || near ? prox(p) : p.prox
     if (pr) {
-      if (near && o) {
+      if (gPos) {
+        const gd = Math.hypot(gPos.x - x, gPos.z - z)
+        if (gd < GHOST_RANGE) {
+          const far = gd / GHOST_RANGE
+          const occ = occluded(at, x, z, gPos.x, gPos.z, r.doors?.room)
+          const gain = (1 - far) ** 1.6 * 0.65 * (occ ? 0.45 : 1)
+          pr.panner.positionX.setTargetAtTime(gPos.x, t, 0.03)
+          pr.panner.positionY.setTargetAtTime(1.5, t, 0.03)
+          pr.panner.positionZ.setTargetAtTime(gPos.z, t, 0.03)
+          pr.hi.frequency.setTargetAtTime(550, t, 0.05)
+          pr.filter.frequency.setTargetAtTime(occ ? 650 : 2400 - far * 1000, t, 0.05)
+          pr.wet.gain.setTargetAtTime(0.48, t, 0.05)
+          pr.voice.gain.setTargetAtTime(gain, t, 0.05)
+        } else {
+          pr.voice.gain.setTargetAtTime(0, t, 0.05)
+        }
+      } else if (near && o) {
         const far = d / range
         const occ = occluded(at, x, z, o.x, o.z, r.doors?.room)
         const gain = (1 - far) ** 1.6 * (occ ? 0.38 : 1)
@@ -487,7 +539,9 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
         pr.panner.positionX.setTargetAtTime(o.x, t, 0.03)
         pr.panner.positionY.setTargetAtTime(1.5, t, 0.03)
         pr.panner.positionZ.setTargetAtTime(o.z, t, 0.03)
+        pr.hi.frequency.setTargetAtTime(20, t, 0.05)
         pr.filter.frequency.setTargetAtTime(cutoff, t, 0.05)
+        pr.wet.gain.setTargetAtTime(0.18, t, 0.05)
         pr.voice.gain.setTargetAtTime(gain, t, 0.05)
       } else {
         pr.voice.gain.setTargetAtTime(0, t, 0.05)
