@@ -159,6 +159,20 @@ test('kill: only a living saboteur, in range, off cooldown, on living crew', () 
   assert.ok(r.moves(true).some(([id]) => id === a))
 })
 
+test('kill: reaches back to where a runner was in the last half second, no further', () => {
+  const { r, sab, crew } = game(4)
+  const [a, b] = crew
+  Object.assign(r.players.get(sab)!, { x: 10, z: 10 })
+  Object.assign(r.players.get(a)!, { x: 11, z: 10 })
+  Object.assign(r.players.get(b)!, { x: 12, z: 10 })
+  r.move(b, 12.5, 10, 0, 20_000)
+  r.move(b, 15.5, 10, 0, 20_200)
+  r.move(a, 11, 10, 0, 20_300)
+  r.move(a, 14, 10, 0, 20_500)
+  assert.equal(r.kill(sab, b, 20_600), 'Too far', 'in reach 600 ms ago: too long')
+  assert.equal(r.kill(sab, a, 20_600), undefined, 'in reach 300 ms ago, 4 m off now')
+})
+
 test('tasks: must be yours and you must be standing at it; fake tasks never fill the bar', () => {
   const { r, sab, crew } = game(3)
   const p = r.players.get(crew[0])!

@@ -475,10 +475,23 @@ const busy = () => taskOpen() || !!watching
 const secsTo = (t: number) => Math.max(0, Math.ceil((t - performance.now()) / 1000))
 
 // Aim: the nearest wall, console, player or body under the crosshair, within reach. A kill needs no aim: the nearest
-// crewmate within kill range, all round you, with no wall between you.
+// crewmate within kill range, all round you, with no wall between you (a clear line to their head, chest or knees: a
+// console or a crate between you hides only part of them).
 const ray = new THREE.Raycaster(undefined, undefined, 0, REACH)
 const sight = new THREE.Raycaster()
 const toThem = new THREE.Vector3(), toward = new THREE.Vector3()
+const SEEN = [1, 1.5, 0.4] // m up them: chest, head, knees
+const blocked: THREE.Intersection[] = []
+function inSight(at: THREE.Vector3) {
+  for (const y of SEEN) {
+    toThem.set(at.x, at.y + y, at.z).sub(camera.position)
+    sight.set(camera.position, toward.copy(toThem).normalize())
+    sight.far = toThem.length()
+    blocked.length = 0
+    if (!sight.intersectObjects(world.colliders.children, true, blocked).length) return true
+  }
+  return false
+}
 const CENTER = new THREE.Vector2()
 let station: number | undefined // one of my unfinished tasks
 let found: number | undefined // a riddle's cache, under the crosshair
@@ -573,10 +586,7 @@ function aim() {
   const prey = (id: string, at: THREE.Vector3) => {
     const p = state?.players.find(o => o.id === id)
     if (!p || p.dead || (me?.saboteur && p.saboteur)) return false
-    toThem.set(at.x, at.y + 1, at.z).sub(camera.position) // to their chest
-    sight.set(camera.position, toward.copy(toThem).normalize())
-    sight.far = toThem.length()
-    return !sight.intersectObjects(world.colliders.children, true).length
+    return inSight(at)
   }
   const role = me?.role
   const killer = free && living && ((me?.saboteur && killIn <= 0) || (role === 'sheriff' && !state?.shot && killIn <= 0) || (role === 'medic' && state?.shield === undefined))

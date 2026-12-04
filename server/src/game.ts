@@ -58,6 +58,7 @@ interface Player {
   skin: number // index into SKINS
   x: number
   z: number
+  past: number[] // where they've been lately, as ms, x, z (the last REWIND ms of moves): a kill reaches back to it
   yaw: number
   budget: number // metres this player may still move (token bucket for the speed cap)
   t: number // ms timestamp of the last budget refill
@@ -107,6 +108,7 @@ const SETTLE = 1500 // ms after we move someone that packets sent before they he
 const MAX_AIR = 3 // m: the highest a moon hop goes, with room to spare; more is a hacked client, drawn at this
 const SLACK = 1.5 // m between centres beyond your aim reach: target size + the lag of server positions
 const RANGE = REACH + SLACK
+const REWIND = 500 // ms: a killer sees the others this far behind the server (drawn 130 ms back, plus the trip both ways)
 const FIRST_KILL = 10_000 // ms into the round
 const CHAT_GAP = 500 // ms between one player's chat messages
 const PAGE_GAP = 1200 // ms between one player's pages
@@ -186,6 +188,14 @@ export class Room {
     const { h } = grid(this.m)
     return Math.hypot(a.x - b.x, a.z - b.z, (h(a.x, a.z) ?? 0) - (h(b.x, b.z) ?? 0))
   }
+  // In kill range now, or anywhere they've been in the last REWIND ms: that's where the killer's screen shows them, and
+  // a runner is metres on by the time the key press gets here.
+  private inReach(a: Player, t: Player, now: number) {
+    const r = this.settings.killRange + SLACK
+    if (this.dist(a, t) <= r) return true
+    for (let i = 0; i < t.past.length; i += 3) if (now - t.past[i] <= REWIND && this.dist(a, { x: t.past[i + 1], z: t.past[i + 2] }) <= r) return true
+    return false
+  }
 
   join(id: string, name: string, now: number): string | undefined {
     if (this.phase !== 'lobby') return 'That game has already started'
@@ -193,7 +203,7 @@ export class Room {
     const taken = new Set([...this.players.values()].map(p => p.color))
     const color = COLORS.findIndex((_, i) => !taken.has(i))
     name = name.trim().slice(0, 16) || 'Player'
-    const p = { id, name, color, skin: PICKABLE[0], yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity, dry: 0, plain: 0 }
+    const p = { id, name, color, skin: PICKABLE[0], past: [], yaw: 0, budget: 0, t: now, alive: true, todo: new Set<number>(), killAt: 0, revealed: false, button: true, chatAt: 0, voice: false, cam: false, air: 0, suit: false, dealt: 0, pageAt: -Infinity, enterAt: -Infinity, dry: 0, plain: 0 }
     this.players.set(id, { ...p, ...spawnAt(this.m.spawn, this.players.size) })
     this.hostId ||= id
   }
@@ -259,6 +269,8 @@ export class Room {
     if (d > p.budget + run * LEASH) return false
     const k = d > p.budget ? p.budget / d : 1
     Object.assign(p, { x: p.x + (x - p.x) * k, z: p.z + (z - p.z) * k, yaw, budget: p.budget - d * k })
+    p.past.push(now, p.x, p.z)
+    while (now - p.past[0] > REWIND) p.past.splice(0, 3)
     this.step(p)
     return true
   }
@@ -382,7 +394,7 @@ export class Room {
     if (!t?.alive || this.saboteurs.has(targetId)) return 'Bad target'
     if (now < a.killAt) return 'Kill not ready'
     if (a.vent !== undefined) return 'In a vent'
-    if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
+    if (!this.inReach(a, t, now)) return 'Too far'
     a.killAt = now + this.settings.killCooldown * 1000
     this.idle(a, now) // a try counts, even one that's stopped
     // The medic on guard: the kill fails, and the medic sees who tried (whose look: a disguise fools it)
@@ -431,7 +443,7 @@ export class Room {
     if (this.phase !== 'playing' || !a?.alive || a.role !== 'sheriff' || a.shot) return 'Not a sheriff with a shot'
     if (!t?.alive || t === a || t.vent !== undefined) return 'Bad target'
     if (now < a.killAt) return 'Not ready'
-    if (this.dist(a, t) > this.settings.killRange + SLACK) return 'Too far'
+    if (!this.inReach(a, t, now)) return 'Too far'
     a.shot = true
     const hit = this.saboteurs.has(targetId)
     const dead = hit ? t : a
@@ -447,7 +459,7 @@ export class Room {
     const a = this.players.get(id)
     const t = this.players.get(targetId)
     if (this.phase !== 'playing' || now < this.introAt || !a?.alive || a.role !== 'medic' || a.shield !== undefined) return false
-    if (!t?.alive || t === a || this.dist(a, t) > this.settings.killRange + SLACK) return false
+    if (!t?.alive || t === a || !this.inReach(a, t, now)) return false
     a.shield = targetId
     return true
   }
@@ -635,7 +647,7 @@ export class Room {
     const v = Number.isInteger(i) ? this.m.vents[i] : undefined
     const from = p.vent === undefined ? undefined : this.m.vents[p.vent]
     if (!v || i === p.vent || (!from && this.dist(p, v) > RANGE)) return false
-    Object.assign(p, { vent: i, x: v.x, z: v.z })
+    Object.assign(p, { vent: i, x: v.x, z: v.z, past: [] })
     this.clueEvents.push({ at: now, x: v.x, z: v.z })
     p.print = undefined
     this.log('vent', { a: id, x: v.x, z: v.z, what: from ? 'hop' : 'in' })
@@ -934,7 +946,7 @@ export class Room {
 
   // Everyone to the ring of seats around the meeting table.
   private seat() {
-    ;[...this.players.values()].forEach((p, i) => Object.assign(p, spawnAt(this.m.spawn, i), { budget: 0, vent: undefined }))
+    ;[...this.players.values()].forEach((p, i) => Object.assign(p, spawnAt(this.m.spawn, i), { budget: 0, vent: undefined, past: [] }))
   }
 
   private respawn() {
