@@ -3,7 +3,7 @@ import { COLORS, MAX_PLAYERS, PICKABLE, SETTINGS, SKINS, type RoomState, type Se
 import { SKIN_NAMES } from '../figures'
 import { socket } from '../net'
 import { getAudioVolumes, getUiClick, setAudioVolume, setUiClick, type AudioCategory } from '../sound'
-import { isSpeakerOn, listDevices, micBadge, setDevices, toggleSpeaker, toggleVoice, updateMicBadges, voiceOn } from '../voice'
+import { isSpeakerOn, listDevices, setDevices, toggleSpeaker, toggleVoice, voiceOn } from '../voice'
 import { splash } from './hud'
 import { plan } from './minimap'
 import { dropdown } from './pick'
@@ -288,10 +288,9 @@ export function renderRoom(r: RoomState) {
   const lobby = r.phase === 'lobby'
   $('status').textContent = lobby ? `${r.players.length} / ${MAX_PLAYERS}` : r.phase === 'over' ? 'Game over' : 'In game'
   const host = r.hostId === r.you
-  const row = (name: string, tag: string, color?: number, kickId?: string, pid?: string, voice?: boolean) => {
+  const row = (name: string, tag: string, color?: number, kickId?: string) => {
     const li = document.createElement('li')
     const small = Object.assign(document.createElement('small'), { textContent: tag })
-    if (pid) small.prepend(micBadge(pid, !!voice))
     if (kickId) {
       const k = Object.assign(document.createElement('button'), { className: 'kick', textContent: '×', title: `Remove ${name}`, ariaLabel: `Remove ${name}` })
       k.onclick = () => socket.emit('kick', kickId)
@@ -311,8 +310,6 @@ export function renderRoom(r: RoomState) {
         [p.id === r.hostId && 'host', p.id === r.you && 'you', p.bot && 'bot'].filter(Boolean).join(' · '),
         p.color,
         host && p.id !== r.you && !p.bot ? p.id : undefined,
-        p.bot ? undefined : p.id,
-        p.voice,
       ),
     ),
     ...Array.from({ length: bots }, () => row('Bot', 'joins at the start')),
@@ -357,5 +354,3 @@ export function renderRoom(r: RoomState) {
   $('play').textContent = lobby ? 'Walk around' : 'Resume'
   syncWalkChat()
 }
-
-setInterval(() => !$('lobby').hidden && updateMicBadges($('players')), 75)

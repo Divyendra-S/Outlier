@@ -84,15 +84,6 @@
       #players li small { font: 500 10px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); display: inline-flex; align-items: center; gap: 8px; }
       #players li .kick { padding: 1px 6px; border: 1px solid #ffffff28; background: none; font: 600 11px var(--mono); color: var(--dim); line-height: 1.2; }
       #players li .kick:hover { border-color: var(--bad); color: var(--bad); background: #ff335518; }
-      .spk { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); opacity: 0.7; vertical-align: middle; }
-      .spk svg { width: 13px; height: 13px; display: block; flex-shrink: 0; }
-      .spk.on { color: #b6d8ff; opacity: 0.9; }
-      .spk.live { color: var(--ok); opacity: 1; }
-      .spk .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
-      .spk .bars span { width: 2px; height: 100%; background: currentColor; border-radius: 1px; transform-origin: bottom; transform: scaleY(0.22); transition: transform 60ms linear; }
-      .spk.live .bars span:nth-child(1) { transform: scaleY(calc(0.25 + var(--lv, 0) * 0.55)); }
-      .spk.live .bars span:nth-child(2) { transform: scaleY(calc(0.35 + var(--lv, 0) * 0.65)); }
-      .spk.live .bars span:nth-child(3) { transform: scaleY(calc(0.2 + var(--lv, 0) * 0.5)); }
       #rules, #audio-panel { margin-top: 6px; }
       #rules summary, #audio-panel summary { cursor: pointer; user-select: none; list-style: none; display: inline-flex; align-items: center; gap: 6px; }
       #rules summary::after, #audio-panel summary::after { content: '+'; font-weight: 600; color: var(--ink); }
