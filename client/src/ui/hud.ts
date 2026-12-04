@@ -49,7 +49,8 @@ const task = (r: RoomState, me: PlayerInfo, i: number) => {
 export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('hud').hidden = $('actions').hidden = r.phase !== 'playing' || !me
   $('compass').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the compass too
-  $('map').hidden = r.phase !== 'playing' || !me
+  $('map').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me
+  $('map').classList.toggle('lobby', r.phase === 'lobby') // the walk-around has the big map (Tab), not the corner one
   if (!me) return
   const role = $('role')
   const shielding = r.players.find(p => p.id === r.shield)?.name
