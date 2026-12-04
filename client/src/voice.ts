@@ -39,6 +39,8 @@ type Peer = {
   born: number
   deadline: number // hang up if it isn't connected by then (0: it is)
   src?: MediaStreamAudioSourceNode
+  level?: AnalyserNode
+  audible: boolean
   radio?: Radio
   prox?: Prox
   on: boolean // on the suit radio
@@ -47,6 +49,11 @@ const peers = new Map<string, Peer>()
 const want = new Set<string>()
 const retry = new Map<string, number>() // the lower id calls them again no sooner than this
 const lonely = new Map<string, number>() // since when the lower id hasn't called us
+const speech = new Map<string, number>() // smoothed 0..1 speaking level per player id
+const levelBuf = new Float32Array(256)
+let micSrc: MediaStreamAudioSourceNode | undefined
+let micLevel: AnalyserNode | undefined
+let micSending = false
 const ghostsNear = new Map<string, { x: number; z: number }>() // ghosts within GHOST_RANGE of you (living saboteur only)
 socket.on('whispers', list => {
   ghostsNear.clear()
@@ -72,6 +79,36 @@ export const toggleSpeaker = () => (speakerOn = !speakerOn)
 export const camOn = () => !!camStream
 export const getLocalVideo = () => camStream
 export const getRemoteVideo = (id: string) => peers.get(id)?.videoStream
+export const speakingLevel = (id: string) => speech.get(id) ?? 0
+
+const MIC_ON_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" fill="currentColor"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>'
+const MIC_OFF_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" fill="currentColor" opacity="0.45"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5M5.5 14.5h5M2.5 2.5l11 11" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>'
+
+export function micBadge(id: string, on: boolean) {
+  const el = document.createElement('span')
+  el.className = `spk ${on ? 'on' : 'off'}`
+  el.dataset.spk = id
+  el.title = on ? 'Mic on' : 'Mic off'
+  el.innerHTML = (on ? MIC_ON_SVG : MIC_OFF_SVG) + (on ? '<span class="bars"><span></span><span></span><span></span></span>' : '')
+  return el
+}
+
+export function updateMicBadges(root: ParentNode) {
+  for (const el of root.querySelectorAll<HTMLElement>('[data-spk]')) {
+    const lv = speakingLevel(el.dataset.spk!)
+    el.classList.toggle('live', lv > 0.04)
+    el.style.setProperty('--lv', lv.toFixed(2))
+  }
+}
+
+function attachLocalAnalyser(stream: MediaStream) {
+  micSrc?.disconnect()
+  micSrc = micLevel = undefined
+  if (!stream.getAudioTracks().length) return
+  micSrc = ctx.createMediaStreamSource(stream)
+  micLevel = new AnalyserNode(ctx, { fftSize: 256 })
+  micSrc.connect(micLevel)
+}
 
 const micTrack = () => mic?.getAudioTracks()[0] ?? null
 const camTrack = () => camStream?.getVideoTracks()[0] ?? null
@@ -98,6 +135,7 @@ export async function setDevices(next: { micId?: string; camId?: string; outId?:
       const fresh = await navigator.mediaDevices.getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
       for (const t of mic.getTracks()) t.stop()
       mic = fresh
+      attachLocalAnalyser(mic)
       send('audio', micTrack())
     }
   }
@@ -118,7 +156,7 @@ function acquireMic() {
   return (asking ??= navigator.mediaDevices
     .getUserMedia({ audio: { ...(micId && { deviceId: { exact: micId } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
     .then(
-      m => ((mic = m), send('audio', micTrack()), m),
+      m => ((mic = m), attachLocalAnalyser(m), send('audio', micTrack()), m),
       e => ((asking = undefined), Promise.reject(e)), // refused: ask again next time
     ))
 }
@@ -170,7 +208,7 @@ function peer(id: string, sid: string, caller: boolean): Peer {
   audio.autoplay = true
   if (outId) (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(outId).catch(() => {})
   const now = performance.now()
-  const p: Peer = { pc, sid, audio, chain: Promise.resolve(), makingOffer: false, ignoreOffer: false, born: now, deadline: now + 15_000, on: false }
+  const p: Peer = { pc, sid, audio, chain: Promise.resolve(), makingOffer: false, ignoreOffer: false, born: now, deadline: now + 15_000, audible: false, on: false }
   pc.ontrack = e => {
     const stream = e.streams[0] ?? new MediaStream([e.track])
     if (e.track.kind === 'audio') {
@@ -179,7 +217,8 @@ function peer(id: string, sid: string, caller: boolean): Peer {
       p.src?.disconnect()
       p.radio?.voice.disconnect() // a new stream: plug the radio & proximity into it afresh
       p.prox?.voice.disconnect()
-      p.src = p.radio = p.prox = undefined
+      p.src = p.level = p.radio = p.prox = undefined
+      streamSrc(p)
     } else if (e.track.kind === 'video') p.videoStream = stream
   }
   pc.onicecandidate = e => e.candidate && socket.emit('signal', id, { sid, candidate: e.candidate.toJSON() })
@@ -224,6 +263,7 @@ function drop(id: string) {
   p.src?.disconnect()
   p.radio?.voice.disconnect()
   p.prox?.voice.disconnect()
+  speech.delete(id)
   peers.delete(id)
 }
 
@@ -231,7 +271,10 @@ function streamSrc(p: Peer): MediaStreamAudioSourceNode | undefined {
   if (p.src) return p.src
   const stream = p.audio.srcObject
   if (!(stream instanceof MediaStream) || !stream.getAudioTracks().length) return undefined
-  return (p.src = ctx.createMediaStreamSource(stream))
+  p.src = ctx.createMediaStreamSource(stream)
+  p.level = new AnalyserNode(ctx, { fftSize: 256 })
+  p.src.connect(p.level)
+  return p.src
 }
 
 // The radio's band: 300-3000 Hz, a little overdriven.
@@ -239,10 +282,9 @@ const curve = new Float32Array(Array.from({ length: 257 }, (_, i) => Math.tanh((
 function radio(p: Peer): Radio | undefined {
   if (p.radio) return p.radio
   const src = streamSrc(p)
-  if (!src) return undefined
-  const level = new AnalyserNode(ctx, { fftSize: 512 })
+  if (!src || !p.level) return undefined
+  const level = p.level
   const voice = new GainNode(ctx, { gain: 0 })
-  src.connect(level)
   src
     .connect(new BiquadFilterNode(ctx, { type: 'highpass', frequency: 300, Q: 0.7 }))
     .connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 3000, Q: 0.7 }))
@@ -320,20 +362,31 @@ const staticBed = () => {
 let jammed = false // comms down: static only
 let radioStage = 0 // 1: duo noisy, 2: boosted clearer
 let lastTx: string | undefined
-// Twenty times a second: who's talking on the radio (a level gate, held open through the gaps between words).
+function rms(a: AnalyserNode) {
+  a.getFloatTimeDomainData(levelBuf)
+  let sum = 0
+  for (let i = 0; i < levelBuf.length; i++) sum += levelBuf[i] * levelBuf[i]
+  return Math.sqrt(sum / levelBuf.length)
+}
+
+// Twenty times a second: who's talking on the radio & speaking levels for UI/nameplates.
 setInterval(() => {
   let live = 0
-  for (const p of peers.values()) {
+  if (myId) {
+    const raw = micSending && micLevel ? Math.min(1, Math.max(0, (rms(micLevel) - 0.012) / 0.14)) : 0
+    speech.set(myId, (speech.get(myId) ?? 0) * 0.5 + raw * 0.5)
+  }
+  for (const [id, p] of peers) {
+    const a = p.level ?? p.radio?.level
+    const raw = p.audible && a ? Math.min(1, Math.max(0, (rms(a) - 0.012) / 0.14)) : 0
+    speech.set(id, (speech.get(id) ?? 0) * 0.5 + raw * 0.5)
     const r = p.radio
     if (!r) continue
     if (!p.on) {
       if (r.open) r.open = false
       continue
     }
-    r.level.getFloatTimeDomainData(r.buf)
-    let sum = 0
-    for (const v of r.buf) sum += v * v
-    const loud = Math.sqrt(sum / r.buf.length) > 0.02
+    const loud = rms(r.level) > 0.02
     r.quiet = loud ? 0 : r.quiet + 50
     const open = loud || (r.open && r.quiet < 400)
     if (open !== r.open) (r.open = open), play('click', undefined, jammed ? 0.5 : 0.3)
@@ -467,10 +520,8 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     if (rad?.tuned && !rad.deaf && (rad.tx || lastTx)) play('click', undefined, 0.35)
     lastTx = rad?.tx
   }
-  if (mic) {
-    const sendAudio = globalVoice || (onJungleRadio && rad!.tx === r.you)
-    for (const t of mic.getTracks()) t.enabled = sendAudio
-  }
+  micSending = globalVoice || (onJungleRadio && rad!.tx === r.you)
+  if (mic) for (const t of mic.getTracks()) t.enabled = micSending
   if (!r || r.phase !== 'playing') {
     ghostsNear.clear()
     hauntWarnAt = 0
@@ -505,6 +556,13 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     const ghostChat = speakerOn && r.phase === 'playing' && !!me?.dead && !!them?.dead && !!them?.voice
     const gPos = !ghostChat && speakerOn && whispersOn && !me?.dead && !!me?.saboteur && !!them?.dead && !!them?.voice ? ghostsNear.get(id) : undefined
     const near = !ghostChat && !gPos && speakerOn && r.phase === 'playing' && !p.on && !!them?.voice && o && d < range && !out && !vacuum(o.x, o.z)
+    p.audible =
+      !!them?.voice &&
+      (r.phase === 'lobby' || r.phase === 'over'
+        ? true
+        : r.phase === 'meeting'
+          ? !!me?.dead || !them?.dead
+          : p.on || ghostChat || !!gPos || !!near)
     p.audio.volume =
       !speakerOn ? 0
       : r.phase === 'lobby' || r.phase === 'over' ? (them?.voice ? 1 : 0)

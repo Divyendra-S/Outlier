@@ -28,7 +28,7 @@ import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
 import { adminMap, closeMap, mapFlag, mapMarks, mapOpen, mapPoint, mapVent, mapYou, showMap, toggleMap } from './ui/minimap'
-import { ensureRadioMic, updateVoice, voiceOn } from './voice'
+import { ensureRadioMic, micBadge, updateMicBadges, updateVoice, voiceOn } from './voice'
 import { buildWorld, dispose, type World } from './world/world'
 import { hash, useRenderer } from './world/kit'
 import { launch, type Launch } from './world/launch'
@@ -346,11 +346,19 @@ addEventListener(
   true,
 )
 showDetail()
-// Full screen, if you want it (a browser only allows it on a click). Esc or the button again leaves it.
+// Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it.
 const fullBtn = $('fullscreen')
+const toggleFullscreen = () => {
+  if (!document.fullscreenEnabled) return
+  void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
+}
 fullBtn.hidden = !document.fullscreenEnabled
-fullBtn.onclick = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
-document.addEventListener('fullscreenchange', () => (fullBtn.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'))
+fullBtn.onclick = toggleFullscreen
+document.addEventListener('fullscreenchange', () => (fullBtn.textContent = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)'))
+addEventListener('keydown', e => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  if (e.code === 'KeyL' || e.code === 'F11') (e.preventDefault(), toggleFullscreen())
+})
 // Every button clicks when pressed: the menus, the lobby, maps, dropdowns, votes, tasks.
 addEventListener('click', e => (e.target as Element).closest?.('button') && uiClick(), true)
 const prompt = $('prompt')
@@ -1111,6 +1119,26 @@ renderer.setAnimationLoop(t => {
 
 setCluesOpener(clips => openClues(clips, map, mapId, scene, renderer, camViews))
 
+const voiceHud = $('voice-hud')
+function renderVoiceHud(r: RoomState, me: PlayerInfo | undefined) {
+  const show = !!me && (r.phase === 'lobby' || r.phase === 'playing')
+  const list = show ? r.players.filter(p => !p.bot && (r.phase === 'lobby' || me?.dead || !p.dead)) : []
+  voiceHud.hidden = !show || !list.length
+  if (voiceHud.hidden) return
+  voiceHud.replaceChildren(
+    ...list.map(p => {
+      const li = document.createElement('li')
+      if (p.dead) li.className = 'dead'
+      li.style.setProperty('--c', `#${COLORS[p.color].toString(16).padStart(6, '0')}`)
+      const dot = document.createElement('i')
+      const name = Object.assign(document.createElement('span'), { className: 'vn', textContent: p.name + (p.id === r.you ? ' (you)' : '') })
+      li.append(dot, name, micBadge(p.id, !!p.voice))
+      return li
+    }),
+  )
+}
+setInterval(() => !voiceHud.hidden && overlay.hidden && updateMicBadges(voiceHud), 75)
+
 if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, levels, dock, useStation, debug: () => ({ map, state, world }) }) // console debugging
 
 // Multiplayer
@@ -1148,6 +1176,7 @@ socket.on('room', r => {
   introEnd = performance.now() + r.introIn
   renderRoom(r)
   renderHud(r, me)
+  renderVoiceHud(r, me)
   renderMeeting(r)
   syncAvatars(scene, r.players, r.map, r.you)
   // Bots pick their figures as the round starts, when its cutscene begins: have them all in by then
