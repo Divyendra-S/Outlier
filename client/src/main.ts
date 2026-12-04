@@ -14,7 +14,7 @@ import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
-import { GRADES, adaptive, detail, finishPass, tameBloom, type Pick } from './post'
+import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
 import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, uiClick, underground } from './sound'
 import { Dock } from './dock'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
@@ -273,13 +273,78 @@ addEventListener('resize', () => {
 // HUD
 const $ = (id: string) => document.getElementById(id)!
 const overlay = $('overlay')
-// The menu's Detail button: Auto, High, Medium, Low, round again. On Auto it shows the level it has settled on.
+// Graphics modal: Master Auto/Custom, Resolution Scale, FPS Cap, and Detail. Saved on this browser.
 const LEVELS = ['High', 'Medium', 'Low']
-const PICKS: Pick[] = ['auto', 0, 1, 2]
-function showDetail() {
-  $('detail').textContent = `Detail: ${levels.pick === 'auto' ? `Auto (${LEVELS[levels.level]})` : LEVELS[levels.pick]}`
+const GFX_KEY = 'outlier.graphics'
+const gfx = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GFX_KEY) ?? '{}') as { scale?: unknown; fps?: unknown }
+    const scale: ResScale = raw.scale === 0.5 || raw.scale === 0.75 || raw.scale === 1 || raw.scale === 1.25 ? raw.scale : 'auto'
+    const fps: FpsCap = raw.fps === 'low' ? 'low' : 'high'
+    return { scale, fps }
+  } catch {
+    return { scale: 'auto' as ResScale, fps: 'high' as FpsCap }
+  }
+})()
+const saveGfx = () => {
+  try {
+    localStorage.setItem(GFX_KEY, JSON.stringify(gfx))
+  } catch {}
 }
-$('detail').onclick = () => (levels.choose(PICKS[(PICKS.indexOf(levels.pick) + 1) % PICKS.length]), showDetail())
+quality.setScale(gfx.scale)
+const gfxModal = $('graphics-modal')
+function seg(id: string, value: string) {
+  for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === value)
+}
+function showDetail() {
+  const isAuto = gfx.scale === 'auto' && gfx.fps === 'high' && levels.pick === 'auto'
+  seg('gfx-master', isAuto ? 'auto' : 'custom')
+  seg('gfx-scale', String(gfx.scale))
+  seg('gfx-fps', gfx.fps)
+  seg('gfx-detail', String(levels.pick))
+  $('gfx-scale-note').textContent = gfx.scale === 'auto' ? `Auto (${Math.round(quality.ratio * 100)}%)` : `${Math.round(quality.ratio * 100)}%`
+  $('gfx-detail-note').textContent = levels.pick === 'auto' ? `Auto (${LEVELS[levels.level]})` : LEVELS[levels.pick]
+}
+$('graphics').onclick = () => (showDetail(), (gfxModal.hidden = false))
+$('gfx-close').onclick = () => (gfxModal.hidden = true)
+$('gfx-master').onclick = e => {
+  const v = (e.target as HTMLElement).closest('button')?.dataset.v
+  if (v !== 'auto') return
+  gfx.scale = 'auto'
+  gfx.fps = 'high'
+  saveGfx()
+  quality.setScale('auto')
+  levels.choose('auto')
+  showDetail()
+}
+$('gfx-scale').onclick = e => {
+  const v = (e.target as HTMLElement).closest('button')?.dataset.v
+  if (!v) return
+  gfx.scale = v === 'auto' ? 'auto' : (Number(v) as Exclude<ResScale, 'auto'>)
+  saveGfx()
+  quality.setScale(gfx.scale)
+  showDetail()
+}
+$('gfx-fps').onclick = e => {
+  const v = (e.target as HTMLElement).closest('button')?.dataset.v
+  if (v !== 'high' && v !== 'low') return
+  gfx.fps = v
+  saveGfx()
+  showDetail()
+}
+$('gfx-detail').onclick = e => {
+  const v = (e.target as HTMLElement).closest('button')?.dataset.v
+  if (!v) return
+  levels.choose(v === 'auto' ? 'auto' : (Number(v) as Exclude<Pick, 'auto'>))
+  showDetail()
+}
+addEventListener(
+  'keydown',
+  e => {
+    if (e.code === 'Escape' && !gfxModal.hidden) (e.stopImmediatePropagation(), (gfxModal.hidden = true))
+  },
+  true,
+)
 showDetail()
 // Full screen, if you want it (a browser only allows it on a click). Esc or the button again leaves it.
 const fullBtn = $('fullscreen')
@@ -856,7 +921,7 @@ const gaze = new THREE.Vector3()
 renderer.setAnimationLoop(t => {
   // At most 60 frames a second: a 120 Hz screen would have us draw every frame twice as often, for twice the heat and
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
-  if (last && t - last < (!overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting' ? 30 : 10)) return
+  if (last && t - last < (!overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting' ? 30 : gfx.fps === 'low' ? 30 : 10)) return
   if (last) quality.tick(t - last)
   if (last && state?.phase === 'playing' && overlay.hidden) levels.tick(t - last)
   finish.uniforms.time.value = (t / 1000) % 100

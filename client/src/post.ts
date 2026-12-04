@@ -195,17 +195,22 @@ export function tameBloom(bloom: UnrealBloomPass) {
 // half of it. Under ~48 fps for a second or so we drop a step, then check it helped: if frames aren't quicker, the
 // pixels weren't the problem (the CPU is busy, say), so the step goes back. After 8 s at a steady 60 we try a step
 // up; one that proved too much is left alone for 30 s.
+export type ResScale = 'auto' | 0.5 | 0.75 | 1 | 1.25
+export type FpsCap = 'high' | 'low'
+
 export function adaptive(renderer: THREE.WebGLRenderer, composer: EffectComposer) {
   const top = Math.min(devicePixelRatio, 1.25)
   const steps = [1, 0.85, 0.72, 0.6, 0.5].map(k => Math.max(0.5, top * k))
+  let mode: ResScale = 'auto'
   let level = 0
   let avg = 16.7 // ms a frame, smoothed
   let since = 0 // ms since the last change
   let judging: number | undefined // after a drop: the frame time before it
   let hold = 0 // ms before we drop again (a drop that didn't help)
   const banned = new Map<number, number>() // level -> ms it's off-limits for
+  const ratioFor = () => (mode === 'auto' ? steps[level] : Math.max(0.5, Math.min(mode, Math.max(1, devicePixelRatio))))
   const apply = () => {
-    const r = steps[level]
+    const r = ratioFor()
     renderer.setPixelRatio(r)
     composer.setPixelRatio(r)
     renderer.setSize(innerWidth, innerHeight)
@@ -215,10 +220,23 @@ export function adaptive(renderer: THREE.WebGLRenderer, composer: EffectComposer
   apply()
   return {
     get ratio() {
-      return steps[level]
+      return ratioFor()
+    },
+    get mode() {
+      return mode
+    },
+    setScale(next: ResScale) {
+      if (next === mode) return
+      mode = next
+      level = 0
+      judging = undefined
+      hold = 0
+      banned.clear()
+      apply()
     },
     // every frame, with how long it took (ms)
     tick(ms: number) {
+      if (mode !== 'auto') return
       if (ms > 1000) return void (since = 0) // the tab was hidden
       avg += (Math.min(ms, 50) - avg) * 0.05 // a one-off hitch (a shader compiling) only nudges it
       since += ms

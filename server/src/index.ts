@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
-import { MIN_PLAYERS, OVER_MS, TICK_HZ, type ClientToServer, type ServerToClient } from '../../shared/types'
+import { MIN_PLAYERS, OVER_MS, TICK_HZ, type ClientToServer, type IceServer, type ServerToClient } from '../../shared/types'
 import { stepBots, warm } from './bots'
 import { Room } from './game'
 
@@ -32,6 +33,36 @@ const io = new Server<ClientToServer, ServerToClient>(http, {
   cors: origins?.length ? { origin: origins.length === 1 && origins[0] === '*' ? '*' : origins } : undefined,
 })
 const rooms = new Map<string, Room>()
+// Voice relay (Cloudflare TURN), for players whose networks can't reach each other directly (mobile data, CGNAT):
+// without it some pairs never hear each other. Its key is in .turn.json (the deploy writes it from GitHub secrets),
+// never in the browser: we fetch a login good for a day, share it for half of that, and hand it to each player.
+const TURN = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('../../.turn.json', import.meta.url), 'utf8')) as { key: string; token: string }
+  } catch {
+    return undefined
+  }
+})()
+let turn: Promise<IceServer[]> | undefined
+let turnAt = 0
+const iceServers = () => {
+  if (!TURN?.key || !TURN.token) return Promise.resolve([])
+  if (!turn || Date.now() - turnAt > 12 * 3600_000) {
+    turnAt = Date.now()
+    turn = fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${TURN.key}/credentials/generate-ice-servers`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${TURN.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl: 86_400 }),
+    }).then(async res => {
+      if (!res.ok) throw new Error(`Cloudflare TURN: ${res.status} ${await res.text()}`)
+      const servers = [(await res.json()).iceServers].flat() as IceServer[]
+      // Port 53 (DNS) stalls in browsers: Cloudflare says leave it out.
+      return servers.map(s => ({ ...s, urls: [s.urls].flat().filter(u => !/:53(\?|$)/.test(u)) }))
+    })
+    turn.catch(e => (console.warn(String(e)), (turn = undefined))) // try again on the next connection
+  }
+  return turn
+}
 const GRACE = 30_000 // ms a dropped player keeps their seat: a page refresh or a wifi blip rejoins as the same player
 // Secret per-tab token -> seat. Not the player id: ids are sent to everyone, so they can't be what proves who you are.
 const seats = new Map<string, { room: Room; id: string; drop?: ReturnType<typeof setTimeout> }>()
@@ -86,6 +117,7 @@ io.on('connection', socket => {
   const token = String(socket.handshake.auth?.token ?? '').slice(0, 64)
   let room: Room | undefined
   let me = socket.id // player id; a reconnect takes over the old one
+  iceServers().then(s => s.length && socket.emit('ice', s), () => {})
   const seat = token ? seats.get(token) : undefined
   // ponytail: a duplicated tab copies the token, so two tabs drive one player; fine for friends
   if (seat) {
@@ -302,6 +334,7 @@ io.on('connection', socket => {
 })
 
 const printsSent = new WeakMap<Room, number>()
+const haunted = new Set<string>()
 setInterval(() => {
   for (const r of rooms.values()) {
     const now = Date.now()
@@ -317,6 +350,19 @@ setInterval(() => {
     const all = r.moves(true)
     const at = performance.now()
     for (const p of r.players.values()) if (!p.bot) io.to(p.id).emit('moves', p.alive ? living : all, at)
+    if (r.phase === 'playing' && r.settings.ghostWhispers) {
+      const ghosts = [...r.players.values()].filter(g => !g.alive && !g.bot)
+      for (const p of r.players.values()) {
+        if (!p.alive || !r.saboteurs.has(p.id) || p.bot) continue
+        const near: [string, number, number][] = []
+        for (const g of ghosts) if (Math.hypot(g.x - p.x, g.z - p.z) <= 9) near.push([g.id, g.x, g.z])
+        if (near.length || haunted.has(p.id)) {
+          io.to(p.id).emit('whispers', near)
+          if (near.length) haunted.add(p.id)
+          else haunted.delete(p.id)
+        }
+      }
+    }
     // New boot prints, to everyone in the room (evidence: every client sees the same ones).
     const sent = Math.max(printsSent.get(r) ?? 0, r.dropped), count = r.printCount
     if (count < sent) printsSent.set(r, count) // a new round: start counts again

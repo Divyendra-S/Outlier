@@ -2,6 +2,7 @@ import { MAPS, grid } from '../../shared/maps'
 import type { RoomState } from '../../shared/types'
 import { seen, socket } from './net'
 import { audioCtx as ctx, play, radioBus, radioStatic } from './sound'
+import { splash } from './ui/hud'
 
 // Proximity voice + optional VHS meeting webcam over a WebRTC mesh (fine for 10 players); the server only relays the handshake.
 // Who you hear: everyone in the lobby; in play, only people you can see, fading out with distance
@@ -9,23 +10,20 @@ import { audioCtx as ctx, play, radioBus, radioStatic } from './sound'
 // On the Moon sound doesn't carry in vacuum: outside, nobody hears you near them. Anyone in a space suit is on the suit
 // radio instead, wherever they are: a narrow, crackly band, a squelch click as each transmission opens and closes,
 // static under it; the comms sabotage leaves only the static.
-// ponytail: STUN only, no TURN server, so a strict NAT (some phone hotspots, offices) can't connect; add TURN if someone can't hear.
+// The relay (Cloudflare TURN): without it, players whose networks can't reach each other directly (mobile data,
+// hotspots, CGNAT, IPv6-only next to IPv4-only) never connect, so some pairs hear each other and others don't. The game
+// server sends it, with a short-lived login, as we connect.
 // ponytail: muting is done by the listener, so a hacked client could hear everyone.
-const ICE: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  ...(import.meta.env.VITE_TURN_URL
-    ? [{
-        urls: import.meta.env.VITE_TURN_URL as string,
-        ...(import.meta.env.VITE_TURN_USER && { username: import.meta.env.VITE_TURN_USER as string }),
-        ...(import.meta.env.VITE_TURN_PASS && { credential: import.meta.env.VITE_TURN_PASS as string }),
-      }]
-    : []),
-]
-const RANGE = 9 // m
-// The radio: the voice through Web Audio (the <audio> element stays on, at volume 0: Chrome only feeds a remote
-// WebRTC stream to Web Audio while a media element plays it), band-limited and clipped, with a level gate to hear
-// when they start and stop talking. Made the first time it's needed.
+const STUN: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+let relay: RTCIceServer[] = []
+socket.on('ice', s => (relay = s))
+const DEFAULT_RANGE = 15 // m (host-adjustable 5..25 m)
+const GHOST_RANGE = 9 // m (ghost whispers to living saboteurs)
+const HAUNT_COOLDOWN = 25_000 // ms between haunt warning prompts
+// The radio & proximity voice through Web Audio (the <audio> element stays on, at volume 0 when Web Audio plays it:
+// Chrome only feeds a remote WebRTC stream to Web Audio while a media element plays it).
 type Radio = { level: AnalyserNode; voice: GainNode; open: boolean; quiet: number; buf: Float32Array<ArrayBuffer> }
+type Prox = { panner: PannerNode; hi: BiquadFilterNode; filter: BiquadFilterNode; voice: GainNode; wet: GainNode }
 // Everyone in the room is on a call with everyone else, whether they talk or not: mic, speaker and distance only set what's
 // sent and how loud it plays. Each call carries one audio and one video channel from the start, so turning the mic or cam
 // on later only swaps the track, never a new handshake. The lower id calls; a call that breaks is hung up on both ends
@@ -40,13 +38,22 @@ type Peer = {
   ignoreOffer: boolean
   born: number
   deadline: number // hang up if it isn't connected by then (0: it is)
+  src?: MediaStreamAudioSourceNode
   radio?: Radio
+  prox?: Prox
   on: boolean // on the suit radio
 }
 const peers = new Map<string, Peer>()
 const want = new Set<string>()
 const retry = new Map<string, number>() // the lower id calls them again no sooner than this
 const lonely = new Map<string, number>() // since when the lower id hasn't called us
+const ghostsNear = new Map<string, { x: number; z: number }>() // ghosts within GHOST_RANGE of you (living saboteur only)
+socket.on('whispers', list => {
+  ghostsNear.clear()
+  for (const [id, x, z] of list) ghostsNear.set(id, { x, z })
+})
+let hauntWarnAt = 0
+let ghostWarnAt = 0
 let room: RoomState | undefined
 let housekeep = 0
 let myId = ''
@@ -158,7 +165,7 @@ function stopCamStream() {
 
 // caller: we're the lower id, so we open the channels and make the offer; the other end fills its side in on answering.
 function peer(id: string, sid: string, caller: boolean): Peer {
-  const pc = new RTCPeerConnection({ iceServers: ICE })
+  const pc = new RTCPeerConnection({ iceServers: [...STUN, ...relay] })
   const audio = new Audio() // a media element (not Web Audio), so the browser's echo cancellation works on speakers
   audio.autoplay = true
   if (outId) (audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }).setSinkId?.(outId).catch(() => {})
@@ -169,8 +176,10 @@ function peer(id: string, sid: string, caller: boolean): Peer {
     if (e.track.kind === 'audio') {
       p.audio.srcObject = stream
       void p.audio.play().catch(() => {})
-      p.radio?.voice.disconnect() // a new stream: plug the radio into it afresh
-      p.radio = undefined
+      p.src?.disconnect()
+      p.radio?.voice.disconnect() // a new stream: plug the radio & proximity into it afresh
+      p.prox?.voice.disconnect()
+      p.src = p.radio = p.prox = undefined
     } else if (e.track.kind === 'video') p.videoStream = stream
   }
   pc.onicecandidate = e => e.candidate && socket.emit('signal', id, { sid, candidate: e.candidate.toJSON() })
@@ -212,16 +221,25 @@ function drop(id: string) {
   p.pc.close()
   p.audio.srcObject = null
   p.videoStream = undefined
+  p.src?.disconnect()
   p.radio?.voice.disconnect()
+  p.prox?.voice.disconnect()
   peers.delete(id)
+}
+
+function streamSrc(p: Peer): MediaStreamAudioSourceNode | undefined {
+  if (p.src) return p.src
+  const stream = p.audio.srcObject
+  if (!(stream instanceof MediaStream) || !stream.getAudioTracks().length) return undefined
+  return (p.src = ctx.createMediaStreamSource(stream))
 }
 
 // The radio's band: 300-3000 Hz, a little overdriven.
 const curve = new Float32Array(Array.from({ length: 257 }, (_, i) => Math.tanh(((i - 128) / 128) * 2.2) / Math.tanh(2.2)))
 function radio(p: Peer): Radio | undefined {
-  const stream = p.audio.srcObject
-  if (p.radio || !(stream instanceof MediaStream) || !stream.getAudioTracks().length) return p.radio
-  const src = ctx.createMediaStreamSource(stream)
+  if (p.radio) return p.radio
+  const src = streamSrc(p)
+  if (!src) return undefined
   const level = new AnalyserNode(ctx, { fftSize: 512 })
   const voice = new GainNode(ctx, { gain: 0 })
   src.connect(level)
@@ -233,6 +251,61 @@ function radio(p: Peer): Radio | undefined {
     .connect(voice)
     .connect(radioBus)
   return (p.radio = { level, voice, open: false, quiet: 0, buf: new Float32Array(512) })
+}
+
+// Shared room reverb for proximity voice: a short, natural decay so voices sit in the space.
+let reverbSend: GainNode | undefined
+function proxReverb() {
+  if (reverbSend) return reverbSend
+  const rate = ctx.sampleRate
+  const len = Math.ceil(0.8 * rate)
+  const buf = ctx.createBuffer(2, len, rate)
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch)
+    let y = 0
+    for (let i = 0; i < len; i++) {
+      const t = i / rate
+      y += (Math.random() * 2 - 1 - y) * 0.45
+      d[i] = y * Math.exp(-t * 5.5) * Math.min(1, t / 0.015) * 0.25
+    }
+  }
+  const conv = new ConvolverNode(ctx, { buffer: buf })
+  reverbSend = new GainNode(ctx, { gain: 1 })
+  reverbSend.connect(conv).connect(ctx.destination)
+  return reverbSend
+}
+
+// Spatial proximity chain: highpass -> lowpass (occlusion + air absorption) -> HRTF 3D panner -> gain -> dry + reverb.
+function prox(p: Peer): Prox | undefined {
+  if (p.prox) return p.prox
+  const src = streamSrc(p)
+  if (!src) return undefined
+  const hi = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 20, Q: 0.7 })
+  const filter = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 16000, Q: 0.7 })
+  const panner = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0 })
+  const voice = new GainNode(ctx, { gain: 0 })
+  const wet = new GainNode(ctx, { gain: 0.18 })
+  src.connect(hi).connect(filter).connect(panner).connect(voice)
+  voice.connect(ctx.destination)
+  voice.connect(wet).connect(proxReverb())
+  return (p.prox = { panner, hi, filter, voice, wet })
+}
+
+// 2D grid step check for walls and closed doors between listener (x0, z0) and speaker (x1, z1).
+function occluded(at: (x: number, z: number) => { name?: string } | undefined, x0: number, z0: number, x1: number, z1: number, doorRoom?: string) {
+  if (doorRoom) {
+    const a0 = at(Math.floor(x0), Math.floor(z0))?.name ?? ''
+    const a1 = at(Math.floor(x1), Math.floor(z1))?.name ?? ''
+    if (a0 !== a1 && (a0 === doorRoom || a1 === doorRoom)) return true
+  }
+  const dx = x1 - x0, dz = z1 - z0
+  const dist = Math.hypot(dx, dz)
+  const steps = Math.floor(dist * 2)
+  for (let i = 1; i < steps; i++) {
+    const k = i / steps
+    if (!at(Math.floor(x0 + dx * k), Math.floor(z0 + dz * k))) return true
+  }
+  return false
 }
 // The static under transmissions: one loop for everyone, up while anyone's on air.
 let hiss: GainNode | undefined
@@ -351,7 +424,7 @@ Object.assign(window, {
     console.table(rows)
     const missing = [...want].filter(id => !peers.has(id)).map(who)
     if (missing.length) console.info('[voice] no call yet with', missing.join(', '))
-    console.info('[voice] my mic', globalVoice ? 'on' : 'off', '· speaker', speakerOn ? 'on' : 'off', '· TURN', ICE.length > 1 ? 'set' : 'none')
+    console.info('[voice] my mic', globalVoice ? 'on' : 'off', '· speaker', speakerOn ? 'on' : 'off', '· TURN', relay.length ? 'set' : 'none')
   },
 })
 
@@ -375,7 +448,7 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     housekeep = now + 1_000
     for (const [id, p] of peers) {
       if (p.deadline && now > p.deadline) hangUp(id) // never connected, or dropped and didn't come back
-      else if (p.audio.paused && p.audio.srcObject && p.audio.volume > 0) void p.audio.play().catch(() => {}) // autoplay was blocked
+      else if (p.audio.paused && p.audio.srcObject) void p.audio.play().catch(() => {}) // autoplay was blocked
     }
     // The lower id should have called us: if it hasn't for a while, ring it (its side of the call is stale or lost).
     for (const id of want) {
@@ -398,19 +471,81 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     const sendAudio = globalVoice || (onJungleRadio && rad!.tx === r.you)
     for (const t of mic.getTracks()) t.enabled = sendAudio
   }
+  if (!r || r.phase !== 'playing') {
+    ghostsNear.clear()
+    hauntWarnAt = 0
+    ghostWarnAt = 0
+  } else if (!r.settings.ghostWhispers) {
+    ghostsNear.clear()
+  }
+  const range = r.settings.voiceRange ?? DEFAULT_RANGE
+  const t = ctx.currentTime
+  const whispersOn = r.phase === 'playing' && !!r.settings.ghostWhispers
+  if (whispersOn && !me?.dead && me?.saboteur && ghostsNear.size > 0 && now > hauntWarnAt) {
+    hauntWarnAt = now + HAUNT_COOLDOWN
+    splash('A COLD PRESENCE', 'Ghosts are whispering in your ear. Answer at your own risk — the living only hear you talking to yourself.', 'sab', 4500)
+  }
+  if (whispersOn && !!me?.dead && now > ghostWarnAt) {
+    for (const o of others.values()) {
+      if (o.ghost) continue
+      const pl = r.players.find(q => q.id === o.id)
+      if (pl?.saboteur && Math.hypot(o.x - x, o.z - z) < GHOST_RANGE) {
+        ghostWarnAt = now + HAUNT_COOLDOWN
+        splash('IN THEIR EAR', 'The killer can hear you now. Bait them into replying — nearby crew only hear them talking to thin air.', '', 4500)
+        break
+      }
+    }
+  }
   for (const [id, p] of peers) {
     const them = r.players.find(o => o.id === id)
     const o = others.get(id)
     // On the radio: in play, suited on the Moon (when speaker is on), or tuned into Jungle's one-way radio.
     p.on = speakerOn && r.phase === 'playing' && !me?.dead && !o?.ghost && ((suit && !!o?.suit && !!them?.voice) || (onJungleRadio && rad!.tx === id))
-    const near = speakerOn && !!them?.voice && o && !out && !vacuum(o.x, o.z) ? Math.max(0, 1 - Math.hypot(o.x - x, o.z - z) / RANGE) : 0 // no air, no sound
+    const d = o ? Math.hypot(o.x - x, o.z - z) : Infinity
+    const ghostChat = speakerOn && r.phase === 'playing' && !!me?.dead && !!them?.dead && !!them?.voice
+    const gPos = !ghostChat && speakerOn && whispersOn && !me?.dead && !!me?.saboteur && !!them?.dead && !!them?.voice ? ghostsNear.get(id) : undefined
+    const near = !ghostChat && !gPos && speakerOn && r.phase === 'playing' && !p.on && !!them?.voice && o && d < range && !out && !vacuum(o.x, o.z)
     p.audio.volume =
       !speakerOn ? 0
       : r.phase === 'lobby' || r.phase === 'over' ? (them?.voice ? 1 : 0)
       : r.phase === 'meeting' ? (them?.voice && (me?.dead || !them?.dead) ? 1 : 0)
-      : p.on ? 0 // the radio carries it (both at once would echo)
-      : near
+      : ghostChat ? 1
+      : 0 // in play: proximity, whispers & radio run through Web Audio (p.audio stays silent at 0)
     const set = p.on ? radio(p) : p.radio
-    set?.voice.gain.setTargetAtTime(p.on && !jammed ? 1 : 0, ctx.currentTime, 0.05)
+    set?.voice.gain.setTargetAtTime(p.on && !jammed ? 1 : 0, t, 0.05)
+    const pr = gPos || near ? prox(p) : p.prox
+    if (pr) {
+      if (gPos) {
+        const gd = Math.hypot(gPos.x - x, gPos.z - z)
+        if (gd < GHOST_RANGE) {
+          const far = gd / GHOST_RANGE
+          const occ = occluded(at, x, z, gPos.x, gPos.z, r.doors?.room)
+          const gain = (1 - far) ** 1.6 * 0.65 * (occ ? 0.45 : 1)
+          pr.panner.positionX.setTargetAtTime(gPos.x, t, 0.03)
+          pr.panner.positionY.setTargetAtTime(1.5, t, 0.03)
+          pr.panner.positionZ.setTargetAtTime(gPos.z, t, 0.03)
+          pr.hi.frequency.setTargetAtTime(550, t, 0.05)
+          pr.filter.frequency.setTargetAtTime(occ ? 650 : 2400 - far * 1000, t, 0.05)
+          pr.wet.gain.setTargetAtTime(0.48, t, 0.05)
+          pr.voice.gain.setTargetAtTime(gain, t, 0.05)
+        } else {
+          pr.voice.gain.setTargetAtTime(0, t, 0.05)
+        }
+      } else if (near && o) {
+        const far = d / range
+        const occ = occluded(at, x, z, o.x, o.z, r.doors?.room)
+        const gain = (1 - far) ** 1.6 * (occ ? 0.38 : 1)
+        const cutoff = occ ? 550 : 16000 - far * 11000
+        pr.panner.positionX.setTargetAtTime(o.x, t, 0.03)
+        pr.panner.positionY.setTargetAtTime(1.5, t, 0.03)
+        pr.panner.positionZ.setTargetAtTime(o.z, t, 0.03)
+        pr.hi.frequency.setTargetAtTime(20, t, 0.05)
+        pr.filter.frequency.setTargetAtTime(cutoff, t, 0.05)
+        pr.wet.gain.setTargetAtTime(0.18, t, 0.05)
+        pr.voice.gain.setTargetAtTime(gain, t, 0.05)
+      } else {
+        pr.voice.gain.setTargetAtTime(0, t, 0.05)
+      }
+    }
   }
 }
