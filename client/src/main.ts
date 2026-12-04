@@ -346,19 +346,11 @@ addEventListener(
   true,
 )
 showDetail()
-// Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it.
+// Full screen, if you want it (a browser only allows it on a click). Esc or the button again leaves it.
 const fullBtn = $('fullscreen')
-const toggleFullscreen = () => {
-  if (!document.fullscreenEnabled) return
-  void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
-}
 fullBtn.hidden = !document.fullscreenEnabled
-fullBtn.onclick = toggleFullscreen
-document.addEventListener('fullscreenchange', () => (fullBtn.textContent = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)'))
-addEventListener('keydown', e => {
-  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-  if (e.code === 'KeyL' || e.code === 'F11') (e.preventDefault(), toggleFullscreen())
-})
+fullBtn.onclick = () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
+document.addEventListener('fullscreenchange', () => (fullBtn.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'))
 // Every button clicks when pressed: the menus, the lobby, maps, dropdowns, votes, tasks.
 addEventListener('click', e => (e.target as Element).closest?.('button') && uiClick(), true)
 const prompt = $('prompt')
