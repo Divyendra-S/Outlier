@@ -1090,6 +1090,7 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
   group.add(aloft.group)
 
   let lamps: ReturnType<typeof paintLights> | undefined
+  const mereAt = { x: 0, z: 87 }, townFallsAt = { x: 52, z: 3 }
   return {
     sky: parseInt(FOG.slice(1), 16),
     mist: 0x9aa6a8, // lights out: a thick white fog rolls in off the mere
@@ -1143,7 +1144,9 @@ export function town({ m, W, D, M: margin, at, cell, h, stands, plants, edges, g
       sun.position.copy(SUN).multiplyScalar(90).add(eye)
       aloft.update(t, eye)
       // the waves on the mere's shore, and the falls
-      nature(Math.max(0, 1 - Math.max(0, 87 - eye.z) / 14), Math.max(0, 1 - Math.hypot(eye.x - 52, eye.z - 3) / 26))
+      mereAt.x = eye.x
+      mereAt.z = Math.max(87, eye.z)
+      nature(Math.max(0, 1 - Math.max(0, 87 - eye.z) / 14), Math.max(0, 1 - Math.hypot(eye.x - 52, eye.z - 3) / 26), mereAt, townFallsAt)
     },
   }
 }

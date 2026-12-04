@@ -49,6 +49,7 @@ export const SETTINGS = {
   tasks: ['Tasks each', 4, 2, 8, 1, ''],
   crewVision: ['Crew vision', 10, 5, 20, 1, 'm'],
   saboteurVision: ['Saboteur vision', 14, 5, 25, 1, 'm'],
+  voiceRange: ['Proximity voice', 15, 5, 25, 1, 'm'],
   discuss: ['Discussion', 15, 0, 60, 5, 's'], // meeting: talk first, voting opens after this
   vote: ['Voting', 30, 10, 120, 5, 's'], // closes early once every living player has voted
   reveal: ['Eject reveals role', 1, 0, 1, 1, ''],

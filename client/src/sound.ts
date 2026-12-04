@@ -578,20 +578,31 @@ function jungleSounds() {
   return { bed: normalize(bed, 0.5), birds, river: normalize(river, 0.6), fall: normalize(fall, 0.7) }
 }
 let jungleBuffers: ReturnType<typeof jungleSounds> | undefined
-const water = { river: undefined as GainNode | undefined, fall: undefined as GainNode | undefined, at: [-1, -1] }
+const water = {
+  river: undefined as GainNode | undefined,
+  fall: undefined as GainNode | undefined,
+  riverPan: undefined as PannerNode | undefined,
+  fallPan: undefined as PannerNode | undefined,
+  at: [-1, -1],
+}
 
 function jungleScape() {
   const s = (jungleBuffers ??= jungleSounds())
-  const loop = (buffer: AudioBuffer, gain: number) => {
+  const loop = (buffer: AudioBuffer, gain: number, pan?: PannerNode) => {
     const level = new GainNode(ctx, { gain })
     const src = new AudioBufferSourceNode(ctx, { buffer, loop: true })
-    src.connect(level).connect(above)
+    if (pan) src.connect(level).connect(pan).connect(above)
+    else src.connect(level).connect(above)
     src.start()
     return { level, src }
   }
-  const bed = loop(s.bed, 0.55), river = loop(s.river, 0), fall = loop(s.fall, 0)
+  const riverPan = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0 })
+  const fallPan = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0 })
+  const bed = loop(s.bed, 0.55), river = loop(s.river, 0, riverPan), fall = loop(s.fall, 0, fallPan)
   water.river = river.level
   water.fall = fall.level
+  water.riverPan = riverPan
+  water.fallPan = fallPan
   water.at = [-1, -1]
   const echo = new ConvolverNode(ctx, { buffer: forest() }), wet = new GainNode(ctx, { gain: 0.35 })
   echo.connect(wet).connect(above)
@@ -612,9 +623,11 @@ function jungleScape() {
     stop() {
       clearTimeout(timer)
       for (const l of [bed, river, fall]) l.src.stop(), l.level.disconnect()
+      riverPan.disconnect()
+      fallPan.disconnect()
       echo.disconnect()
       wet.disconnect()
-      water.river = water.fall = undefined
+      water.river = water.fall = water.riverPan = water.fallPan = undefined
     },
     out() {},
   }
@@ -635,11 +648,20 @@ function forest() {
   }
   return (forestEcho = normalize(b, 0.2))
 }
-// How near you are to the river and to the falls, 0 (out of earshot) to 1 (at the water): jungle.ts and town.ts, every frame.
-export function nature(river: number, fall: number) {
+// How near you are to the river and to the falls, 0 (out of earshot) to 1 (at the water), plus their nearest world spot for HRTF panning.
+export function nature(river: number, fall: number, riverAt?: { x: number; z: number }, fallAt?: { x: number; z: number }) {
   if (!water.river || !water.fall) return
-  if (Math.abs(river - water.at[0]) > 0.02) water.river.gain.setTargetAtTime(0.5 * river ** 1.5, ctx.currentTime, 0.3), (water.at[0] = river)
-  if (Math.abs(fall - water.at[1]) > 0.02) water.fall.gain.setTargetAtTime(0.8 * fall ** 1.6, ctx.currentTime, 0.3), (water.at[1] = fall)
+  const t = ctx.currentTime
+  if (Math.abs(river - water.at[0]) > 0.02) water.river.gain.setTargetAtTime(0.5 * river ** 1.5, t, 0.3), (water.at[0] = river)
+  if (Math.abs(fall - water.at[1]) > 0.02) water.fall.gain.setTargetAtTime(0.8 * fall ** 1.6, t, 0.3), (water.at[1] = fall)
+  if (riverAt && river > 0 && water.riverPan) {
+    water.riverPan.positionX.setTargetAtTime(riverAt.x, t, 0.05)
+    water.riverPan.positionZ.setTargetAtTime(riverAt.z, t, 0.05)
+  }
+  if (fallAt && fall > 0 && water.fallPan) {
+    water.fallPan.positionX.setTargetAtTime(fallAt.x, t, 0.05)
+    water.fallPan.positionZ.setTargetAtTime(fallAt.z, t, 0.05)
+  }
 }
 
 export function ambient(map: MapId) {

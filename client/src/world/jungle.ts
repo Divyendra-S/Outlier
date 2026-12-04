@@ -510,23 +510,36 @@ export function jungle({ m, W, D, M: margin, at, cell, h, ground: land, walls, e
     const R = 24, w = W + 2 * R, d = D + 2 * R
     const map = (source: (x: number, z: number) => boolean) => {
       const f = new Float32Array(w * d)
-      for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) f[x + z * w] = source(x - R, z - R) ? 0 : 1e6
+      const nx = new Int16Array(w * d), nz = new Int16Array(w * d)
+      for (let z = 0; z < d; z++)
+        for (let x = 0; x < w; x++) {
+          const i = x + z * w
+          if (source(x - R, z - R)) (f[i] = 0), (nx[i] = x - R), (nz[i] = z - R)
+          else f[i] = 1e6
+        }
       for (const dir of [1, -1]) // chamfer: a pass down and one back up
         for (let k = 0; k < w * d; k++) {
           const i = dir > 0 ? k : w * d - 1 - k, x = i % w
           for (const [o, c] of [[-dir, 1], [-dir * w, 1], [-dir * (w + 1), 1.41], [-dir * (w - 1), 1.41]]) {
             const j = i + o, jx = j % w
-            if (j >= 0 && j < w * d && Math.abs(jx - x) <= 1) f[i] = Math.min(f[i], f[j] + c)
+            if (j >= 0 && j < w * d && Math.abs(jx - x) <= 1 && f[j] + c < f[i]) (f[i] = f[j] + c), (nx[i] = nx[j]), (nz[i] = nz[j])
           }
         }
-      return (px: number, pz: number) => f[Math.min(w - 1, Math.max(0, Math.floor(px) + R)) + Math.min(d - 1, Math.max(0, Math.floor(pz) + R)) * w]
+      return (px: number, pz: number, out: { x: number; z: number }) => {
+        const i = Math.min(w - 1, Math.max(0, Math.floor(px) + R)) + Math.min(d - 1, Math.max(0, Math.floor(pz) + R)) * w
+        return (out.x = nx[i] + 0.5), (out.z = nz[i] + 0.5), f[i]
+      }
     }
     const wet = map((x, z) => cell(x, z)?.kind === 'water')
     const falls = map((x, z) => {
       const c = cell(x, z)
       return c?.kind === 'water' && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => cell(x + dx, z + dz)?.kind === 'water' && cell(x + dx, z + dz)!.y > c.y + 1)
     })
-    return { update: (eye: THREE.Vector3) => nature(Math.max(0, 1 - wet(eye.x, eye.z) / 16), Math.max(0, 1 - falls(eye.x, eye.z) / 24)) }
+    const riverAt = { x: 0, z: 0 }, fallAt = { x: 0, z: 0 }
+    return {
+      update: (eye: THREE.Vector3) =>
+        nature(Math.max(0, 1 - wet(eye.x, eye.z, riverAt) / 16), Math.max(0, 1 - falls(eye.x, eye.z, fallAt) / 24), riverAt, fallAt),
+    }
   })()
 
   // Butterflies flit about over the grass in loose loops, wings beating: their flight and their wings are worked out in
