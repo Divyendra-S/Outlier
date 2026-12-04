@@ -125,7 +125,7 @@ export class Player {
       const stick = this.ghost || (this.vy <= 0 && (feet <= floor || (this.vy === 0 && feet - floor <= STEP)))
       this.vy = stick ? 0 : this.vy - this.gravity * dt
       const dy = stick ? floor - feet : Math.max(floor - feet, this.vy * dt)
-      if (!stick && feet + dy <= floor + 1e-6) (this.landed = -Math.min(this.vy, 0)), (this.vy = 0), (this.dip -= Math.min(0.25, this.landed * 0.05)) // touchdown: the knees give a little
+      if (!stick && feet + dy <= floor + 1e-6) (this.landed = -Math.min(this.vy, 0)), (this.vy = 0) // touchdown: the view stays level, no dip
       // The steepest ramps climb about half as far as you walk: more than that in one frame is a step, so the eye eases it
       if (stick && Math.abs(dy) > Math.hypot(this.collider.end.x - x0, this.collider.end.z - z0) + 0.02) this.dip -= dy
       this.collider.translate(move.set(0, dy, 0))

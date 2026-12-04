@@ -15,7 +15,7 @@ import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
-import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, uiClick, underground } from './sound'
+import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, toggleMute, uiClick, underground } from './sound'
 import { Dock } from './dock'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
@@ -475,10 +475,23 @@ const busy = () => taskOpen() || !!watching
 const secsTo = (t: number) => Math.max(0, Math.ceil((t - performance.now()) / 1000))
 
 // Aim: the nearest wall, console, player or body under the crosshair, within reach. A kill needs no aim: the nearest
-// crewmate within kill range, all round you, with no wall between you.
+// crewmate within kill range, all round you, with no wall between you (a clear line to their head, chest or knees: a
+// console or a crate between you hides only part of them).
 const ray = new THREE.Raycaster(undefined, undefined, 0, REACH)
 const sight = new THREE.Raycaster()
 const toThem = new THREE.Vector3(), toward = new THREE.Vector3()
+const SEEN = [1, 1.5, 0.4] // m up them: chest, head, knees
+const blocked: THREE.Intersection[] = []
+function inSight(at: THREE.Vector3) {
+  for (const y of SEEN) {
+    toThem.set(at.x, at.y + y, at.z).sub(camera.position)
+    sight.set(camera.position, toward.copy(toThem).normalize())
+    sight.far = toThem.length()
+    blocked.length = 0
+    if (!sight.intersectObjects(world.colliders.children, true, blocked).length) return true
+  }
+  return false
+}
 const CENTER = new THREE.Vector2()
 let station: number | undefined // one of my unfinished tasks
 let found: number | undefined // a riddle's cache, under the crosshair
@@ -495,6 +508,7 @@ const choosing = () => state?.vent !== undefined && mapOpen()
 function chooseVent() {
   if (state?.vent === undefined) return
   if (!mapOpen()) toggleMap()
+  relocking = 0 // not the mouse back now: the map has it
   pick = undefined
   mapVent(map.vents[state.vent])
   player.controls.unlock()
@@ -505,6 +519,7 @@ function chooseVent() {
 const marking = () => state?.vent === undefined && mapOpen()
 function openMap() {
   toggleMap()
+  relocking = 0
   player.controls.unlock()
 }
 function mark(p?: { x: number; z: number }) {
@@ -571,10 +586,7 @@ function aim() {
   const prey = (id: string, at: THREE.Vector3) => {
     const p = state?.players.find(o => o.id === id)
     if (!p || p.dead || (me?.saboteur && p.saboteur)) return false
-    toThem.set(at.x, at.y + 1, at.z).sub(camera.position) // to their chest
-    sight.set(camera.position, toward.copy(toThem).normalize())
-    sight.far = toThem.length()
-    return !sight.intersectObjects(world.colliders.children, true).length
+    return inSight(at)
   }
   const role = me?.role
   const killer = free && living && ((me?.saboteur && killIn <= 0) || (role === 'sheriff' && !state?.shot && killIn <= 0) || (role === 'medic' && state?.shield === undefined))
@@ -747,7 +759,8 @@ function useStation(i: number) {
   }), s)
 }
 function dockAt(rig: ReturnType<(typeof RIGS)['wires']>, at: { x: number; z: number }) {
-  dock.start(rig, at.x, grid(map).h(at.x, at.z) ?? 0, at.z)
+  const c = markers.find(c => c.position.x === at.x && c.position.z === at.z)
+  dock.start(rig, at.x, grid(map).h(at.x, at.z) ?? 0, at.z, c ? [c, c.userData.screen] : [])
   player.keys.clear()
 }
 function leaveDock() {
@@ -843,7 +856,8 @@ addEventListener('keydown', e => {
   if (mapOpen() && !player.controls.isLocked) {
     // the big map, the mouse free: Tab or Esc closes it; in a vent, V climbs out (and closing it, you're still in the vent)
     if (e.code === 'KeyV' && choosing()) socket.emit('vent', null)
-    if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), doneChoosing()
+    // (a held Tab repeats: only the press counts, or the map flaps open and shut and Chrome stops giving the mouse back)
+    if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), e.repeat || doneChoosing()
     return
   }
   if (e.code === 'Escape' && !e.repeat && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
@@ -851,8 +865,12 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && busy()) return e.preventDefault(), resume()
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (e.target instanceof HTMLInputElement) return
+  if (e.code === 'Tab' && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
+    // Tab opens the map, locked or not: if the mouse didn't come back when it last closed, Tab still works
+    e.preventDefault()
+    return e.repeat || (state?.vent !== undefined ? chooseVent() : openMap())
+  }
   if (!player.controls.isLocked) return
-  if (e.code === 'Tab') return e.preventDefault(), state?.vent !== undefined ? chooseVent() : openMap()
   if (e.code === 'KeyT') flipVoice()
   if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
     if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
@@ -951,7 +969,10 @@ renderer.setAnimationLoop(t => {
   exertion = Math.min(1, Math.max(0, exertion + (out && moved > 0.001 ? dt * 0.03 : -dt * 0.05) + (player.landed > 1 ? 0.08 : 0)))
   if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
     play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : sandy(here) ? 'sand' : 'step', undefined, out ? 0.14 : 0.08) // leaf litter; sand; planks and rock knock; in a suit, just a thud through your body. Quiet: you take a lot of steps
-  if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
+  if (player.landed > 1 && !player.ghost) {
+    if (out) play('thud', undefined, Math.min(1, player.landed / 2.5)) // in a suit, you hear it through your body
+    else land(Math.min(0.6, player.landed / 8))
+  }
   walking += ((moved > 0.001 && !aloft ? 1 : 0) - walking) * Math.min(1, dt * 8)
   if (!dock.active && !cutscene) camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
   const helmet = suited && !player.ghost
