@@ -467,11 +467,13 @@ export function updateVoice(r: RoomState | undefined, x: number, z: number, suit
     // On the radio: in play, suited on the Moon (when speaker is on), or tuned into Jungle's one-way radio.
     p.on = speakerOn && r.phase === 'playing' && !me?.dead && !o?.ghost && ((suit && !!o?.suit && !!them?.voice) || (onJungleRadio && rad!.tx === id))
     const d = o ? Math.hypot(o.x - x, o.z - z) : Infinity
-    const near = speakerOn && r.phase === 'playing' && !p.on && !!them?.voice && o && d < range && !out && !vacuum(o.x, o.z)
+    const ghostChat = speakerOn && r.phase === 'playing' && !!me?.dead && !!them?.dead && !!them?.voice
+    const near = !ghostChat && speakerOn && r.phase === 'playing' && !p.on && !!them?.voice && o && d < range && !out && !vacuum(o.x, o.z)
     p.audio.volume =
       !speakerOn ? 0
       : r.phase === 'lobby' || r.phase === 'over' ? (them?.voice ? 1 : 0)
       : r.phase === 'meeting' ? (them?.voice && (me?.dead || !them?.dead) ? 1 : 0)
+      : ghostChat ? 1
       : 0 // in play: proximity & radio both run through Web Audio (p.audio stays silent at 0)
     const set = p.on ? radio(p) : p.radio
     set?.voice.gain.setTargetAtTime(p.on && !jammed ? 1 : 0, t, 0.05)
