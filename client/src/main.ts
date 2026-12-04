@@ -15,7 +15,7 @@ import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
-import { ambient, ambientOn, exhale, heartbeat, listener, outside, play, toggleMute, uiClick, underground } from './sound'
+import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, toggleMute, uiClick, underground } from './sound'
 import { Dock } from './dock'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
@@ -958,7 +958,10 @@ renderer.setAnimationLoop(t => {
   exertion = Math.min(1, Math.max(0, exertion + (out && moved > 0.001 ? dt * 0.03 : -dt * 0.05) + (player.landed > 1 ? 0.08 : 0)))
   if (Math.floor(stride / Math.PI) !== step && !player.ghost && !aloft)
     play(out ? 'thud' : mapId === 'jungle' && under !== 'bridge' && under !== 'cave' ? 'leaves' : sandy(here) ? 'sand' : 'step', undefined, out ? 0.14 : 0.08) // leaf litter; sand; planks and rock knock; in a suit, just a thud through your body. Quiet: you take a lot of steps
-  if (player.landed > 1 && !player.ghost) play('thud', undefined, Math.min(1, player.landed / 2.5))
+  if (player.landed > 1 && !player.ghost) {
+    if (out) play('thud', undefined, Math.min(1, player.landed / 2.5)) // in a suit, you hear it through your body
+    else land(Math.min(0.6, player.landed / 8))
+  }
   walking += ((moved > 0.001 && !aloft ? 1 : 0) - walking) * Math.min(1, dt * 8)
   if (!dock.active && !cutscene) camera.position.y = player.eye + (Math.abs(Math.sin(stride)) - 0.5) * (out ? 0.1 : 0.06) * walking // the foot lands at the bottom of the bob
   const helmet = suited && !player.ghost

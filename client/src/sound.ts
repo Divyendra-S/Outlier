@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import type { MapId } from '../../shared/maps'
 
-// Every sound is synthesized here at load, but two from sounds/ (LICENSE.txt): the helicopter's turbine and the buttons'
-// click. Positional ones use the listener on the camera.
+// Every sound is synthesized here at load, but three from sounds/ (LICENSE.txt): the helicopter's turbine, the buttons'
+// click and the landing from a jump. Positional ones use the listener on the camera.
 export const listener = new THREE.AudioListener()
 const ctx = listener.context
 export const audioCtx = ctx
@@ -418,6 +418,19 @@ fetch(new URL('./sounds/click1.ogg', import.meta.url))
   .then(b => (tick = b))
   .catch(e => console.warn('click:', e))
 export const uiClick = () => void ctx.resume().then(() => uiClickOn && tick && start(tick, 0.35))
+
+// Landing from a jump: Kenney's soft footfall (sounds/LICENSE.txt), fetched at load. Till it's in, the synthesized step.
+let touchdown: AudioBuffer | undefined
+fetch(new URL('./sounds/footstep_carpet_000.ogg', import.meta.url))
+  .then(r => r.arrayBuffer())
+  .then(a => ctx.decodeAudioData(a))
+  .then(b => (touchdown = b))
+  .catch(e => console.warn('land:', e))
+export function land(volume: number) {
+  if (ctx.state !== 'running') return
+  if (!touchdown) return play('step', undefined, volume)
+  start(touchdown, volume)
+}
 
 // A loop whose pitch and volume the caller rides: the helicopter's rotor spinning up or dying.
 export function engine(s: Sound, volume: number, pitch = 1) {

@@ -4,7 +4,10 @@ unchanged. Downloaded 2026-12-02. The helicopter's turbine, under its rotor (sou
 click1.ogg is from Kenney's "UI Audio" pack, https://kenney.nl/assets/ui-audio, unchanged. Downloaded 2026-12-03.
 Every button's click (sound.ts).
 
-Both packs' licence files say:
+footstep_carpet_000.ogg is from Kenney's "Impact Sounds" pack, https://kenney.nl/assets/impact-sounds, unchanged.
+Downloaded 2026-12-04. Landing from a jump (sound.ts).
+
+All three packs' licence files say:
 
 	License: (Creative Commons Zero, CC0)
 	http://creativecommons.org/publicdomain/zero/1.0/
