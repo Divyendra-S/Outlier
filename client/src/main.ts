@@ -956,6 +956,7 @@ renderer.setAnimationLoop(t => {
   const cutscene = storyFrame(performance.now()) // the story's camera, not yours
   if (cutscene && world.wreck) shadowsChanged() // the helicopter flies
   if (!hiding && !dock.active && !cutscene && performance.now() >= introEnd) player.update(dt) // frozen in a vent, at a console, or for the intro
+  else player.land()
   dock.update(dt)
   const moved = dock.active || cutscene ? 0 : Math.hypot(camera.position.x - lastEye.x, camera.position.z - lastEye.z) // a cutscene's camera doesn't walk
   lastEye.copy(camera.position)

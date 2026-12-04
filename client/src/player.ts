@@ -20,6 +20,8 @@ const view = new THREE.Euler(0, 0, 0, 'YXZ')
 // rad/s, turning with the arrow keys. A laptop's touchpad goes dead while a key is held (palm rejection: macOS has no
 // switch for it), so walking with WASD you can't steer with it.
 const TURN = 2.4
+const BUFFER = 150 // ms a press of Space waits for the ground
+const NONE = new Set<string>() // the keys, with the mouse freed (a map, a task, chat): you don't walk, but you still fall
 
 // Walking FPP controller; Space jumps (outside on the Moon, a long hop). The floor isn't in the octree: its height comes
 // from the map (`ground`), so we glide up ramps and steps, and fall off ledges (hopping, you can land up on one). Walls
@@ -40,6 +42,9 @@ export class Player {
   jump = JUMP // m/s up when Space is pressed (outside on the Moon, a hop)
   vy = 0 // m/s, up
   air = 0 // m your feet are off the floor
+  // ms when Space was pressed, till it's jumped on. A press jumps once: held down, you don't bounce at every landing;
+  // pressed just before you land, you jump as you touch down.
+  pressed = -Infinity
   landed = 0 // m/s you came down at, the frame you land (else 0)
   lift: THREE.Vector3[] = [] // riding the lift: the points still to pass; no walking, walls or floor till the last
   // m the eye is behind the body, easing out. The body takes a step (a kerb where two areas meet, a ghost gliding up a
@@ -58,16 +63,16 @@ export class Player {
   ) {
     this.controls = new PointerLockControls(camera, dom)
     this.collider = new Capsule(new THREE.Vector3(spawn.x, RADIUS, spawn.z), new THREE.Vector3(spawn.x, EYE, spawn.z), RADIUS)
-    addEventListener('keydown', e => this.keys.add(e.code))
+    addEventListener('keydown', e => (this.keys.add(e.code), e.code === 'Space' && !e.repeat && (this.pressed = performance.now())))
     addEventListener('keyup', e => this.keys.delete(e.code))
     addEventListener('blur', () => this.keys.clear())
     camera.position.copy(this.collider.end)
   }
 
   update(dt: number) {
-    if (!this.controls.isLocked) return
-    const yaw = +this.keys.has('ArrowLeft') - +this.keys.has('ArrowRight')
-    const pitch = +this.keys.has('ArrowUp') - +this.keys.has('ArrowDown')
+    const k = this.controls.isLocked ? this.keys : NONE
+    const yaw = +k.has('ArrowLeft') - +k.has('ArrowRight')
+    const pitch = +k.has('ArrowUp') - +k.has('ArrowDown')
     if (yaw || pitch) {
       view.setFromQuaternion(this.camera.quaternion)
       view.y += yaw * TURN * dt
@@ -87,7 +92,6 @@ export class Player {
     }
     this.landed = 0
     const x0 = this.collider.end.x, z0 = this.collider.end.z
-    const k = this.keys
     const f = +k.has('KeyW') - +k.has('KeyS')
     const s = +k.has('KeyD') - +k.has('KeyA')
     if (f || s) {
@@ -119,7 +123,7 @@ export class Player {
     const feet = this.collider.start.y - RADIUS
     const floor = this.ground?.(this.collider.end.x, this.collider.end.z)
     if (floor !== undefined) {
-      if (!this.ghost && this.vy === 0 && feet - floor <= STEP && k.has('Space')) this.vy = this.jump // only from the ground
+      if (!this.ghost && this.vy === 0 && feet - floor <= STEP && k === this.keys && performance.now() - this.pressed < BUFFER) (this.vy = this.jump), (this.pressed = -Infinity) // only from the ground
       // On the ground (vy 0), stick to the floor a step below: walking down a ramp. Off it, rise and fall till the feet
       // touch down (a jump coming down near the floor mustn't snap the last half metre), or meet a floor rising under them.
       const stick = this.ghost || (this.vy <= 0 && (feet <= floor || (this.vy === 0 && feet - floor <= STEP)))
@@ -132,6 +136,15 @@ export class Player {
       this.air = Math.max(0, feet + dy - floor)
     }
     this.camera.position.copy(this.collider.end).y = this.eye
+  }
+
+  // Frozen (in a vent, at a console, in a cutscene): down on the floor at once, or the others see you hang mid-jump.
+  // The camera is someone else's meanwhile, so it's left where it is.
+  land() {
+    if (!this.vy && !this.air) return
+    const floor = this.ground?.(this.collider.end.x, this.collider.end.z)
+    if (floor !== undefined) this.collider.translate(move.set(0, floor + RADIUS - this.collider.start.y, 0))
+    this.vy = this.air = 0
   }
 
   // Ride the lift through these points ([x, floor height, z]).

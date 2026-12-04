@@ -946,7 +946,7 @@ export class Room {
 
   // Everyone to the ring of seats around the meeting table.
   private seat() {
-    ;[...this.players.values()].forEach((p, i) => Object.assign(p, spawnAt(this.m.spawn, i), { budget: 0, vent: undefined, past: [] }))
+    ;[...this.players.values()].forEach((p, i) => Object.assign(p, spawnAt(this.m.spawn, i), { budget: 0, vent: undefined, past: [], air: 0 }))
   }
 
   private respawn() {
