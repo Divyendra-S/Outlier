@@ -150,6 +150,73 @@ function figure(t: Template, data: object): Character {
 }
 
 // Someone: as the figure they picked if it's here, else the crew.
+// First-person viewmodel arms built from a loaded figure's own SkinnedMesh.
+// Tilts the standing model forward in camera space so the torso/head sit behind the camera and only the forearms & hands reach into view.
+export function figureHands(skin: number) {
+  const t = templates.get(skin)
+  if (!t) return undefined
+  const group = new THREE.Group()
+  const model = SkeletonUtils.clone(t.scene)
+  model.rotation.order = 'YXZ'
+  model.rotation.y = Math.PI
+  const mat = t.mat.clone()
+  Object.assign(mat, { envMap: sky(), envMapIntensity: 0.65, onBeforeCompile: rimLight, customProgramCacheKey: () => 'figure' })
+  let hand: THREE.Object3D = model
+  let rightArm: THREE.Object3D | undefined
+  const armNames = new Set(['LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'])
+  model.traverse(o => {
+    const sm = o as THREE.SkinnedMesh
+    if (sm.isSkinnedMesh) {
+      // Keep only triangles weighted to the arms/hands so torso, scarf, head, and legs are never drawn in FPP.
+      const geo = sm.geometry.clone()
+      const idx = geo.getIndex()
+      const si = geo.getAttribute('skinIndex')
+      const sw = geo.getAttribute('skinWeight')
+      const bones = sm.skeleton.bones
+      if (idx && si && sw) {
+        const isArm = (v: number) => {
+          for (let k = 0; k < 4; k++) if (sw.getComponent(v, k) > 0.2 && armNames.has(bones[si.getComponent(v, k)]?.name ?? '')) return true
+          return false
+        }
+        const kept: number[] = []
+        for (let i = 0; i < idx.count; i += 3) {
+          const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2)
+          if (isArm(a) && isArm(b) && isArm(c)) kept.push(a, b, c)
+        }
+        geo.setIndex(kept)
+      }
+      Object.assign(sm, { geometry: geo, material: mat, raycast: () => {}, frustumCulled: false })
+    }
+    if (o.name === 'RightHand') hand = o
+    if (o.name === 'RightArm') rightArm = o
+  })
+  const baseRightY = rightArm?.position.y ?? 0
+  const pivot = new THREE.Group()
+  pivot.rotation.x = 1.38
+  pivot.scale.set(0.55, 1, 1)
+  pivot.position.set(0, -0.34, -1.12)
+  pivot.add(model)
+  group.add(pivot)
+  model.updateMatrixWorld(true)
+  const grip = new THREE.Group()
+  grip.scale.setScalar(1 / hand.getWorldScale(new THREE.Vector3()).x)
+  hand.add(grip)
+  const mixer = new THREE.AnimationMixer(model)
+  const still = t.still.map((c, i) => Object.assign(mixer.clipAction(c).play(), { time: c.duration * ((STAND + i / 2) % 1) }))
+  still[0].weight = still[1].weight = 0.5
+  mixer.update(0)
+  return {
+    group,
+    mats: [mat],
+    carry: holder(grip, new THREE.Vector3(0, 0, 0)),
+    update(stride: number, walking: number, reach: number, punch: number) {
+      if (rightArm) rightArm.position.y = baseRightY + reach * 18 + punch * 30
+      pivot.position.x = Math.cos(stride) * 0.008 * walking
+      pivot.position.y = -0.34 + Math.abs(Math.sin(stride)) * 0.012 * walking
+    },
+  }
+}
+
 export function person(style: MapId, color: number, data: object, skin = 0): Character {
   const t = templates.get(skin)
   return t ? figure(t, data) : character(style, color, data)
