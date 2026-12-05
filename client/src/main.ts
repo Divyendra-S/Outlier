@@ -1014,7 +1014,10 @@ renderer.setAnimationLoop(t => {
   if (!cutscene) {
     arms.group.visible = !hiding && overlay.hidden === true && !dock.scoping
     arms.group.position.copy(camera.position)
-    arms.group.quaternion.copy(camera.quaternion)
+    look.setFromQuaternion(camera.quaternion, 'YXZ')
+    if (!dock.active) look.x *= look.x > 0 ? 0.22 : 0.85 // looking up leaves hands low; looking down follows mostly with you
+    look.z = 0
+    arms.group.quaternion.setFromEuler(look)
     reach += ((dock.pressing ? 1 : 0) - reach) * Math.min(1, dt * 14) // at a console: the right hand reaches in to press
     for (const [i, a] of arms.arms.entries()) a.position.set(i ? 0.22 - reach * 0.08 : -0.22, -0.5 + Math.sin(stride + i * Math.PI) * 0.012 + (i ? reach * 0.1 : 0), -0.05 - (i ? punch * 0.3 + reach * 0.18 : 0))
     if (ninjaHands) {

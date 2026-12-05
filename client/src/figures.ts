@@ -150,8 +150,17 @@ function figure(t: Template, data: object): Character {
 }
 
 // Someone: as the figure they picked if it's here, else the crew.
+const FH_Q1 = new THREE.Quaternion()
+const FH_X = new THREE.Vector3(1, 0, 0)
+const FH_Z = new THREE.Vector3(0, 0, -1)
+
+function localAxis(bone: THREE.Object3D, camAxis: THREE.Vector3) {
+  bone.getWorldQuaternion(FH_Q1)
+  return camAxis.clone().applyQuaternion(FH_Q1.invert()).normalize()
+}
+
 // First-person viewmodel arms built from a loaded figure's own SkinnedMesh.
-// Tilts the standing model forward in camera space so the torso/head sit behind the camera and only the forearms & hands reach into view.
+// Tilts the standing model forward in camera space so only the forearms & hands reach into view.
 export function figureHands(skin: number) {
   const t = templates.get(skin)
   if (!t) return undefined
@@ -162,8 +171,11 @@ export function figureHands(skin: number) {
   const mat = t.mat.clone()
   Object.assign(mat, { envMap: sky(), envMapIntensity: 0.65, onBeforeCompile: rimLight, customProgramCacheKey: () => 'figure' })
   let hand: THREE.Object3D = model
+  let leftArm: THREE.Object3D | undefined
   let rightArm: THREE.Object3D | undefined
-  const armNames = new Set(['LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand'])
+  let leftFore: THREE.Object3D | undefined
+  let rightFore: THREE.Object3D | undefined
+  const armNames = new Set(['LeftForeArm', 'LeftHand', 'RightForeArm', 'RightHand'])
   model.traverse(o => {
     const sm = o as THREE.SkinnedMesh
     if (sm.isSkinnedMesh) {
@@ -188,31 +200,69 @@ export function figureHands(skin: number) {
       Object.assign(sm, { geometry: geo, material: mat, raycast: () => {}, frustumCulled: false })
     }
     if (o.name === 'RightHand') hand = o
+    if (o.name === 'LeftArm') leftArm = o
     if (o.name === 'RightArm') rightArm = o
+    if (o.name === 'LeftForeArm') leftFore = o
+    if (o.name === 'RightForeArm') rightFore = o
   })
   const baseRightY = rightArm?.position.y ?? 0
   const pivot = new THREE.Group()
-  pivot.rotation.x = 1.38
-  pivot.scale.set(0.55, 1, 1)
-  pivot.position.set(0, -0.34, -1.12)
+  pivot.rotation.x = 1.44
+  pivot.scale.set(0.36, 1, 1)
+  pivot.position.set(0, -0.34, -1.14)
   pivot.add(model)
   group.add(pivot)
-  model.updateMatrixWorld(true)
-  const grip = new THREE.Group()
-  grip.scale.setScalar(1 / hand.getWorldScale(new THREE.Vector3()).x)
-  hand.add(grip)
   const mixer = new THREE.AnimationMixer(model)
   const still = t.still.map((c, i) => Object.assign(mixer.clipAction(c).play(), { time: c.duration * ((STAND + i / 2) % 1) }))
   still[0].weight = still[1].weight = 0.5
   mixer.update(0)
+  group.updateMatrixWorld(true)
+
+  // Drop upper arms slightly and bend elbows (ForeArm) upward into a natural ready stance
+  if (leftArm) leftArm.quaternion.multiply(FH_Q1.setFromAxisAngle(localAxis(leftArm, FH_X), 0.4))
+  if (rightArm) rightArm.quaternion.multiply(FH_Q1.setFromAxisAngle(localAxis(rightArm, FH_X), 0.4))
+  group.updateMatrixWorld(true)
+  if (leftFore) leftFore.quaternion.multiply(FH_Q1.setFromAxisAngle(localAxis(leftFore, FH_X), -0.65))
+  if (rightFore) {
+    rightFore.quaternion.multiply(FH_Q1.setFromAxisAngle(localAxis(rightFore, FH_X), -0.65))
+    rightFore.quaternion.multiply(FH_Q1.setFromAxisAngle(localAxis(rightFore, FH_Z), -0.22))
+  }
+  group.updateMatrixWorld(true)
+  if (hand !== model) {
+    hand.quaternion.multiply(FH_Q1.setFromAxisAngle(localAxis(hand, FH_Z), -0.22))
+    hand.quaternion.multiply(FH_Q1.setFromAxisAngle(localAxis(hand, FH_X), -0.15))
+  }
+  group.updateMatrixWorld(true)
+  const grip = new THREE.Group()
+  grip.scale.setScalar(1 / hand.getWorldScale(new THREE.Vector3()).x)
+  hand.add(grip)
+
+  const rQ = rightArm?.quaternion.clone()
+  const rPitch = rightArm ? localAxis(rightArm, FH_X) : undefined
+  let lastStride = 0
+  let sprint = 0
+
   return {
     group,
     mats: [mat],
     carry: holder(grip, new THREE.Vector3(0, 0, 0)),
     update(stride: number, walking: number, reach: number, punch: number) {
-      if (rightArm) rightArm.position.y = baseRightY + reach * 18 + punch * 30
-      pivot.position.x = Math.cos(stride) * 0.008 * walking
-      pivot.position.y = -0.34 + Math.abs(Math.sin(stride)) * 0.012 * walking
+      const ds = Math.abs(stride - lastStride)
+      lastStride = stride
+      const fast = walking > 0.2 && ds > 0.14 ? 1 : 0
+      sprint += (fast - sprint) * 0.12
+
+      const s = Math.sin(stride)
+      const c = Math.cos(stride)
+      if (rightArm && rQ && rPitch) {
+        rightArm.quaternion.copy(rQ).multiply(FH_Q1.setFromAxisAngle(rPitch, -reach * 0.14 - punch * 0.3))
+        rightArm.position.y = baseRightY + reach * 18 + punch * 30
+      }
+      // Natural FPS viewmodel sway & step bob (no alternating zombie arm-reach)
+      pivot.rotation.z = c * (0.008 + sprint * 0.008) * walking
+      pivot.rotation.x = 1.44 + sprint * 0.04 * walking
+      pivot.position.x = c * (0.005 + sprint * 0.004) * walking
+      pivot.position.y = -0.34 + Math.abs(s) * (0.006 + sprint * 0.005) * walking
     },
   }
 }
