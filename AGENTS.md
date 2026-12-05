@@ -15,7 +15,7 @@ you add anything that draws, lights or runs every frame, check it against the ru
 Each frame goes: scene → what you carry → bloom → finish (tone mapping, the map's colour grade, vignette, grain) → FXAA → screen,
 through one half-float buffer.
 
-The jungle and the town are drawn the painted way (`world/painted.ts`, after Small Magic's meadow): no bloom pass. Their
+The jungle, the town and the desert are drawn the painted way (`world/painted.ts`, after Small Magic's meadow): no bloom pass. Their
 glow comes from the scene buffer's own mip levels, read in the finish, along with shafts of sunlight (`post` on the
 theme; `painted()` in `main.ts` turns the mip levels on for those maps only).
 
@@ -55,8 +55,8 @@ Every light in the scene is evaluated in the shader of every lit material.
 - For things that glow (neon, screens, lamps), use an emissive or `MeshBasicMaterial` with a `glow()` colour from
   `world/kit.ts`, and bloom makes it read as light. Add a real light only where a room needs lighting.
 - Maps have 12–19 point lights now. Don't push that much higher.
-- The jungle and the town have none: their room lights and fires are `lamps()` in their shaders (`paintLights()` in `world/painted.ts`,
-  `shade` on the theme), up to 32 (the town uses 27, the jungle 12), read back from the same `PointLight` objects each frame (so `main.ts` dims and
+- The jungle, the town and the desert have none: their room lights and fires are `lamps()` in their shaders (`paintLights()` in `world/painted.ts`,
+  `shade` on the theme), up to 32 (the town uses 27, the desert 18 with its torches, the jungle 12), read back from the same `PointLight` objects each frame (so `main.ts` dims and
   flickers them as usual) but never added to the scene. A new light on those maps goes in that list, not into the scene.
 
 ### Shaders and materials
@@ -70,7 +70,7 @@ time it's drawn, which shows up as a visible freeze.
 - Share materials between meshes. Don't make one per mesh, and never one per frame.
 - At runtime, change uniforms and colours, not what the program is built from: no `material.needsUpdate`, no adding a
   `map`, no toggling `transparent` / `flatShading`, no turning fog on or off.
-- Maps compile 42–76 programs now.
+- Maps compile 32–76 programs now.
 - The town's houses and props are all one material (`world/pieces.ts`, after spacify's town): each look (stone,
   timber, tile...) is a vertex attribute, not a material, and everything still is merged into a few meshes. Add to
   the `Builder`, don't make materials for new props. (Its task props are the jungle's, in `world.ts`: three shared
@@ -100,8 +100,8 @@ zero-length vector.
   The jungle and the town move tiles past your haze to layer 1, which only the sun's shadow camera and the security cameras see
   (their shadows survive a redraw), and show cheap stand-ins in their place so the sky doesn't show through. Use
   layers for this, not `visible = false`: a hidden mesh drops out of the next shadow redraw.
-- The town has no fog (`sight` on its map in `shared/maps.ts`; only "lights out" brings one in), so most of it is in
-  view from the green, its trees in full: 0.7–1.05M triangles a frame. Nothing there is
+- The town and the desert have no fog (`sight` on their maps in `shared/maps.ts`; only "lights out" brings one in), so
+  most of the town is in view from the green, its trees in full: 0.7–1.05M triangles a frame. Nothing there is
   hidden by distance, so check what you add from across the map, and from the lookout.
 - Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
 - Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group

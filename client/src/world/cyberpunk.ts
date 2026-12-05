@@ -4,7 +4,7 @@ import { STEP, mainRects, type Area } from '../../../shared/maps'
 import { thunder } from '../sound'
 import { CAVE_H, box, canvasTexture, cyl, equirect, floorMat, glow, instances, paint, rand, slats, solids, type Kit, type Theme } from './kit'
 
-const FOG = '#1a1c22' // smog: far walls fade into it
+const FOG = '#2a2d38' // smog, lit from below by the city: far walls fade into it, but people still stand out against it
 const SIGN = ['#8fc8d0', '#d8a060', '#b890b0', '#a0c090', '#c8c0a0'] // washed-out, not neon: nothing here should sting the eyes
 const pick = <T>(a: T[]) => a[(Math.random() * a.length) | 0]
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
@@ -644,16 +644,18 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
   group.add(traffic)
 
   // Lightning: a flash on the sky light, thunder a moment later.
-  const skyLight = new THREE.HemisphereLight(0x6a7488, 0x1c1e22, 4.14)
+  const SKY = 5.6 // enough glow off the smog to make out the street, not daylight
+  const skyLight = new THREE.HemisphereLight(0x8090ac, 0x342e2c, SKY)
   let bolt = 8 + Math.random() * 20 // next strike, s
   group.add(rain, skyLight, steam)
 
   const floors = new Map<Area, THREE.Material>()
   const lookAt = new THREE.Vector3()
   return {
-    sky: 0x1a1c22,
+    sky: 0x2a2d38,
+    clear: 0.4, // the smog thins near you: clear for the first few metres, thickening out to the edge of your vision
     backdrop: city,
-    moon: { color: 0x8a94b0, intensity: 0.69, dir: [-0.5, 1, 0.35] },
+    moon: { color: 0x8a94b0, intensity: 1, dir: [-0.5, 1, 0.35] },
     floor: a => floors.get(a) ?? floors.set(a, ROOMS[a.name]?.floor ?? (a.kind === 'bridge' ? grating : asphalt)).get(a)!,
     ground: new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.9 }), // rooftops, the abyss floor
     water,
@@ -661,7 +663,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
     roof,
     metal: new THREE.MeshStandardMaterial({ color: 0x2a2e36, roughness: 0.4, metalness: 0.6, envMap: city }),
     hatch: new THREE.MeshStandardMaterial({ map: slats('#3a3e48', '#05060a'), roughness: 0.5, metalness: 0.4 }),
-    light: 6,
+    light: 8,
     update(t, cam) {
       sludge.offset.x = t * 0.02
       eye.lookAt(lookAt.copy(cam))
@@ -706,7 +708,7 @@ export function cyberpunk({ m, W, D, M: margin, at, cell, h, ground, edges, grou
         setTimeout(thunder, 400 + Math.random() * 2000)
       }
       const since = t - bolt
-      skyLight.intensity = since > 0 && since < 0.5 ? 4.14 + 12 * Math.max(0, Math.sin(since * 40)) * (1 - since * 2) : 4.14 // two or three flickers
+      skyLight.intensity = since > 0 && since < 0.5 ? SKY + 12 * Math.max(0, Math.sin(since * 40)) * (1 - since * 2) : SKY // two or three flickers
     },
   }
 }

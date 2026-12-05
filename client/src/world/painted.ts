@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { canvasTexture, rand } from './kit'
 
-// The painted look, for a map in daylight (the jungle): its lamps and fires lit in the shader instead of by three's
+// The painted look (the jungle and the town by day, the desert at dusk): its lamps and fires lit in the shader instead of by three's
 // lights, a haze that warms toward the sun, and tree crowns of leaf dabs, each crown shaded as one soft ball.
 
 const LAMPS = 32 // at most (a bit each); a map with more lights than this keeps the first LAMPS
