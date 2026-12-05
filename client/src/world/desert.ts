@@ -2,11 +2,16 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { height, type Area } from '../../../shared/maps'
 import { CAVE_H, box, canvasTexture, cyl, equirect, floorMat, glow, paint, rand, slats, solids, surfaces, type Kit, type Theme } from './kit'
+import { paintLights } from './painted'
 
 type P = [number, number]
 type Put = ReturnType<ReturnType<typeof solids>['at']>
-const FOG = '#4a4058' // the haze at dusk: violet over the sand
+const FOG = '#6e6084' // the haze at dusk: violet over the sand, light enough that people stand out dark against it
 const MOON = new THREE.Vector3(0.8, 0.45, 0.25).normalize() // rising in the east, over the dig; the moonlight comes from it
+// The painted look (painted.ts): the afterglow in the west, where the sun went down, warms the haze that way and streams
+// shafts of light past the palms; low down, against the sand, the haze is rosier.
+const GLOW = new THREE.Vector3(-1, 0.1, 0).normalize()
+const LOW_AIR = new THREE.Color(1.0, 0.86, 0.84)
 const smooth = THREE.MathUtils.smoothstep
 // The Great Pyramid: its centre, half its width and its height. A mesh over plain ground: nobody walks its faces, and
 // its chambers and passages are caves inside it, every ceiling under the stone.
@@ -39,9 +44,9 @@ const jar = (s: number) => new THREE.LatheGeometry([[0, 0], [0.15, 0.01], [0.24,
 export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, colliders, corner, spots, rng }: Kit): Theme {
   const backdrop = equirect(g => {
     const sky = g.createLinearGradient(0, 0, 0, 1024)
-    sky.addColorStop(0, '#0a0f2a')
-    sky.addColorStop(0.55, '#26305e')
-    sky.addColorStop(1, '#7a5a78')
+    sky.addColorStop(0, '#121a42')
+    sky.addColorStop(0.55, '#3a4074')
+    sky.addColorStop(1, '#7e6688')
     g.fillStyle = sky
     g.fillRect(0, 0, 4096, 1024)
     for (let i = 0; i < 900; i++) (g.fillStyle = `rgba(230,235,255,${rand(0.1, 0.7)})`), g.fillRect(rand(0, 4096), rand(0, 1) ** 2 * 600, rand(1, 2.5), rand(1, 2.5))
@@ -66,13 +71,17 @@ export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     g.beginPath()
     g.arc(mx, my, 54, 0, Math.PI * 2)
     g.fill()
-    g.fillStyle = FOG
+    // Below the horizon the haze, deepening rosier as it goes down, as the haze over the sand does (painted.ts)
+    const below = g.createLinearGradient(0, 1000, 0, 1190)
+    below.addColorStop(0, FOG)
+    below.addColorStop(1, new THREE.Color(FOG).multiply(LOW_AIR).getStyle())
+    g.fillStyle = below
     g.fillRect(0, 1024, 4096, 1024)
     // Far pyramids, dark against the afterglow, their moonlit east faces a shade lighter. The dunes bury their feet.
     for (const [x, w, top] of [[260, 150, 72], [470, 95, 44], [3930, 120, 56], [3790, 55, 24]]) {
-      g.fillStyle = '#2c2440'
+      g.fillStyle = '#4a3e5e'
       g.beginPath(), g.moveTo(x - w, 1010), g.lineTo(x, 1010 - top), g.lineTo(x + w, 1010), g.fill()
-      g.fillStyle = '#3a3050'
+      g.fillStyle = '#5a4c6c'
       g.beginPath(), g.moveTo(x, 1010), g.lineTo(x, 1010 - top), g.lineTo(x + w * 0.55, 1010), g.fill()
     }
     // Far dunes, in the haze's colour so the end of the world melts into them. Whole frequencies: the seam joins up.
@@ -1014,7 +1023,7 @@ export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     }
   }
 
-  group.add(new THREE.HemisphereLight(0x8a90c8, 0x6a4a30, 2.2)) // the sky's last light, and the warm sand
+  group.add(new THREE.HemisphereLight(0x9aa0d8, 0x8a6040, 2.6)) // the sky's last light, and the warm sand
 
   // Floors: packed sand on the paths, stone slabs on the causeway and in the tombs, planks on the jetty and the scaffold.
   const path = floorMat(4, paint.concrete('#b48c5c', 8), { roughness: 1 })
@@ -1033,10 +1042,12 @@ export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     'Dig Site': floorMat(4, paint.concrete('#8a6a48', 20)),
   }
   const floors = new Map<Area, THREE.Material>()
+  let shading: ReturnType<typeof paintLights> | undefined
   return {
     sky: parseInt(FOG.slice(1), 16),
     backdrop,
-    moon: { color: 0xc8d2ff, intensity: 2.4, dir: MOON.toArray() },
+    clear: 0.45, // no haze over the camp (`sight` in shared/maps.ts), but when the lights go out it closes in from here
+    moon: { color: 0xd0d8ff, intensity: 3, dir: MOON.toArray() },
     floor: a => floors.get(a) ?? floors.set(a, ROOMS[a.name] ?? (a.kind === 'bridge' ? planks : a.kind === 'cave' ? tomb : a.name === 'Hall' ? slabs : path)).get(a)!,
     ground: sand,
     water,
@@ -1046,6 +1057,14 @@ export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
     hatch: new THREE.MeshStandardMaterial({ map: slats('#8a7458', '#241a10'), roughness: 0.9 }),
     light: 6,
     relief,
+    // The painted look (painted.ts): the rooms' lights and the passages' torches lit in the shaders (the torches are
+    // among the room lights, world.ts found them in the group, so they still die in a blackout; out of the scene now),
+    // the haze warmer toward the afterglow, glow from the frame's mip levels instead of bloom, shafts from the afterglow.
+    shade: (world, lights) => {
+      for (const l of lamps) l.removeFromParent()
+      shading = paintLights(world, lights, GLOW, new THREE.Color(1.4, 1.0, 0.72), LOW_AIR)
+    },
+    post: { glow: 1, shafts: 0.35, sun: GLOW },
     update(t) {
       for (let i = 0; i < fires.length; i++) {
         const f = 0.75 + 0.25 * Math.sin(t * 13 + i * 2.1) * Math.sin(t * 7.7 + i), o = i * 3
@@ -1053,6 +1072,7 @@ export function desert({ m, W, D, M: margin, at, cell, h, walls, edges, group, c
       }
       flameGeo.attributes.color.needsUpdate = true
       lamps.forEach((l, i) => (l.userData.intensity = 4 * (0.85 + 0.15 * Math.sin(t * 11 + i * 3) * Math.sin(t * 4.3 + i))))
+      shading?.update()
       for (const b of boats) {
         b.g.position.x = -60 + ((((b.x + 60 + t * b.v) % 220) + 220) % 220) // down the river and round again
         b.g.position.y = -0.25 + Math.sin(t * 0.9 + b.p) * 0.05

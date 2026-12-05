@@ -442,6 +442,7 @@ export const MAPS: Record<MapId, GameMap> = {
   // and the chambers inside are caves, high enough that their roofs stay under its slopes (desert.ts).
   desert: {
     title: 'Sands of Giza',
+    sight: 160, // all of it, and the dunes round it
     spawn: { x: 60, z: 28 },
     land: [0, 0],
     areas: [
