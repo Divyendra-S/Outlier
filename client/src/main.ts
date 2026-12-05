@@ -12,7 +12,7 @@ import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type 
 import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, GUARD_MS, HACK_MS, WARN_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
 import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
-import { avatarTargets, bodyTargets, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
+import { avatarTargets, bodyTargets, highlightTarget, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
 import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, toggleMute, uiClick, underground } from './sound'
@@ -579,6 +579,7 @@ function liftRide() {
   const to = h(sx, sz)!
   return [[x, y, z], [x, to, z], [sx, to, sz]]
 }
+const aimDir = new THREE.Vector3()
 function aim() {
   const killRange = state?.settings.killRange ?? REACH
   ray.far = Math.max(REACH, killRange)
@@ -598,7 +599,10 @@ function aim() {
   }
   const role = me?.role
   const killer = free && living && ((me?.saboteur && killIn <= 0) || (role === 'sheriff' && !state?.shot && killIn <= 0) || (role === 'medic' && state?.shield === undefined))
-  const targetId = killer ? nearest(camera.position.x, camera.position.z, killRange, prey) : undefined
+  camera.getWorldDirection(aimDir)
+  const fl = Math.hypot(aimDir.x, aimDir.z) || 1
+  const targetId = killer ? nearest(camera.position.x, camera.position.z, aimDir.x / fl, aimDir.z / fl, killRange, prey, victim?.id) : undefined
+  highlightTarget(targetId, role === 'medic' ? '#44e5a0' : '#ff3b5c')
   const target = targetId ? state?.players.find(p => p.id === targetId) : undefined
   station = playing && todo.has(data.station) && state?.hunt?.station !== data.station ? data.station : undefined
   found = playing && cache && hit?.object === cache.pick ? cache.station : undefined

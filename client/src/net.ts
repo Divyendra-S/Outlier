@@ -20,7 +20,7 @@ let clock: number | undefined // our clock minus the server's, smoothed against 
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a jump or a moon hop)
 // skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in; look: the name and
 // colour on their tag.
-type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
+type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; drawTag: (lockColor?: string) => void; lockColor?: string; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
@@ -47,33 +47,40 @@ function dress(a: Avatar) {
   Object.assign(a, { c, skin })
 }
 
-// A name tag: the name on a pill of their chosen room color, with contrasting text and a subtle border.
+// A name tag: the name on a pill of their chosen room color, with contrasting text and a subtle border (or target lock glow).
 function nameTag(text: string, color: number, data: object) {
   const canvas = Object.assign(document.createElement('canvas'), { width: 512, height: 96 })
   const g = canvas.getContext('2d')!
-  g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
   const name = text.length > 16 ? text.slice(0, 15) + '…' : text
+  g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
   const w = Math.min(500, g.measureText(name).width + 56)
   const x = (512 - w) / 2
   const r = (color >> 16) & 255, gr = (color >> 8) & 255, b = color & 255
-  g.fillStyle = `rgba(${r}, ${gr}, ${b}, 0.86)`
-  g.strokeStyle = 'rgba(8, 10, 16, 0.55)'
-  g.lineWidth = 3
-  g.beginPath()
-  g.roundRect(x, 14, w, 68, 34)
-  g.fill()
-  g.stroke()
-  g.fillStyle = 0.299 * r + 0.587 * gr + 0.114 * b > 145 ? '#0c0e14' : '#f4f6fa'
-  g.textAlign = 'center'
-  g.textBaseline = 'middle'
-  g.fillText(name, 256, 50)
+  const ink = 0.299 * r + 0.587 * gr + 0.114 * b > 145 ? '#0c0e14' : '#f4f6fa'
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
   const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }))
   tag.scale.set(1.2, 0.225, 1)
   tag.position.y = 2.28
   tag.userData = data
-  return tag
+  const draw = (lockColor?: string) => {
+    g.clearRect(0, 0, 512, 96)
+    g.fillStyle = `rgba(${r}, ${gr}, ${b}, 0.86)`
+    g.beginPath()
+    g.roundRect(x, 14, w, 68, 34)
+    g.fill()
+    g.strokeStyle = lockColor ?? 'rgba(8, 10, 16, 0.55)'
+    g.lineWidth = lockColor ? 7 : 3
+    g.stroke()
+    g.fillStyle = ink
+    g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText(name, 256, 50)
+    map.needsUpdate = true
+  }
+  draw()
+  return { tag, draw }
 }
 
 export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: MapId, you: string) {
@@ -88,18 +95,22 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
       const pick = p.skin ?? 0
       const skin = hasFigure(pick) ? pick : 0 // the crew till their figure has arrived
       const c = person(style, COLORS[p.color], data, skin)
-      const tag = nameTag(p.name, COLORS[p.color], data)
-      c.group.add(tag)
+      const built = nameTag(p.name, COLORS[p.color], data)
+      c.group.add(built.tag)
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      a = { c, skin, pick, looks: new Map([[skin, c]]), tag, look: `${p.name}|${p.color}`, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
+      a = { c, skin, pick, looks: new Map([[skin, c]]), tag: built.tag, drawTag: built.draw, look: `${p.name}|${p.color}`, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
       avatars.set(p.id, a)
     }
     // A new tag when their name or colour changes (a saboteur's disguise)
     const look = `${p.name}|${p.color}`
     if (a.look !== look) {
       a.tag.removeFromParent(), a.tag.material.map?.dispose(), a.tag.material.dispose()
-      a.c.group.add((a.tag = nameTag(p.name, COLORS[p.color], a.data)))
+      const built = nameTag(p.name, COLORS[p.color], a.data)
+      a.tag = built.tag
+      a.drawTag = built.draw
+      a.c.group.add(a.tag)
+      if (a.lockColor) a.drawTag(a.lockColor)
       a.tag.layers.set(veiled.has(a.data.id) ? 1 : 0)
       a.look = look
     }
@@ -113,15 +124,32 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
 // Where the people you can see are (the server only sends you those): for voice and the admin map. suit: in a space
 // suit, so on the radio.
 export const seen = () => [...avatars].filter(([, a]) => a.c.group.visible).map(([id, a]) => ({ id, x: a.x, z: a.z, suit: a.suit, ghost: a.ghost }))
-// The nearest person drawn within r of a point that `ok` lets through (a kill: anyone close enough, whichever way you face).
-export function nearest(x: number, z: number, r: number, ok: (id: string, at: THREE.Vector3) => boolean) {
+// Aim-weighted target selection in a ~±70° forward cone with slight stickiness for the current target.
+export function nearest(x: number, z: number, fx: number, fz: number, r: number, ok: (id: string, at: THREE.Vector3) => boolean, stickyId?: string) {
   let best: string | undefined
+  let bestScore = Infinity
   for (const [id, a] of avatars) {
+    if (!a.c.group.visible) continue
     const at = a.c.group.position
-    const d = Math.hypot(at.x - x, at.z - z)
-    if (a.c.group.visible && d <= r && ok(id, at)) (r = d), (best = id)
+    const dx = at.x - x, dz = at.z - z
+    const d = Math.hypot(dx, dz)
+    if (d > r) continue
+    const dot = d < 1e-4 ? 1 : (dx * fx + dz * fz) / d
+    if (dot < 0.35) continue
+    if (!ok(id, at)) continue
+    const score = d + (1 - dot) * 2.5 - (id === stickyId ? 0.25 : 0)
+    if (score < bestScore) (bestScore = score), (best = id)
   }
   return best
+}
+
+export function highlightTarget(id?: string, color?: string) {
+  for (const [aid, a] of avatars) {
+    const next = aid === id ? color : undefined
+    if (a.lockColor === next) continue
+    a.lockColor = next
+    a.drawTag(next)
+  }
 }
 export const avatarTargets = () => [...avatars.values()].filter(a => a.c.group.visible).map(a => a.c.group)
 
