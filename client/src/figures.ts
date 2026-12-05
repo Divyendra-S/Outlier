@@ -26,7 +26,7 @@ const TAU = Math.PI * 2
 export const ASTRONAUT = SKINS.indexOf('astronaut') // anyone in a space suit, outside on the Moon, is drawn as this
 export let STAND = 0 // standing: this frame of the walk's cycle and the one half a cycle on, half each
 
-type Template = { scene: THREE.Object3D; mat: THREE.MeshStandardMaterial; walk: THREE.AnimationClip; still: THREE.AnimationClip[] }
+type Template = { scene: THREE.Object3D; mat: THREE.MeshStandardMaterial; walk: THREE.AnimationClip; run?: THREE.AnimationClip; still: THREE.AnimationClip[] }
 const templates = new Map<number, Template>()
 const loading = new Set<number>()
 const loader = new GLTFLoader()
@@ -48,8 +48,9 @@ export function want(skin = 0) {
         if ((o as THREE.SkinnedMesh).isSkinnedMesh) mat = (o as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial
       })
       const walk = gltf.animations.find(a => a.name === 'walk')
+      const run = gltf.animations.find(a => a.name === 'run')
       if (!mat || !walk) return console.warn(`figure ${SKINS[skin]}: no skinned mesh or walk clip`)
-      templates.set(skin, { scene: gltf.scene, mat, walk, still: [walk.clone(), walk.clone()] })
+      templates.set(skin, { scene: gltf.scene, mat, walk, run, still: [walk.clone(), walk.clone()] })
       ready(skin)
     },
     err => (loading.delete(skin), console.warn(`figure ${SKINS[skin]}:`, err)),
@@ -80,13 +81,15 @@ function figure(t: Template, data: object): Character {
   model.rotation.y = Math.PI // they face +z, the crew -z
   root.add(model)
   const mat = t.mat.clone()
-  Object.assign(mat, { envMap: sky(), envMapIntensity: 0.3, onBeforeCompile: rimLight, customProgramCacheKey: () => 'figure' })
+  Object.assign(mat, { envMap: sky(), envMapIntensity: 0.65, onBeforeCompile: rimLight, customProgramCacheKey: () => 'figure' })
   let hand: THREE.Object3D = model
+  const arms: THREE.Object3D[] = []
   const knees: THREE.Object3D[] = []
   const hips: THREE.Object3D[] = []
   model.traverse(o => {
     if ((o as THREE.SkinnedMesh).isSkinnedMesh) Object.assign(o, { material: mat, raycast: () => {}, userData: data })
     if (o.name === 'RightHand') hand = o
+    if (o.name === 'LeftArm' || o.name === 'RightArm') arms.push(o)
     if (o.name.endsWith('UpLeg')) hips.push(o)
     else if (o.name === 'LeftLeg' || o.name === 'RightLeg') knees.push(o)
   })
@@ -100,15 +103,32 @@ function figure(t: Template, data: object): Character {
   hand.add(grip)
   const mixer = new THREE.AnimationMixer(model)
   const walk = mixer.clipAction(t.walk).play()
+  const run = t.run ? mixer.clipAction(t.run).play() : undefined
   const still = t.still.map((c, i) => Object.assign(mixer.clipAction(c).play(), { time: c.duration * ((STAND + i / 2) % 1) }))
   const blob = shadowBlob()
   group.add(blob)
+  const seed = Math.random() * 10
   const joint = () => new THREE.Group() // the crew's joints, which a figure doesn't have: posed for nothing
-  const anim = (phase: number, amount: number) => {
-    walk.time = (((phase / TAU) % 1) + 1) % 1 * t.walk.duration
-    walk.weight = amount
+  const anim = (phase: number, amount: number, time = 0, sprint = 0, air = 0) => {
+    const cyc = (((phase / TAU) % 1) + 1) % 1
+    const runW = run ? sprint : 0
+    walk.time = cyc * t.walk.duration
+    walk.weight = amount * (1 - runW)
+    if (run) {
+      run.time = cyc * t.run!.duration
+      run.weight = amount * runW
+    }
     still[0].weight = still[1].weight = (1 - amount) / 2
     mixer.update(0)
+    // Gentle vertical breathing at rest (no torso leaning)
+    const rest = (1 - amount) * (1 - air)
+    root.position.y = rest > 0.01 ? Math.sin(time * 2 + seed) * 0.006 * rest : 0
+    // Airborne tuck when jumping / hopping
+    if (air > 0.02) {
+      for (const h of hips) h.rotation.x -= 0.45 * air
+      for (const kn of knees) kn.rotation.x += 0.75 * air
+      for (const a of arms) a.rotation.x -= 0.35 * air
+    }
   }
   return {
     group, root, spine: joint(), head: joint(), legs: [joint(), joint()], arms: [joint(), joint()], eyes: new THREE.Mesh(), blob, suit: nobody, mats: [mat],

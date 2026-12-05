@@ -272,7 +272,9 @@ export function updateAvatars(dt: number, t: number) {
     const step = Math.floor(a.phase / Math.PI)
     const out = vacuum(a.style, g.position.x, g.position.z)
     a.phase += moved * STRIDE * (out ? 0.55 : 1) // in a sixth of the gravity: long, slow, bounding strides
-    pose(a.c, a.phase, Math.min(a.speed / SPEED, 1) * (air > 0.05 ? 0.3 : 1), t)
+    const sprint = Math.min(1, Math.max(0, (a.speed - SPEED * 1.05) / (SPEED * 0.4)))
+    const airJump = Math.min(1, Math.max(0, air * 2))
+    pose(a.c, a.phase, Math.min(a.speed / SPEED, 1) * (air > 0.05 ? 0.3 : 1), t, sprint, airJump)
     if (g.visible && !out && Math.floor(a.phase / Math.PI) !== step) play(a.style === 'jungle' ? 'leaves' : 'step', g.position, 0.3) // footsteps behind you are the scary part (but five bots about shouldn't be a racket)
   }
   const now = performance.now()
