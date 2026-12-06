@@ -114,7 +114,22 @@ function backToMenu(msg = '') {
 }
 createBtn.onclick = () => join(null)
 joinBtn.onclick = () => join(codeInput.value.trim())
-leaveBtn.onclick = () => (socket.emit('leave'), backToMenu())
+// Leave: the first click asks, the second leaves (a stray click shouldn't drop you out of a room)
+const leaveText = leaveBtn.querySelector('span')!
+let sure: ReturnType<typeof setTimeout> | undefined
+const unsure = () => (clearTimeout(sure), (sure = undefined), leaveBtn.classList.remove('sure'), (leaveText.textContent = 'Leave'))
+leaveBtn.onclick = () => {
+  if (!sure) {
+    leaveBtn.classList.add('sure')
+    leaveText.textContent = curRoom?.phase === 'playing' || curRoom?.phase === 'meeting' ? 'Leave the round?' : 'Leave room?'
+    sure = setTimeout(unsure, 3000)
+    return
+  }
+  unsure()
+  socket.emit('leave')
+  curRoom = undefined // back in, even to the same room: a fresh start
+  backToMenu()
+}
 socket.on('kicked', () => backToMenu('You were removed from the room'))
 
 // The maps: a screenshot of each. A click in the Map tab shows that one at once and, for the host, picks it; nothing is
@@ -546,7 +561,7 @@ export function renderRoom(r: RoomState) {
     set(r.settings[key])
   }
   $('rules-note').textContent = !lobby ? 'Locked while a round is on.' : host ? 'You host this room: these apply to everyone in it.' : 'The host sets these.'
-  leaveBtn.hidden = host
+  leaveBtn.title = host && r.players.some(p => !p.bot && p.id !== r.you) ? 'Leave this room (someone else hosts)' : 'Leave this room'
   startBtn.hidden = !lobby
   startBtn.disabled = !host || need > 0
   startBtn.textContent = !host ? 'Waiting for host' : need > 0 ? `Need ${need} more` : 'Start game'
