@@ -317,11 +317,12 @@ export class Room {
       Object.assign(this.players.get(`bot:${n - 1}`)!, { bot: true, skin: PICKABLE[(Math.random() * PICKABLE.length) | 0] })
     }
     this.phase = 'playing'
-    // Everyone's in the draw, bots too (as in Among Us); then the host's roles, a crewmate each (the jester in a big
-    // enough room), always leaving one crewmate with none. A bot never uses its role.
+    // Only human players can be saboteurs (bots are always crew); then the host's roles, a crewmate each (the jester
+    // in a big enough room), always leaving one crewmate with none. A bot never uses its role.
     const ids = shuffle([...this.players.keys()])
     const P = (id: string) => this.players.get(id)!
-    this.saboteurs = new Set(draw(ids, id => P(id).dry, saboteurCount(ids.length, this.settings.saboteurs)))
+    const humans = ids.filter(id => !P(id).bot)
+    this.saboteurs = new Set(draw(humans, id => P(id).dry, Math.min(humans.length, saboteurCount(ids.length, this.settings.saboteurs))))
     this.respawn()
     const roles = shuffle((['sheriff', 'medic', 'detective', 'hacker', 'jester'] as const).filter(k => this.settings[k] && (k !== 'jester' || ids.length >= JESTER_FROM)))
     const crew = ids.filter(id => !this.saboteurs.has(id))

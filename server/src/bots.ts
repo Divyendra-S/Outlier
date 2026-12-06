@@ -17,11 +17,17 @@ import type { Room } from './game'
 type P = { x: number; z: number }
 type Brain = {
   path: P[] // waypoints still to walk
-  goal?: string // what the path leads to ('task:3', 'body:id', 'fix:2', 'hunt:id', 'shelter', 'wander')
+  goal?: string // what the path leads to ('task:3', 'body:id', 'fix:2', 'hunt:id', 'shelter', 'detour', 'wander')
   planned: number // ms timestamp of the last plan (a moving target is re-planned now and then)
   busy: number // ms timestamp: at a task (or in a vent) until then; 0 = not started
   hopped: boolean // in a vent: hopped once already
   last: number // ms timestamp of the last step
+  pace: number // per-bot movement speed factor (variation so bots don't march in lockstep)
+  pauseUntil: number // ms timestamp: brief human-like pause / reaction delay
+  nextPause: number // ms timestamp: earliest time for next occasional mid-walk hesitation
+  lookAt: number // ms timestamp: next idle look-around turn
+  lookYaw: number // current idle facing angle
+  detourEnd: number // ms timestamp: stop detouring and resume tasks
   vote?: number // ms timestamp to cast this meeting's vote
   suspect?: string // who they'll vote for
   skip: Set<number> // stations they couldn't find a way to
@@ -44,6 +50,15 @@ const DARK = 3 // m: crew vision with the lights out (main.ts VISION.dark)
 const CLEAR = 25 // m: how far they make someone out where there's no fog (a map's `sight`)
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const dist = (a: P, b: P) => Math.hypot(a.x - b.x, a.z - b.z)
+// Pick among the top few nearest candidates with decaying weights (Brawl Stars-style: favors close, not purely greedy).
+function pickWeighted<T>(items: T[]): T | undefined {
+  if (!items.length) return
+  const n = Math.min(3, items.length)
+  const r = Math.random()
+  if (n === 1 || r < 0.55) return items[0]
+  if (n === 2 || r < 0.85) return items[1]
+  return items[2]
+}
 
 // ---- Navigation ------------------------------------------------------------------------------------------------------
 type Nav = { W: number; n: number; links: (c: number) => [number, number][]; cell: (p: P) => number; centre: (c: number) => P; walkable: (a: P, b: P) => boolean }
@@ -202,12 +217,32 @@ export function stepBots(r: Room, now: number): Effects {
   if (!bots.length) return fx
   let mind = minds.get(r)
   if (!mind) minds.set(r, (mind = { phase: r.phase, brains: new Map(), history: [], bodies: new Set(), accusedAt: 0 }))
-  const brain = (id: string) => mind.brains.get(id) ?? mind.brains.set(id, { path: [], planned: 0, busy: 0, hopped: false, last: now, skip: new Set(), wait: new Map(), paged: 0, coop: Math.random() < 0.5 }).get(id)!
+  const brain = (id: string) =>
+    mind.brains.get(id) ??
+    mind.brains
+      .set(id, {
+        path: [],
+        planned: 0,
+        busy: 0,
+        hopped: false,
+        last: now,
+        pace: rand(0.84, 0.96),
+        pauseUntil: 0,
+        nextPause: now + rand(5000, 14000),
+        lookAt: now + rand(1000, 3000),
+        lookYaw: rand(-Math.PI, Math.PI),
+        detourEnd: 0,
+        skip: new Set(),
+        wait: new Map(),
+        paged: 0,
+        coop: Math.random() < 0.5,
+      })
+      .get(id)!
   const stage = r.meeting?.stage
   if (r.phase !== mind.phase || stage !== mind.stage) {
     // Everyone's been moved (seated, or a new round): start every plan afresh. A new round forgets everything.
     if (r.phase === 'playing' && mind.phase !== 'meeting') (mind.history = []), mind.bodies.clear(), mind.brains.clear(), (mind.accused = undefined)
-    for (const b of mind.brains.values()) Object.assign(b, { path: [], goal: undefined, busy: 0, hopped: false, last: now })
+    for (const b of mind.brains.values()) Object.assign(b, { path: [], goal: undefined, busy: 0, hopped: false, last: now, pauseUntil: 0, detourEnd: 0 })
     if (stage === 'vote') for (const p of bots) if (p.alive) brain(p.id).vote = now + rand(2000, Math.min(8000, r.settings.vote * 1000 - 1500))
     if (r.phase === 'playing' && mind.phase === 'meeting') for (const b of mind.brains.values()) b.suspect = undefined
     mind.phase = r.phase
@@ -278,17 +313,39 @@ export function stepBots(r: Room, now: number): Effects {
     const dt = Math.min(250, Math.max(0, now - b.last))
     b.last = now
     const sab = r.saboteurs.has(p.id)
-    // Walk the path one tick's worth, a little under the speed cap.
+    // Walk the path one tick's worth, with per-bot pace variation and occasional brief hesitations.
     const go = (goal: string, to: P, every = Infinity) => {
+      const urgent = goal.startsWith('body:') || goal.startsWith('fix:') || goal.startsWith('hunt:') || goal === 'shelter'
       if (b.goal !== goal || now - b.planned > every) {
         const path = route(m, p, to)
-        if (b.goal !== goal) b.busy = 0
+        if (b.goal !== goal) {
+          b.busy = 0
+          if (goal.startsWith('fix:')) b.pauseUntil = now + rand(350, 1100) // human reaction delay to a sabotage
+        }
         b.goal = goal
         b.planned = now
         b.path = path ?? []
         if (!path) return false
       }
-      let left = (r.settings.speed * 0.9 * dt) / 1000
+      if (now < b.pauseUntil) {
+        if (now >= b.lookAt) {
+          b.lookYaw += rand(-1.1, 1.1)
+          b.lookAt = now + rand(700, 1800)
+          const z0 = zone(p)
+          r.move(p.id, p.x, p.z, b.lookYaw, now, 0, z0 === 'lock' || z0 === 'vacuum')
+        }
+        return true
+      }
+      if (!urgent && b.path.length && now >= b.nextPause) {
+        b.nextPause = now + rand(6500, 15000)
+        if (Math.random() < 0.45) {
+          b.pauseUntil = now + rand(350, 900)
+          b.lookYaw = p.yaw
+          b.lookAt = now + rand(300, 700)
+          return true
+        }
+      }
+      let left = (r.settings.speed * b.pace * dt) / 1000
       let x = p.x, z = p.z
       while (left > 0 && b.path.length) {
         const w = b.path[0], d = dist({ x, z }, w)
@@ -300,7 +357,19 @@ export function stepBots(r: Room, now: number): Effects {
       return true
     }
     const arrived = (to: P, within = 1.2) => dist(p, to) <= within && !b.path.length
-    const done = () => Object.assign(b, { goal: undefined, path: [], busy: 0 })
+    const done = (mayDetour = false) => {
+      Object.assign(b, { goal: undefined, path: [], busy: 0 })
+      b.pauseUntil = now + rand(400, 1200)
+      b.lookYaw = p.yaw
+      b.lookAt = now + rand(350, 900)
+      if (mayDetour && p.alive && p.todo.size > 0 && !r.broken && Math.random() < 0.25) {
+        const s = m.stations[(Math.random() * m.stations.length) | 0]
+        if (s) {
+          b.detourEnd = now + rand(2500, 5500)
+          go('detour', s)
+        }
+      }
+    }
 
     // In a vent: one hop along it, then climb out.
     if (p.vent !== undefined) {
@@ -435,11 +504,18 @@ export function stepBots(r: Room, now: number): Effects {
       if (s.game === 'key' && !helps) return
       return s
     }
-    // Tasks (fake ones for saboteurs; ghosts finish theirs too): the nearest first. None outside during a flare.
-    // Team task halves first (someone's waiting on them), then the nearest.
+    // Occasional between-task detour: roam partway toward a random room before picking the next task.
+    if (b.goal === 'detour') {
+      if (now < b.detourEnd && b.path.length && !r.broken) {
+        go('detour', b.path.at(-1)!)
+        continue
+      }
+      done(false)
+    }
+    // Tasks (fake ones for saboteurs; ghosts finish theirs too): team halves first, then weighted random among nearest.
     const half = (i: number) => (m.stations[i].duo ? 0 : 1)
     const todo = [...p.todo].filter(i => where(i)).sort((a, c) => half(a) - half(c) || dist(p, where(a)!) - dist(p, where(c)!))
-    const i = b.goal?.startsWith('task:') && todo.includes(+b.goal.slice(5)) ? +b.goal.slice(5) : todo[0]
+    const i = b.goal?.startsWith('task:') && todo.includes(+b.goal.slice(5)) ? +b.goal.slice(5) : pickWeighted(todo)
     if (i !== undefined) {
       const s = m.stations[i], to = where(i)!
       if (!arrived(to, 1.5)) {
@@ -472,7 +548,7 @@ export function stepBots(r: Room, now: number): Effects {
         } else if (s.game === 'riddle' && p.hunt?.station !== i) {
           if (r.read(p.id, i)) fx.sync = true
         } else if (r.task(p.id, i)) fx.sync = true
-        done()
+        done(true)
       }
       continue
     }
