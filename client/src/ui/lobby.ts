@@ -1,6 +1,6 @@
 import { MAPS, type MapId } from '../../../shared/maps'
 import { COLORS, MAX_PLAYERS, PICKABLE, SETTINGS, SKINS, type RoomState, type Settings } from '../../../shared/types'
-import { SKIN_NAMES } from '../figures'
+import { onPortraits, portraitOf, SKIN_NAMES } from '../figures'
 import { socket } from '../net'
 import { getAudioVolumes, getUiClick, setAudioVolume, setUiClick, type AudioCategory } from '../sound'
 import { isSpeakerOn, listDevices, micBadge, setDevices, toggleSpeaker, toggleVoice, updateMicBadges, voiceOn } from '../voice'
@@ -114,6 +114,12 @@ function backToMenu(msg = '') {
 }
 createBtn.onclick = () => join(null)
 joinBtn.onclick = () => join(codeInput.value.trim())
+// Enter in the name or the code does what the button below it does: create (or join, when invited), or join that code
+$('menu').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || !(e.target instanceof HTMLInputElement)) return
+  e.preventDefault()
+  ;(e.target === codeInput || createBtn.hidden ? joinBtn : createBtn).click()
+})
 // Leave: the first click asks, the second leaves (a stray click shouldn't drop you out of a room)
 const leaveText = leaveBtn.querySelector('span')!
 let sure: ReturnType<typeof setTimeout> | undefined
@@ -247,10 +253,26 @@ const copyInvite = () =>
     copied = setTimeout(() => (copyText.textContent = 'Copy invite'), 1800)
   })
 $('copy').onclick = copyInvite
+// A copied link: a violet slab drops in at the foot of the screen
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 12.5l5 5 10-11"/></svg>'
+const toast = $('toast')
+let toasted: ReturnType<typeof setTimeout> | undefined
+function toastCopied() {
+  toast.innerHTML = `<i>${CHECK}</i><span><b>Invite link copied</b><small>Send it to your crew</small></span>`
+  toast.hidden = false
+  toast.classList.remove('out')
+  void toast.offsetWidth // restart the drop-in on a second click
+  clearTimeout(toasted)
+  toasted = setTimeout(() => {
+    toast.classList.add('out')
+    toasted = setTimeout(() => (toast.hidden = true), 250)
+  }, 1800)
+}
 startBtn.onclick = () => commit(() => socket.emit('start', err => (error.textContent = err ?? ''))) // the map picked first, then the round
 
 // A player as a tall banner: their figure, their colour along the top, their name across the foot
-const portrait = (skin?: number) => new URL(`../people/${SKINS[skin ?? 0]}.webp`, import.meta.url).href
+// (a dyed figure in their colour, once it's painted)
+const portrait = (skin = 0, color?: number) => portraitOf(skin, color) ?? new URL(`../people/${SKINS[skin]}.webp`, import.meta.url).href
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>'
 type Who = { name: string; tags: string[]; color?: number; skin?: number; kick?: string; pid?: string; voice?: boolean; me?: boolean; bot?: boolean }
 function banner(w: Who, tag: 'li' | 'div' = 'li') {
@@ -262,7 +284,7 @@ function banner(w: Who, tag: 'li' | 'div' = 'li') {
   if (w.pid) small.append(micBadge(w.pid, !!w.voice))
   for (const t of w.tags) small.append(Object.assign(document.createElement('span'), { className: `tag ${t.toLowerCase()}`, textContent: t }))
   plate.append(Object.assign(document.createElement('b'), { textContent: w.name, title: w.name }), small)
-  el.append(Object.assign(document.createElement('img'), { src: portrait(w.skin), alt: '', draggable: false }), plate)
+  el.append(Object.assign(document.createElement('img'), { src: portrait(w.skin, w.color), alt: '', draggable: false }), plate)
   if (w.kick) {
     const k = Object.assign(document.createElement('button'), { type: 'button', className: 'kick', textContent: '×', title: `Remove ${w.name}`, ariaLabel: `Remove ${w.name}` })
     k.onclick = () => socket.emit('kick', w.kick!)
@@ -275,7 +297,7 @@ function seat(needed: boolean, first: boolean) {
   const li = Object.assign(document.createElement('li'), { className: `banner open${needed ? ' need' : ''}` })
   const b = Object.assign(document.createElement('button'), { type: 'button', innerHTML: PLUS, title: 'Copy the invite link', ariaLabel: 'Copy the invite link' })
   if (needed || first) b.append(needed ? 'Needed' : 'Invite')
-  b.onclick = copyInvite
+  b.onclick = () => copyInvite()?.then(toastCopied)
   li.append(b)
   return li
 }
@@ -502,6 +524,7 @@ for (const [cat, label] of AUDIO_CATS) {
   $('audio-settings').append(row)
 }
 
+onPortraits(() => curRoom && renderRoom(curRoom))
 export function renderRoom(r: RoomState) {
   if (curRoom?.code !== r.code) (lobbyLog.replaceChildren(), (knownPlayers = new Map()), go('play'))
   else {
