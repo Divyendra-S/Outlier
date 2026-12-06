@@ -67,7 +67,7 @@ const gos = [...lobbyEl.querySelectorAll<HTMLButtonElement>('[data-go]')]
 let view: View = 'play'
 function go(v: View) {
   if (view === 'map' && v !== 'map') commit() // leaving the Map tab: the room goes to the map picked there
-  if (v === 'map' && view !== 'map' && current) preview(current, false) // the tab opens on the room's map
+  if (v === 'map' && view !== 'map' && current) preview(asking ?? current, false) // the tab opens on the room's map (or the one on its way)
   view = v
   lobbyEl.dataset.view = v
   for (const el of views) el.hidden = el.dataset.view !== v
@@ -194,19 +194,46 @@ function action() {
   $('map-state').classList.toggle('here', here)
   $('map-chip-hint').textContent = asking ? 'Loading…' : canPick ? 'Change' : 'About'
 }
-// Move the room to the map the host picked. Soon (after the page has shown where you're going: building a map holds
-// it a moment), or now, when something has to follow it in order (the start).
-function commit(now = false) {
+// A map changing: its picture covers the screen at once (main.ts builds the world behind it, then calls unveil()).
+const veilEl = $('veil')
+const veilImg = veilEl.querySelector('img')!
+export function veil(id: MapId) {
+  veilImg.src = ART[id]
+  veilEl.classList.remove('off')
+}
+export const unveil = () => veilEl.classList.add('off')
+let built: (id: MapId) => void = () => {}
+export const onPick = (fn: (id: MapId) => void) => void (built = fn) // main.ts: build the picked map now, not on the server's word
+function chip(id: MapId) {
+  $<HTMLImageElement>('map-chip-art').src = ART[id]
+  $('map-chip-name').textContent = MAPS[id].title
+}
+// Move the room to the map the host picked: on screen at once (the chip, the picture over everything), then, once
+// that's shown (building a map holds the page a moment), up to the server and built here, without waiting to hear
+// back. What has to follow it (the start) waits its turn.
+let queue: (() => void)[] | undefined
+function commit(then?: () => void) {
   const id = shown
-  if (!canPick || !id || id === current || asking === id) return
-  asking = id
-  action()
-  if (now) socket.emit('map', id)
-  else requestAnimationFrame(() => setTimeout(() => socket.emit('map', id)))
-  setTimeout(() => asking === id && ((asking = undefined), action()), 6000) // the server said no
+  if (canPick && id && id !== current && asking !== id) {
+    asking = id
+    chip(id)
+    action()
+    veil(id)
+    const q: (() => void)[] = (queue = [])
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        socket.emit('map', id)
+        queue = undefined
+        for (const f of q) f()
+        built(id)
+      }),
+    )
+    setTimeout(() => asking === id && ((asking = undefined), current && chip(current), action()), 6000) // the server said no
+  }
+  if (then) queue ? queue.push(then) : then()
 }
 pickBtn.onclick = () => go('play')
-$('play').addEventListener('click', () => commit(true)) // Walk around: into the map you picked
+$('play').addEventListener('click', () => commit()) // Walk around: into the map you picked
 // Up and down the list with the arrow keys
 addEventListener('keydown', e => {
   if (view !== 'map' || lobbyEl.hidden || $('overlay').hidden || e.target instanceof HTMLInputElement || (e.code !== 'ArrowDown' && e.code !== 'ArrowUp')) return
@@ -241,7 +268,7 @@ function toastCopied() {
     toasted = setTimeout(() => (toast.hidden = true), 250)
   }, 1800)
 }
-startBtn.onclick = () => (commit(true), socket.emit('start', err => (error.textContent = err ?? ''))) // the map picked first, then the round
+startBtn.onclick = () => commit(() => socket.emit('start', err => (error.textContent = err ?? ''))) // the map picked first, then the round
 
 // A player as a tall banner: their figure, their colour along the top, their name across the foot
 // (a dyed figure in their colour, once it's painted)
@@ -572,8 +599,7 @@ export function renderRoom(r: RoomState) {
   if (asking === r.map || !canPick) asking = undefined
   for (const c of rows) c.classList.toggle('current', c.dataset.id === r.map)
   if (moved) {
-    $<HTMLImageElement>('map-chip-art').src = ART[r.map]
-    $('map-chip-name').textContent = MAPS[r.map].title
+    chip(r.map)
     preview(r.map, !!shown) // the host moved the room: everyone's Map tab follows
   }
   action()
