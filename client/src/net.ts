@@ -16,7 +16,7 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 // They're drawn a little in the past, between the two updates from the server either side of that moment: an even glide
 // at any frame rate, and through network jitter (updates bunching up, or one arriving late) too.
 const DELAY = 180 // ms behind the server: absorbs 3-4 ticks of jitter without feeling laggy
-const COAST_MS = 230 // ms max dead-reckoning coast when a player's PC or network stalls
+const COAST_MS = 130 // ms max dead-reckoning coast when a player's PC or network stalls
 let clock: number | undefined // our clock minus the server's, smoothed against jitter
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a jump or a moon hop)
 // skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in; look: the name and
