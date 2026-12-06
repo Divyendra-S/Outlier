@@ -23,6 +23,7 @@ const URLS: Partial<Record<(typeof SKINS)[number], string>> = {
   cyborg: new URL('./people/cyborg.glb', import.meta.url).href,
 }
 const TAU = Math.PI * 2
+const DYED = new Set<number>([SKINS.indexOf('ninja')]) // whose clothes are dyed the player's colour
 export const ASTRONAUT = SKINS.indexOf('astronaut') // anyone in a space suit, outside on the Moon, is drawn as this
 export let STAND = 0 // standing: this frame of the walk's cycle and the one half a cycle on, half each
 
@@ -50,6 +51,7 @@ export function want(skin = 0) {
       const walk = gltf.animations.find(a => a.name === 'walk')
       const run = gltf.animations.find(a => a.name === 'run')
       if (!mat || !walk) return console.warn(`figure ${SKINS[skin]}: no skinned mesh or walk clip`)
+      if (DYED.has(skin)) gltf.scene.traverse(o => (o as THREE.SkinnedMesh).isSkinnedMesh && parts((o as THREE.SkinnedMesh).geometry))
       templates.set(skin, { scene: gltf.scene, mat, walk, run, still: [walk.clone(), walk.clone()] })
       ready(skin)
     },
@@ -57,11 +59,69 @@ export function want(skin = 0) {
   )
 }
 
-// Their edges catch the map's rim light, as the crew's do: people stand out against a dark room.
-function rimLight(s: THREE.WebGLProgramParametersWithUniforms) {
-  s.uniforms.rim = rim
+// A dyed figure is black but for its gloves, the bands wound round its forearms and its sword's hilt, in the player's
+// colour. The `arm` attribute is how much a vertex follows the forearms and hands (ARM), worked out once when the figure
+// arrives; what isn't part of the body (the ninja's sword, a separate piece once the seams are closed) is -1.
+const ARM = new Set([13, 14, 15, 21, 22, 23])
+function parts(g: THREE.BufferGeometry) {
+  const pos = g.attributes.position, joint = g.attributes.skinIndex, weight = g.attributes.skinWeight, index = g.index
+  if (!index || !joint || !weight) return
+  const up = Array.from({ length: pos.count }, (_, i) => i)
+  const find = (i: number) => {
+    while (up[i] !== i) i = up[i] = up[up[i]]
+    return i
+  }
+  const join = (a: number, b: number) => void (up[find(a)] = find(b))
+  const at = new Map<string, number>() // the same point either side of a seam
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${pos.getX(i).toFixed(4)} ${pos.getY(i).toFixed(4)} ${pos.getZ(i).toFixed(4)}`
+    const j = at.get(key)
+    if (j === undefined) at.set(key, i)
+    else join(i, j)
+  }
+  for (let t = 0; t < index.count; t += 3) join(index.getX(t), index.getX(t + 1)), join(index.getX(t), index.getX(t + 2))
+  const size = new Map<number, number>()
+  for (let i = 0; i < pos.count; i++) size.set(find(i), (size.get(find(i)) ?? 0) + 1)
+  const body = [...size].reduce((a, b) => (b[1] > a[1] ? b : a))[0]
+  const arm = new Float32Array(pos.count)
+  for (let i = 0; i < pos.count; i++) {
+    if (find(i) !== body) arm[i] = -1
+    else for (let k = 0; k < 4; k++) if (ARM.has(joint.getComponent(i, k))) arm[i] += weight.getComponent(i, k)
+  }
+  g.setAttribute('arm', new THREE.BufferAttribute(arm, 1))
+}
+
+// Their edges catch the map's rim light, as the crew's do: people stand out against a dark room. A dyed figure's cloth
+// is the texels that aren't warm (skin, the sash, the leather are): black, but for the gloves (the hands, up to the
+// wrist) and thin bands wound round the forearm below the elbow, in a dark shade of the player's colour (dimmed and a
+// little greyed, so it reads without glaring), the texture's folds kept but evened out. The sash is black too, and the
+// hilt (the sword above its guard, in the rest pose) is the player's colour, at full strength. Placed by the rest pose,
+// not the UVs: the texture is scanned in fragments. One program for every figure: `dyed` is 0 for the rest, which have no `arm`.
+const look = (dye: THREE.Color, dyed: number) => (s: THREE.WebGLProgramParametersWithUniforms) => {
+  Object.assign(s.uniforms, { rim, dye: { value: dye }, dyed: { value: dyed } })
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float arm;\nvarying float vArm;\nvarying vec3 vRest;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvArm = arm;\nvRest = position;')
   s.fragmentShader = s.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform vec3 rim;')
+    .replace('#include <common>', '#include <common>\nuniform vec3 rim;\nuniform vec3 dye;\nuniform float dyed;\nvarying float vArm;\nvarying vec3 vRest;')
+    .replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      vec3 p = vRest;
+      float body = dyed * step(-0.5, vArm);
+      float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      float cloth = body * (1.0 - smoothstep(0.008, 0.03, diffuseColor.r - diffuseColor.b));
+      float sash = body * (1.0 - smoothstep(0.18, 0.3, diffuseColor.g / max(diffuseColor.r, 0.001))) * step(0.02, diffuseColor.r);
+      float d = length(p.xy - vec2(sign(p.x) * 0.2, 1.42));
+      float hilt = dyed * (1.0 - step(-0.5, vArm)) * smoothstep(0.13, 0.15, dot(p.xy - vec2(-0.087, 1.331), vec2(-0.469, 0.883)));
+      float s = fract(d * 26.0 + p.z * 6.0 + p.x * 4.0);
+      float band = smoothstep(0.0, 0.06, s) * (1.0 - smoothstep(0.3, 0.36, s)) * smoothstep(0.34, 0.36, d);
+      float dip = vArm * max(smoothstep(0.5, 0.515, d), band);
+      vec3 tint = mix(dye, vec3(dot(dye, vec3(0.2126, 0.7152, 0.0722))), 0.15) * (0.075 + 0.17 * sqrt(lum / 0.02));
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(lum * 0.9), tint, dip), cloth);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(diffuseColor.r * 0.15), sash);
+      diffuseColor.rgb = mix(diffuseColor.rgb, dye * (0.25 + 0.6 * sqrt(lum / 0.05)), hilt);`,
+    )
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\ntotalEmissiveRadiance += rim * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.0);')
 }
 
@@ -71,9 +131,8 @@ const hitGeo = new THREE.CapsuleGeometry(0.3, 1.15, 2, 8).translate(0, 0.88, 0)
 const hitMat = new THREE.MeshBasicMaterial({ visible: false })
 const SIT_HIP = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.5)
 const SIT_KNEE = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.5)
-const nobody = new THREE.MeshStandardMaterial() // takes the player's color, as the crew's suit would: unused
 
-function figure(t: Template, data: object): Character {
+function figure(t: Template, skin: number, color: number, data: object): Character {
   const group = new THREE.Group()
   const root = new THREE.Group()
   group.add(root)
@@ -81,7 +140,8 @@ function figure(t: Template, data: object): Character {
   model.rotation.y = Math.PI // they face +z, the crew -z
   root.add(model)
   const mat = t.mat.clone()
-  Object.assign(mat, { envMap: sky(), envMapIntensity: 0.65, onBeforeCompile: rimLight, customProgramCacheKey: () => 'figure' })
+  const suit = new THREE.MeshStandardMaterial({ color }) // takes the player's color, as the crew's suit does: never drawn, its colour is the dye
+  Object.assign(mat, { envMap: sky(), envMapIntensity: 0.65, onBeforeCompile: look(suit.color, DYED.has(skin) ? 1 : 0), customProgramCacheKey: () => 'figure' })
   let hand: THREE.Object3D = model
   const arms: THREE.Object3D[] = []
   const knees: THREE.Object3D[] = []
@@ -131,7 +191,7 @@ function figure(t: Template, data: object): Character {
     }
   }
   return {
-    group, root, spine: joint(), head: joint(), legs: [joint(), joint()], arms: [joint(), joint()], eyes: new THREE.Mesh(), blob, suit: nobody, mats: [mat],
+    group, root, spine: joint(), head: joint(), legs: [joint(), joint()], arms: [joint(), joint()], eyes: new THREE.Mesh(), blob, suit, mats: [mat],
     anim,
     // In a seat: thighs out level, shins down, the hips lowered to the crew's seat height and forward to the seat's front
     // edge, so the shins hang in front of it, not through it. Held till they're posed again.
@@ -152,5 +212,5 @@ function figure(t: Template, data: object): Character {
 // Someone: as the figure they picked if it's here, else the crew.
 export function person(style: MapId, color: number, data: object, skin = 0): Character {
   const t = templates.get(skin)
-  return t ? figure(t, data) : character(style, color, data)
+  return t ? figure(t, skin, color, data) : character(style, color, data)
 }
