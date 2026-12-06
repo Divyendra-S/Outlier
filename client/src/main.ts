@@ -785,7 +785,9 @@ function leaveDock() {
 
 // The map's sabotages: one system at a time, or a room's doors (on the Moon, every airlock: the lockout). A flare and a
 // lockout never overlap, or the flare would be a sure kill.
+let sabOpen = false
 function openSabotage() {
+  sabOpen = true
   const wait = secsTo(sabReadyAt)
   const s = state?.sabotage
   const pick = (text: string, kind: Sabotage | 'doors' | 'disguise', room?: string) =>
@@ -818,6 +820,7 @@ function watch(kind: 'cams' | 'admin') {
   watching = kind
   if (kind === 'cams') {
     camsBox.querySelectorAll('div').forEach((d, i) => (d.textContent = `CAM ${i + 1} · ${map.cams[i].name}`))
+    camsBox.querySelector('small')!.textContent = hacking || state?.hackIn ? 'Q / Esc to close' : 'E / Esc to close'
     camsBox.hidden = false
   } else {
     admin = adminMap(map)
@@ -861,6 +864,7 @@ function renderCams() {
 const resume = () => {
   if (fixOpen !== undefined) socket.emit('fix', null) // let go of a reactor panel
   fixOpen = undefined
+  sabOpen = false
   unwatch()
   closeTask()
   relock() // no click needed, since we released the mouse ourselves (but not right after an Esc: Chrome waits a second)
@@ -876,7 +880,14 @@ addEventListener('keydown', e => {
   }
   if (e.code === 'Escape' && !e.repeat && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
   if (e.code === 'Escape' && isCluesOpen()) return e.preventDefault(), closeClues()
-  if (e.code === 'Escape' && busy()) return e.preventDefault(), resume()
+  if (busy() && !(e.target instanceof HTMLInputElement)) {
+    if (e.code === 'Escape') return e.preventDefault(), e.stopImmediatePropagation(), resume()
+    if (!e.repeat) {
+      if (e.code === 'KeyE' && (watching || !sabOpen)) return e.preventDefault(), resume()
+      if (e.code === 'KeyQ' && watching === 'cams') return e.preventDefault(), resume()
+      if (e.code === 'KeyF' && sabOpen) return e.preventDefault(), resume()
+    }
+  }
   if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
   if (e.target instanceof HTMLInputElement) return
   if (e.code === 'Tab' && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
