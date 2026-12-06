@@ -15,7 +15,7 @@ import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, highlightTarget, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
-import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, toggleMute, uiClick, underground } from './sound'
+import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, uiClick, underground } from './sound'
 import { Dock } from './dock'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
@@ -875,7 +875,7 @@ addEventListener('keydown', e => {
     // the big map, the mouse free: Tab or Esc closes it; in a vent, V climbs out (and closing it, you're still in the vent)
     if (e.code === 'KeyV' && choosing()) socket.emit('vent', null)
     // (a held Tab repeats: only the press counts, or the map flaps open and shut and Chrome stops giving the mouse back)
-    if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), e.repeat || doneChoosing()
+    if (e.code === 'Tab' || e.code === 'KeyM' || e.code === 'Escape') e.preventDefault(), e.repeat || doneChoosing()
     return
   }
   if (e.code === 'Escape' && !e.repeat && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
@@ -888,11 +888,10 @@ addEventListener('keydown', e => {
       if (e.code === 'KeyF' && sabOpen) return e.preventDefault(), resume()
     }
   }
-  if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) toggleMute()
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (e.code === 'KeyT' && !e.repeat) flipVoice()
-  if (e.code === 'Tab' && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
-    // Tab opens the map, locked or not: if the mouse didn't come back when it last closed, Tab still works
+  if ((e.code === 'Tab' || e.code === 'KeyM') && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
+    // Tab or M opens the map, locked or not: if the mouse didn't come back when it last closed, it still works
     e.preventDefault()
     return e.repeat || (state?.vent !== undefined ? chooseVent() : openMap())
   }
