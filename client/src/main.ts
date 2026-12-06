@@ -955,6 +955,26 @@ let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
 const gaze = new THREE.Vector3()
+// The title screen: a slow crane shot over the map, high up where it looks its best, swinging a little either way. Round
+// a middle (x, z) at r metres and y up, from bearing a (radians, 0 = from the south), swinging by `swing` either way.
+const TITLE: Record<MapId, { x: number; z: number; r: number; y: number; a: number; swing: number }> = {
+  town: { x: 54, z: 42, r: 50, y: 24, a: -0.25, swing: 0.36 }, // over the rooftops to the cliffs and the falls
+  desert: { x: 32, z: 28, r: 47, y: 22, a: 1.97, swing: 0.4 }, // the pyramid, the camp and the Nile
+  jungle: { x: 40, z: 32, r: 43, y: 24, a: 0.48, swing: 0.35 }, // the canopy, the valley in its mist
+  moon: { x: 60, z: 40, r: 35, y: 24, a: 0, swing: 0.4 }, // the domes and the ship
+  cyberpunk: { x: 30, z: 35, r: 50, y: 22, a: 2.5, swing: 0.2 }, // across the rooftops (not far: the towers stand taller)
+}
+const menuEl = $('menu')
+function titleShot(t: number) {
+  const s = TITLE[mapId]
+  const a = s.a + s.swing * Math.sin(t / 26000)
+  const cx = s.x + Math.sin(a) * s.r
+  const cz = s.z + Math.cos(a) * s.r
+  camera.position.set(cx, s.y + Math.sin(t / 17000) * 1.2, cz)
+  // aimed a little left of the middle, so the map sits to the right of the title
+  const d = Math.hypot(s.x - cx, s.z - cz) || 1
+  camera.lookAt(s.x + ((s.z - cz) / d) * 12, 3, s.z - ((s.x - cx) / d) * 12)
+}
 renderer.setAnimationLoop(t => {
   // At most 60 frames a second: a 120 Hz screen would have us draw every frame twice as often, for twice the heat and
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
@@ -1017,7 +1037,7 @@ renderer.setAnimationLoop(t => {
 
   document.body.classList.toggle('docked', dock.active)
   document.body.classList.toggle('scoping', dock.scoping)
-  if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
+  if (!state || !menuEl.hidden) titleShot(t) // the title screen (and back on it after leaving a room)
   if (!cutscene) {
     arms.group.visible = !hiding && overlay.hidden === true && !dock.scoping
     arms.group.position.copy(camera.position)
