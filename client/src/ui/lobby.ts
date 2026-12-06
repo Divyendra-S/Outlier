@@ -307,10 +307,21 @@ function seat(needed: boolean, first: boolean) {
 // Voice & Speaker + device selection in the lobby.
 const speakerBtn = $<HTMLButtonElement>('speaker')
 const voiceBtn = $<HTMLButtonElement>('voice')
+const devWrap = $('dev-wrap')
+const devBtn = $<HTMLButtonElement>('dev-btn')
+const devPop = $('dev-pop')
 const micSel = $<HTMLSelectElement>('dev-mic')
 const outSel = $<HTMLSelectElement>('dev-out')
 const camSel = $<HTMLSelectElement>('dev-cam')
 const detectBtn = $<HTMLButtonElement>('dev-detect')
+const setDevOpen = (open: boolean) => {
+  devPop.hidden = !open
+  devBtn.ariaExpanded = String(open)
+  if (open) void refreshDevices()
+}
+devBtn.onclick = () => setDevOpen(Boolean(devPop.hidden))
+addEventListener('pointerdown', e => !devPop.hidden && !devWrap.contains(e.target as Node) && setDevOpen(false))
+addEventListener('keydown', e => e.code === 'Escape' && !devPop.hidden && (setDevOpen(false), devBtn.focus()))
 // An icon in the top bar: struck through when it's off, a green light when it's on
 const toggle = (b: HTMLButtonElement, name: string, on: boolean, key?: string) => {
   b.ariaPressed = String(on)
