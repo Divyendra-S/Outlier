@@ -16,11 +16,12 @@ export const socket: Socket<ServerToClient, ClientToServer> = io(serverUrl, { au
 // They're drawn a little in the past, between the two updates from the server either side of that moment: an even glide
 // at any frame rate, and through network jitter (updates bunching up, or one arriving late) too.
 const DELAY = 180 // ms behind the server: absorbs 3-4 ticks of jitter without feeling laggy
+const COAST_MS = 130 // ms max dead-reckoning coast when a player's PC or network stalls
 let clock: number | undefined // our clock minus the server's, smoothed against jitter
 type Snap = { t: number; x: number; z: number; yaw: number; air: number } // t: server time; air: m off the floor (a jump or a moon hop)
 // skin: the look drawn (c), pick: the one they chose; looks: each one built so far, kept to swap back in; look: the name and
 // colour on their tag.
-type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; drawTag: (lockColor?: string) => void; lockColor?: string; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
+type Avatar = { c: Character; skin: number; pick: number; looks: Map<number, Character>; tag: THREE.Sprite; drawTag: (lockColor?: string) => void; lockColor?: string; look: string; data: { id: string }; color: number; style: MapId; x: number; y: number; z: number; yaw: number; vx: number; vz: number; movedAt: number; ghost: boolean; phase: number; speed: number; seed: number; snaps: Snap[]; suit: boolean }
 // Outside on the Moon: a suit on, lunar gravity; and no air, so no footsteps.
 const vacuum = (style: MapId, x: number, z: number) => grid(MAPS[style]).at(Math.floor(x), Math.floor(z))?.zone === 'vacuum'
 const avatars = new Map<string, Avatar>()
@@ -99,7 +100,7 @@ export function syncAvatars(scene: THREE.Scene, players: PlayerInfo[], style: Ma
       c.group.add(built.tag)
       c.group.visible = false // until its first position arrives
       scene.add(c.group)
-      a = { c, skin, pick, looks: new Map([[skin, c]]), tag: built.tag, drawTag: built.draw, look: `${p.name}|${p.color}`, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
+      a = { c, skin, pick, looks: new Map([[skin, c]]), tag: built.tag, drawTag: built.draw, look: `${p.name}|${p.color}`, data, color: COLORS[p.color], style, x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, movedAt: 0, ghost: false, phase: 0, speed: 0, seed: Math.random() * 6, snaps: [], suit: false }
       avatars.set(p.id, a)
     }
     // A new tag when their name or colour changes (a saboteur's disguise)
@@ -211,7 +212,22 @@ socket.on('moves', (moves, at) => {
     if (!g.visible || !last || Math.hypot(x - last.x, z - last.z) > 6) {
       // appeared, or teleported (seated): there at once, not gliding over
       a.snaps = []
+      a.vx = a.vz = 0
+      a.movedAt = at
       g.position.set(x, (a.y = grid(MAPS[a.style]).h(x, z) ?? 0), z), g.rotation.set(0, yaw, 0), (g.visible = true)
+    } else {
+      const distMoved = Math.hypot(x - last.x, z - last.z)
+      const dtMove = (at - last.t) / 1000
+      if (distMoved > 1e-4 && dtMove > 0.01) {
+        const cap = SPEED * 1.6
+        const ivx = THREE.MathUtils.clamp((x - last.x) / dtMove, -cap, cap)
+        const ivz = THREE.MathUtils.clamp((z - last.z) / dtMove, -cap, cap)
+        a.vx += (ivx - a.vx) * 0.55
+        a.vz += (ivz - a.vz) * 0.55
+        a.movedAt = at
+      } else if (at - a.movedAt > COAST_MS) {
+        a.vx = a.vz = 0
+      }
     }
     a.snaps.push({ t: at, x, z, yaw, air })
     if (a.snaps.length > 30) a.snaps.shift()
@@ -233,7 +249,7 @@ export function veil(near?: { x: number; z: number }, r = 1.1) {
 }
 
 export function updateAvatars(dt: number, t: number) {
-  const k = 1 - Math.exp(-12 * dt)
+  const k = 1 - Math.exp(-8 * dt)
   const then = clock === undefined ? 0 : performance.now() - clock - DELAY // the server time to draw
   for (const a of avatars.values()) {
     const g = a.c.group
@@ -242,9 +258,17 @@ export function updateAvatars(dt: number, t: number) {
     const [A, B = A] = s
     if (!A) continue
     const f = THREE.MathUtils.clamp((then - A.t) / (B.t - A.t || 1), 0, 1) // holds the newest when updates run late
-    const tx = A.x + (B.x - A.x) * f
-    const tz = A.z + (B.z - A.z) * f
-    const glide = 1 - Math.exp(-12 * dt)
+    let tx = A.x + (B.x - A.x) * f
+    let tz = A.z + (B.z - A.z) * f
+    const stalled = (then > B.t || (A.x === B.x && A.z === B.z)) && (a.vx !== 0 || a.vz !== 0)
+    if (stalled && then - a.movedAt <= COAST_MS) {
+      const stall = Math.max(0, then - a.movedAt) / 1000
+      const ease = (1 - Math.exp(-5 * stall)) / 5
+      const cx = B.x + a.vx * ease
+      const cz = B.z + a.vz * ease
+      if (grid(MAPS[a.style]).at(Math.floor(cx), Math.floor(cz))) (tx = cx), (tz = cz)
+    }
+    const glide = 1 - Math.exp(-9 * dt)
     const dx = (tx - g.position.x) * glide
     const dz = (tz - g.position.z) * glide
     g.position.x += dx

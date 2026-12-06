@@ -166,7 +166,7 @@ export class Room {
   winner: RoomState['winner']
   settings: Settings = { ...DEFAULTS }
   private clueFrames: { at: number; moves: ClueMove[] }[] = []
-  private clueEvents: { at: number; x: number; z: number }[] = []
+  private clueEvents: { at: number; x: number; z: number; kind: 'kill' | 'vent' | 'fix' }[] = []
   private lastClueAt = 0
   clues: ClueClip[] = []
   duos: Duo[] = []
@@ -420,7 +420,7 @@ export class Room {
     }
     t.alive = false
     this.bodies.push({ id: t.id, x: t.x, z: t.z, color: t.color, skin: t.skin })
-    this.clueEvents.push({ at: now, x: t.x, z: t.z })
+    this.clueEvents.push({ at: now, x: t.x, z: t.z, kind: 'kill' })
     this.trails.set(t.id, { at: now, by: this.look(a).id })
     this.log('kill', { a: id, b: targetId, x: t.x, z: t.z, ...(a.disguise && { what: 'disguised' }) })
   }
@@ -454,7 +454,7 @@ export class Room {
     const dead = hit ? t : a
     Object.assign(dead, { alive: false, vent: undefined, disguise: undefined })
     this.bodies.push({ id: dead.id, x: dead.x, z: dead.z, color: dead.color, skin: dead.skin })
-    this.clueEvents.push({ at: now, x: dead.x, z: dead.z })
+    this.clueEvents.push({ at: now, x: dead.x, z: dead.z, kind: 'kill' })
     this.deaths.push({ id: dead.id, cause: hit ? 'shot' : 'misfire', by: hit ? id : targetId })
     this.log('shoot', { a: id, b: targetId, x: dead.x, z: dead.z, what: hit ? 'hit' : 'miss' })
   }
@@ -550,7 +550,7 @@ export class Room {
     if (this.radio) this.radio.tx = undefined
     this.record(now)
     this.recordClue(now, true)
-    this.clues = this.buildClues(now)
+    this.clues = this.buildClues(now, found)
     this.phase = 'meeting'
     this.meeting = { caller: id, body: found?.id, stage: 'discuss', endAt: now + this.settings.discuss * 1000, votes: new Map() }
     this.log('meeting', { a: id, b: found?.id })
@@ -655,7 +655,7 @@ export class Room {
     const from = p.vent === undefined ? undefined : this.m.vents[p.vent]
     if (!v || i === p.vent || (!from && this.dist(p, v) > RANGE)) return false
     Object.assign(p, { vent: i, x: v.x, z: v.z, past: [] })
-    this.clueEvents.push({ at: now, x: v.x, z: v.z })
+    this.clueEvents.push({ at: now, x: v.x, z: v.z, kind: 'vent' })
     p.print = undefined
     this.log('vent', { a: id, x: v.x, z: v.z, what: from ? 'hop' : 'in' })
     return true
@@ -690,7 +690,7 @@ export class Room {
 
   // Living players fix the active sabotage at its panel. Meltdown: both panels held at the same time.
   // Returns true if anything changed (fixed, or a panel grabbed or let go).
-  fix(id: string, panel: number | null): boolean {
+  fix(id: string, panel: number | null, now = Date.now()): boolean {
     const p = this.players.get(id)
     const f = Number.isInteger(panel) ? this.m.fixes[panel!] : undefined
     const letGo = this.holding.delete(id)
@@ -706,6 +706,7 @@ export class Room {
       b.done.add(panel!)
       if (b.done.size < this.m.fixes.filter(o => o.kind === 'flood').length) return true
     }
+    this.clueEvents.push({ at: now, x: f.x, z: f.z, kind: 'fix' })
     this.log('fix', { a: id, what: b.kind, room: b.room })
     this.broken = undefined
     this.holding.clear()
@@ -978,44 +979,70 @@ export class Room {
     this.lastClueAt = now
     const moves: ClueMove[] = [...this.players.values()]
       .filter(p => p.alive && p.vent === undefined)
-      .map(p => [this.look(p).color, p.x, p.z, p.yaw, p.air, p.suit ? 1 : 0])
+      .map(p => {
+        const l = this.look(p)
+        return [l.color, p.x, p.z, p.yaw, p.air, p.suit ? 1 : 0, l.skin ?? 0]
+      })
     this.clueFrames.push({ at: now, moves })
     const cutoff = now - CLUE_WINDOW_MS
     while (this.clueFrames.length && this.clueFrames[0].at < cutoff) this.clueFrames.shift()
     while (this.clueEvents.length && this.clueEvents[0].at < cutoff) this.clueEvents.shift()
   }
 
-  private buildClues(now: number): ClueClip[] {
+  private buildClues(now: number, body?: Body): ClueClip[] {
     if (this.clueFrames.length < 2 || !this.m.cams.length) return []
     const start = this.clueFrames[0].at
     const duration = Math.max(1000, now - start)
+    const g = grid(this.m)
+    const areaAt = (x: number, z: number) => g.at(Math.floor(x), Math.floor(z))
+    const sameZone = (camArea: ReturnType<typeof areaAt>, x: number, z: number) => {
+      const a = areaAt(x, z)
+      if (!camArea || !a || camArea === a) return true
+      if (!camArea.name || !a.name) return true
+      return camArea.name === a.name
+    }
+    const WEIGHT = { kill: 500, vent: 200, fix: 80 } as const
+    const PRIO = { kill: 4, vent: 2, fix: 1 } as const
     const scored = this.m.cams.map((c, cam) => {
+      const camArea = areaAt(c.lx, c.lz)
       let score = 0
       let hotAt = start + duration * 0.5
       let bestFrameScore = -1
+      let bestPrio = 0
       for (const f of this.clueFrames) {
-        const near = f.moves.filter(([, x, z]) => Math.hypot(x - c.lx, z - c.lz) <= CLUE_CAM_RADIUS).length
+        const near = f.moves.filter(([, x, z]) => Math.hypot(x - c.lx, z - c.lz) <= CLUE_CAM_RADIUS && sameZone(camArea, x, z)).length
         score += near
-        if (near > bestFrameScore) {
+        if (bestPrio === 0 && near > bestFrameScore) {
           bestFrameScore = near
           hotAt = f.at
         }
       }
-      for (const ev of this.clueEvents) {
-        if (Math.hypot(ev.x - c.lx, ev.z - c.lz) <= CLUE_CAM_RADIUS) {
-          score += 25
-          hotAt = ev.at
+      if (body && Math.hypot(body.x - c.lx, body.z - c.lz) <= CLUE_CAM_RADIUS && sameZone(camArea, body.x, body.z)) {
+        score += 300
+        if (3 > bestPrio) {
+          bestPrio = 3
+          hotAt = now
         }
       }
-      return { cam, score, hotAt }
+      for (const ev of this.clueEvents) {
+        if (Math.hypot(ev.x - c.lx, ev.z - c.lz) <= CLUE_CAM_RADIUS && sameZone(camArea, ev.x, ev.z)) {
+          score += WEIGHT[ev.kind]
+          const p = PRIO[ev.kind]
+          if (p >= bestPrio) {
+            bestPrio = p
+            hotAt = ev.at
+          }
+        }
+      }
+      return { cam, score, hotAt, hasCrime: bestPrio >= 2 }
     })
     scored.sort((a, b) => b.score - a.score)
     const picked = scored.filter(s => s.score > 0).slice(0, 2)
     if (!picked.length) picked.push(scored[0])
 
-    return picked.map(({ cam, hotAt }, idx) => {
+    return picked.map(({ cam, hotAt, hasCrime }, idx) => {
       const skips =
-        duration >= 8_000
+        hasCrime && duration >= 8_000
           ? (() => {
               const at = Math.round(Math.min(Math.max(hotAt - start - CLUE_SKIP_MS * 0.4, 2000), duration - CLUE_SKIP_MS - 1500))
               return [{ at, to: at + CLUE_SKIP_MS }]

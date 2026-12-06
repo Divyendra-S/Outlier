@@ -206,7 +206,7 @@ io.on('connection', socket => {
   })
 
   socket.on('leave', () => {
-    if (!room || me === room.hostId) return
+    if (!room) return // the host too: hosting passes to the next person (Room.leave)
     const r = room
     if (token) seats.delete(token)
     socket.leave(r.code)

@@ -41,38 +41,38 @@ export function drawVhsFrame(ctx: CanvasRenderingContext2D, source: CanvasImageS
   ctx.fillRect(0, 0, w, h)
 
   if (source && glitch < 0.95) {
-    // Night-mode CCTV color dilution: heavily desaturated, soft contrast, cool IR/slate cast
-    ctx.filter = 'saturate(0.1) contrast(1.06) brightness(0.95)'
-    const jitterX = glitch > 0.1 ? (Math.random() - 0.5) * 12 * glitch : 0
-    const jitterY = glitch > 0.2 ? (Math.random() - 0.5) * 5 * glitch : 0
+    // Color security-camera look: clear player colors with mild contrast/tint
+    ctx.filter = 'saturate(0.68) contrast(1.04) brightness(0.98)'
+    const jitterX = glitch > 0.15 ? (Math.random() - 0.5) * 10 * glitch : 0
+    const jitterY = glitch > 0.25 ? (Math.random() - 0.5) * 4 * glitch : 0
     ctx.drawImage(source, jitterX, jitterY, w, h)
     ctx.filter = 'none'
 
     // Horizontal tracking tears only during signal glitches / tape skips
-    const tears = glitch > 0.1 ? 5 : 0
+    const tears = glitch > 0.15 ? 4 : 0
     for (let i = 0; i < tears; i++) {
       const sy = Math.random() * (h - 10)
-      const sh = 3 + Math.random() * 12
-      const dx = (Math.random() - 0.5) * 22
+      const sh = 3 + Math.random() * 10
+      const dx = (Math.random() - 0.5) * 18
       ctx.drawImage(ctx.canvas, 0, sy, w, sh, dx, sy, w, sh)
     }
 
-    // Subtle cool night-mode CCTV tint
-    ctx.fillStyle = 'rgba(130, 165, 155, 0.09)'
+    // Very light CCTV tint
+    ctx.fillStyle = 'rgba(130, 165, 155, 0.04)'
     ctx.fillRect(0, 0, w, h)
   }
 
   // Soft scanlines
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.12)'
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.06)'
   for (let y = 0; y < h; y += 3) ctx.fillRect(0, y, w, 1)
 
   // Faint rolling tracking bar
   const barY = ((performance.now() * 0.03) % (h + 24)) - 12
-  ctx.fillStyle = `rgba(255, 255, 255, ${0.015 + glitch * 0.14})`
-  ctx.fillRect(0, barY, w, 5 + glitch * 10)
+  ctx.fillStyle = `rgba(255, 255, 255, ${0.01 + glitch * 0.1})`
+  ctx.fillRect(0, barY, w, 4 + glitch * 8)
 
-  // Very low sensor grain in normal mode; static snow burst during corrupted skips
-  refreshNoise(0.035 + glitch * 0.85)
+  // Light sensor grain in normal mode; static snow burst during corrupted skips
+  refreshNoise(0.012 + glitch * 0.45)
   ctx.imageSmoothingEnabled = false
   ctx.drawImage(noiseCanvas, 0, 0, w, h)
   ctx.imageSmoothingEnabled = true

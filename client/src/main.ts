@@ -1,4 +1,6 @@
-import '@fontsource-variable/big-shoulders-display/wght'
+import '@fontsource-variable/big-shoulders-display/wght' // narrow: map labels, countdowns and the consoles' screens
+import '@fontsource-variable/mona-sans/wdth.css' // the interface: what you read
+import '@fontsource-variable/saira/wdth.css' // headings, tabs, names and buttons: wide, squared capitals
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
@@ -15,7 +17,7 @@ import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, highlightTarget, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
-import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, toggleMute, uiClick, underground } from './sound'
+import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, uiClick, underground } from './sound'
 import { Dock } from './dock'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
@@ -354,7 +356,7 @@ const toggleFullscreen = () => {
 }
 fullBtn.hidden = !document.fullscreenEnabled
 fullBtn.onclick = toggleFullscreen
-document.addEventListener('fullscreenchange', () => (fullBtn.textContent = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)'))
+document.addEventListener('fullscreenchange', () => (fullBtn.title = fullBtn.ariaLabel = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)')) // an icon: the words are its tooltip
 addEventListener('keydown', e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (e.code === 'KeyL' || e.code === 'F11') (e.preventDefault(), toggleFullscreen())
@@ -875,7 +877,7 @@ addEventListener('keydown', e => {
     // the big map, the mouse free: Tab or Esc closes it; in a vent, V climbs out (and closing it, you're still in the vent)
     if (e.code === 'KeyV' && choosing()) socket.emit('vent', null)
     // (a held Tab repeats: only the press counts, or the map flaps open and shut and Chrome stops giving the mouse back)
-    if (e.code === 'Tab' || e.code === 'Escape') e.preventDefault(), e.repeat || doneChoosing()
+    if (e.code === 'Tab' || e.code === 'KeyM' || e.code === 'Escape') e.preventDefault(), e.repeat || doneChoosing()
     return
   }
   if (e.code === 'Escape' && !e.repeat && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
@@ -888,15 +890,14 @@ addEventListener('keydown', e => {
       if (e.code === 'KeyF' && sabOpen) return e.preventDefault(), resume()
     }
   }
-  if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
-  if (e.target instanceof HTMLInputElement) return
-  if (e.code === 'Tab' && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
-    // Tab opens the map, locked or not: if the mouse didn't come back when it last closed, Tab still works
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  if (e.code === 'KeyT' && !e.repeat) flipVoice()
+  if ((e.code === 'Tab' || e.code === 'KeyM') && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
+    // Tab or M opens the map, locked or not: if the mouse didn't come back when it last closed, it still works
     e.preventDefault()
     return e.repeat || (state?.vent !== undefined ? chooseVent() : openMap())
   }
   if (!player.controls.isLocked) return
-  if (e.code === 'KeyT') flipVoice()
   if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
     if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
     else if (state.radio.stage === 2 && !state.radio.deaf) openRadioTuner(state.radio.freq ?? [])
@@ -954,11 +955,32 @@ let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
 const gaze = new THREE.Vector3()
+// The title screen: a slow crane shot over the map, high up where it looks its best, swinging a little either way. Round
+// a middle (x, z) at r metres and y up, from bearing a (radians, 0 = from the south), swinging by `swing` either way.
+const TITLE: Record<MapId, { x: number; z: number; r: number; y: number; a: number; swing: number }> = {
+  town: { x: 54, z: 42, r: 50, y: 24, a: -0.25, swing: 0.36 }, // over the rooftops to the cliffs and the falls
+  desert: { x: 32, z: 28, r: 47, y: 22, a: 1.97, swing: 0.4 }, // the pyramid, the camp and the Nile
+  jungle: { x: 40, z: 32, r: 43, y: 24, a: 0.48, swing: 0.35 }, // the canopy, the valley in its mist
+  moon: { x: 60, z: 40, r: 35, y: 24, a: 0, swing: 0.4 }, // the domes and the ship
+  cyberpunk: { x: 30, z: 35, r: 50, y: 22, a: 2.5, swing: 0.2 }, // across the rooftops (not far: the towers stand taller)
+}
+const menuEl = $('menu')
+function titleShot(t: number) {
+  const s = TITLE[mapId]
+  const a = s.a + s.swing * Math.sin(t / 26000)
+  const cx = s.x + Math.sin(a) * s.r
+  const cz = s.z + Math.cos(a) * s.r
+  camera.position.set(cx, s.y + Math.sin(t / 17000) * 1.2, cz)
+  // aimed a little left of the middle, so the map sits to the right of the title
+  const d = Math.hypot(s.x - cx, s.z - cz) || 1
+  camera.lookAt(s.x + ((s.z - cz) / d) * 12, 3, s.z - ((s.x - cx) / d) * 12)
+}
 renderer.setAnimationLoop(t => {
   // At most 60 frames a second: a 120 Hz screen would have us draw every frame twice as often, for twice the heat and
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
-  if (last && t - last < (!overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting' ? 30 : gfx.fps === 'low' ? 30 : 10)) return
-  if (last) quality.tick(t - last)
+  const menus = !overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting'
+  if (last && t - last < (menus ? 30 : gfx.fps === 'low' ? 30 : 10)) return
+  if (last && !menus) quality.tick(t - last) // in the menus frames are held to 30 a second: that's not the game running slow
   if (last && state?.phase === 'playing' && overlay.hidden) levels.tick(t - last)
   finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
@@ -1016,7 +1038,7 @@ renderer.setAnimationLoop(t => {
 
   document.body.classList.toggle('docked', dock.active)
   document.body.classList.toggle('scoping', dock.scoping)
-  if (!state) camera.rotation.set(0.12, t / 40000, 0, 'YXZ') // title screen: a slow look round the map
+  if (!state || !menuEl.hidden) titleShot(t) // the title screen (and back on it after leaving a room)
   if (!cutscene) {
     arms.group.visible = !hiding && overlay.hidden === true && !dock.scoping
     arms.group.position.copy(camera.position)
