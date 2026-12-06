@@ -44,6 +44,26 @@
       body[data-map='moon'] { --accent: #b4ccff; }
       body[data-map='desert'] { --accent: #e8b860; }
       body[data-map='town'] { --accent: #e8c070; }
+      /* The cursors: a lit ice-blue dart with a glow and a thin echo of its outline; over anything you can press, ice-blue
+         brackets lock on round a square, and close in as you press; a crosshair on the big map. Drawn by the browser,
+         not by us: nothing runs per frame. Sharp on Retina where image-set is understood for cursors. */
+      :root {
+        --cur: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='.6' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23cfd3d8'/%3E%3C/linearGradient%3E%3ClinearGradient id='i' x1='0' y1='0' x2='.6' y2='1'%3E%3Cstop offset='0' stop-color='%23d6ecff'/%3E%3Cstop offset='1' stop-color='%237fb3e0'/%3E%3C/linearGradient%3E%3Cfilter id='s' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='.6' dy='1.4' stdDeviation='1.1' flood-color='%23000' flood-opacity='.55'/%3E%3C/filter%3E%3Cfilter id='glow' x='-40%25' y='-40%25' width='180%25' height='180%25'%3E%3CfeDropShadow dx='0' dy='0' stdDeviation='1.3' flood-color='%239fcbef' flood-opacity='.75'/%3E%3C/filter%3E%3C/defs%3E%3Cpath d='M4 3L20.5 13.8L11.8 15.2L8.2 23.6Z' fill='none' stroke='%23f3f0e8' stroke-opacity='.7' stroke-width='.9' transform='translate(2.2 2.2)'/%3E%3Cg filter='url(%23glow)'%3E%3Cpath d='M4 3L20.5 13.8L11.8 15.2L8.2 23.6Z' fill='url(%23i)' stroke='%230b0b0a' stroke-opacity='.85' stroke-width='1' stroke-linejoin='miter' stroke-miterlimit='10'/%3E%3C/g%3E%3C/svg%3E") 4 3, default;
+        --cur-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M5 10V5h5M22 5h5v5M27 22v5h-5M10 27H5v-5' fill='none' stroke-linecap='square' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4.5'/%3E%3Cpath d='M5 10V5h5M22 5h5v5M27 22v5h-5M10 27H5v-5' fill='none' stroke-linecap='square' stroke='%239fcbef' stroke-width='2'/%3E%3Crect x='12.4' y='12.4' width='7.2' height='7.2' fill='%230b0b0a' fill-opacity='.6'/%3E%3Crect x='13.4' y='13.4' width='5.2' height='5.2' fill='%239fcbef'/%3E%3C/svg%3E") 16 16, pointer;
+        --cur-press: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M8 13V8h5M19 8h5v5M24 19v5h-5M13 24H8v-5' fill='none' stroke-linecap='square' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4.75'/%3E%3Cpath d='M8 13V8h5M19 8h5v5M24 19v5h-5M13 24H8v-5' fill='none' stroke-linecap='square' stroke='%239fcbef' stroke-width='2.25'/%3E%3Crect x='12.1' y='12.1' width='7.8' height='7.8' fill='%230b0b0a' fill-opacity='.6'/%3E%3Crect x='13.1' y='13.1' width='5.8' height='5.8' fill='%239fcbef'/%3E%3C/svg%3E") 16 16, pointer;
+        --cur-aim: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' fill='none' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' fill='none' stroke='%23f3f0e8' stroke-width='1.75'/%3E%3Crect x='14.5' y='14.5' width='3' height='3' fill='%23f3f0e8' stroke='%230b0b0a' stroke-opacity='.6'/%3E%3C/svg%3E") 16 16, crosshair;
+      }
+      @supports (cursor: image-set(url('data:image/svg+xml,a') 1x) 0 0, auto) {
+        :root {
+          --cur: image-set(url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='.6' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23cfd3d8'/%3E%3C/linearGradient%3E%3ClinearGradient id='i' x1='0' y1='0' x2='.6' y2='1'%3E%3Cstop offset='0' stop-color='%23d6ecff'/%3E%3Cstop offset='1' stop-color='%237fb3e0'/%3E%3C/linearGradient%3E%3Cfilter id='s' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='.6' dy='1.4' stdDeviation='1.1' flood-color='%23000' flood-opacity='.55'/%3E%3C/filter%3E%3Cfilter id='glow' x='-40%25' y='-40%25' width='180%25' height='180%25'%3E%3CfeDropShadow dx='0' dy='0' stdDeviation='1.3' flood-color='%239fcbef' flood-opacity='.75'/%3E%3C/filter%3E%3C/defs%3E%3Cpath d='M4 3L20.5 13.8L11.8 15.2L8.2 23.6Z' fill='none' stroke='%23f3f0e8' stroke-opacity='.7' stroke-width='.9' transform='translate(2.2 2.2)'/%3E%3Cg filter='url(%23glow)'%3E%3Cpath d='M4 3L20.5 13.8L11.8 15.2L8.2 23.6Z' fill='url(%23i)' stroke='%230b0b0a' stroke-opacity='.85' stroke-width='1' stroke-linejoin='miter' stroke-miterlimit='10'/%3E%3C/g%3E%3C/svg%3E") 1x, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='.6' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23cfd3d8'/%3E%3C/linearGradient%3E%3ClinearGradient id='i' x1='0' y1='0' x2='.6' y2='1'%3E%3Cstop offset='0' stop-color='%23d6ecff'/%3E%3Cstop offset='1' stop-color='%237fb3e0'/%3E%3C/linearGradient%3E%3Cfilter id='s' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeDropShadow dx='.6' dy='1.4' stdDeviation='1.1' flood-color='%23000' flood-opacity='.55'/%3E%3C/filter%3E%3Cfilter id='glow' x='-40%25' y='-40%25' width='180%25' height='180%25'%3E%3CfeDropShadow dx='0' dy='0' stdDeviation='1.3' flood-color='%239fcbef' flood-opacity='.75'/%3E%3C/filter%3E%3C/defs%3E%3Cpath d='M4 3L20.5 13.8L11.8 15.2L8.2 23.6Z' fill='none' stroke='%23f3f0e8' stroke-opacity='.7' stroke-width='.9' transform='translate(2.2 2.2)'/%3E%3Cg filter='url(%23glow)'%3E%3Cpath d='M4 3L20.5 13.8L11.8 15.2L8.2 23.6Z' fill='url(%23i)' stroke='%230b0b0a' stroke-opacity='.85' stroke-width='1' stroke-linejoin='miter' stroke-miterlimit='10'/%3E%3C/g%3E%3C/svg%3E") 2x) 4 3, default;
+          --cur-on: image-set(url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M5 10V5h5M22 5h5v5M27 22v5h-5M10 27H5v-5' fill='none' stroke-linecap='square' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4.5'/%3E%3Cpath d='M5 10V5h5M22 5h5v5M27 22v5h-5M10 27H5v-5' fill='none' stroke-linecap='square' stroke='%239fcbef' stroke-width='2'/%3E%3Crect x='12.4' y='12.4' width='7.2' height='7.2' fill='%230b0b0a' fill-opacity='.6'/%3E%3Crect x='13.4' y='13.4' width='5.2' height='5.2' fill='%239fcbef'/%3E%3C/svg%3E") 1x, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 32 32'%3E%3Cpath d='M5 10V5h5M22 5h5v5M27 22v5h-5M10 27H5v-5' fill='none' stroke-linecap='square' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4.5'/%3E%3Cpath d='M5 10V5h5M22 5h5v5M27 22v5h-5M10 27H5v-5' fill='none' stroke-linecap='square' stroke='%239fcbef' stroke-width='2'/%3E%3Crect x='12.4' y='12.4' width='7.2' height='7.2' fill='%230b0b0a' fill-opacity='.6'/%3E%3Crect x='13.4' y='13.4' width='5.2' height='5.2' fill='%239fcbef'/%3E%3C/svg%3E") 2x) 16 16, pointer;
+          --cur-press: image-set(url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M8 13V8h5M19 8h5v5M24 19v5h-5M13 24H8v-5' fill='none' stroke-linecap='square' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4.75'/%3E%3Cpath d='M8 13V8h5M19 8h5v5M24 19v5h-5M13 24H8v-5' fill='none' stroke-linecap='square' stroke='%239fcbef' stroke-width='2.25'/%3E%3Crect x='12.1' y='12.1' width='7.8' height='7.8' fill='%230b0b0a' fill-opacity='.6'/%3E%3Crect x='13.1' y='13.1' width='5.8' height='5.8' fill='%239fcbef'/%3E%3C/svg%3E") 1x, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 32 32'%3E%3Cpath d='M8 13V8h5M19 8h5v5M24 19v5h-5M13 24H8v-5' fill='none' stroke-linecap='square' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4.75'/%3E%3Cpath d='M8 13V8h5M19 8h5v5M24 19v5h-5M13 24H8v-5' fill='none' stroke-linecap='square' stroke='%239fcbef' stroke-width='2.25'/%3E%3Crect x='12.1' y='12.1' width='7.8' height='7.8' fill='%230b0b0a' fill-opacity='.6'/%3E%3Crect x='13.1' y='13.1' width='5.8' height='5.8' fill='%239fcbef'/%3E%3C/svg%3E") 2x) 16 16, pointer;
+          --cur-aim: image-set(url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' fill='none' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' fill='none' stroke='%23f3f0e8' stroke-width='1.75'/%3E%3Crect x='14.5' y='14.5' width='3' height='3' fill='%23f3f0e8' stroke='%230b0b0a' stroke-opacity='.6'/%3E%3C/svg%3E") 1x, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 32 32'%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' fill='none' stroke='%230b0b0a' stroke-opacity='.6' stroke-width='4'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' fill='none' stroke='%23f3f0e8' stroke-width='1.75'/%3E%3Crect x='14.5' y='14.5' width='3' height='3' fill='%23f3f0e8' stroke='%230b0b0a' stroke-opacity='.6'/%3E%3C/svg%3E") 2x) 16 16, crosshair;
+        }
+      }
+      html { cursor: var(--cur); }
+      a, select { cursor: var(--cur-on); }
+      :is(button, a, input[type='range'], .switch):active:not(:disabled) { cursor: var(--cur-press); }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); font: 14.5px/1.45 var(--sans); letter-spacing: 0.004em; font-variant-numeric: tabular-nums; color: var(--text); -webkit-font-smoothing: antialiased; }
       canvas { display: block; }
       [hidden] { display: none !important; }
@@ -55,9 +75,9 @@
 
       /* Controls */
       input, button { font: inherit; letter-spacing: inherit; color: inherit; }
-      button { padding: 9px 14px; border: 1px solid var(--rule-2); border-radius: 0; background: none; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s; }
+      button { padding: 9px 14px; border: 1px solid var(--rule-2); border-radius: 0; background: none; cursor: var(--cur-on); transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s; }
       button:hover:not(:disabled) { border-color: var(--ink); background: #f3f0e80d; }
-      button:disabled { opacity: 0.4; cursor: default; }
+      button:disabled { opacity: 0.4; cursor: var(--cur); }
       :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
       input { padding: 10px 12px; border: 1px solid var(--rule-2); border-radius: 0; background: #0b0b0a80; transition: border-color 0.15s, background 0.15s; }
       input:not([type='range'], [type='checkbox']):focus { outline: none; border-color: var(--ink); }
@@ -303,18 +323,18 @@
       .view[data-view='settings'] .btn { justify-self: start; }
       .set { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 12px; padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 14px; color: var(--text); }
       .set b { font: 500 11.5px var(--mono); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); }
-      .set input[type='range'] { --p: 50%; grid-column: 1 / -1; appearance: none; height: 14px; margin: 0; padding: 0; border: 0; border-radius: 0; background: linear-gradient(90deg, var(--signal) var(--p), var(--rule-2) var(--p)) center / 100% 2px no-repeat; cursor: pointer; }
+      .set input[type='range'] { --p: 50%; grid-column: 1 / -1; appearance: none; height: 14px; margin: 0; padding: 0; border: 0; border-radius: 0; background: linear-gradient(90deg, var(--signal) var(--p), var(--rule-2) var(--p)) center / 100% 2px no-repeat; cursor: var(--cur-on); }
       .set input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 0; background: var(--signal); box-shadow: 0 0 0 3px var(--bg); }
       .set input::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 0; background: var(--signal); }
-      .set input:disabled { cursor: default; }
+      .set input:disabled { cursor: var(--cur); }
       .set input:disabled::-webkit-slider-thumb { background: var(--dim); }
       /* On or off: a switch */
-      .set.bool { grid-template-columns: minmax(0, 1fr) auto auto; cursor: pointer; }
+      .set.bool { grid-template-columns: minmax(0, 1fr) auto auto; cursor: var(--cur-on); }
       .set.bool b { min-width: 2.4em; text-align: right; }
-      .switch { appearance: none; box-sizing: border-box; width: 40px; height: 20px; margin: 0; padding: 0; border: 1px solid var(--rule-2); border-radius: 0; background: linear-gradient(var(--dim), var(--dim)) 2px 50% / 14px 14px no-repeat; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+      .switch { appearance: none; box-sizing: border-box; width: 40px; height: 20px; margin: 0; padding: 0; border: 1px solid var(--rule-2); border-radius: 0; background: linear-gradient(var(--dim), var(--dim)) 2px 50% / 14px 14px no-repeat; cursor: var(--cur-on); transition: background 0.15s, border-color 0.15s; }
       .switch:checked { border-color: var(--signal); background: linear-gradient(var(--on-signal), var(--on-signal)) calc(100% - 2px) 50% / 14px 14px no-repeat, var(--signal); }
-      .switch:disabled { opacity: 0.45; cursor: default; }
-      .set.bool:has(.switch:disabled) { cursor: default; }
+      .switch:disabled { opacity: 0.45; cursor: var(--cur); }
+      .set.bool:has(.switch:disabled) { cursor: var(--cur); }
       .devices { display: grid; gap: 8px; }
       .devices label { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 10px; font: 500 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
       .devices .pick, .devices .pick > button { width: 100%; max-width: none; }
@@ -488,8 +508,8 @@
       #map.big .cmp { font-size: 14px; }
       #map.venting .vent { opacity: 1; }
       #map.big { pointer-events: auto; } /* the mouse is free over it: click to mark a spot (in a vent: a room to go there) */
-      #map.big svg { cursor: crosshair; }
-      #map.big.venting svg { cursor: pointer; }
+      #map.big svg { cursor: var(--cur-aim); }
+      #map.big.venting svg { cursor: var(--cur-on); }
       #map .flag circle { fill: var(--ok); stroke: #05070b; stroke-width: 0.35px; }
       #map .flag .ring { fill: #3ddc8433; stroke: var(--ok); stroke-width: 0.45px; }
       #map .pick line { stroke: var(--bad); stroke-width: 0.3px; }
@@ -638,7 +658,7 @@
       .gfx-row .label { margin: 0; display: flex; justify-content: space-between; align-items: baseline; color: var(--dim); }
       .gfx-row .label small { font: 400 12px var(--sans); color: var(--faint); text-transform: none; letter-spacing: 0; }
       .gfx-seg { display: flex; gap: 0; flex-wrap: wrap; padding: 0; border: 1px solid var(--rule-2); border-radius: 0; background: none; }
-      .gfx-seg button { flex: 1; min-width: 58px; padding: 9px 10px; background: none; border: 0; border-right: 1px solid var(--rule); color: var(--text); font: 500 13px var(--sans); cursor: pointer; border-radius: 0; }
+      .gfx-seg button { flex: 1; min-width: 58px; padding: 9px 10px; background: none; border: 0; border-right: 1px solid var(--rule); color: var(--text); font: 500 13px var(--sans); cursor: var(--cur-on); border-radius: 0; }
       .gfx-seg button:last-child { border-right: 0; }
       .gfx-seg button:hover:not(:disabled) { color: var(--ink); background: #f3f0e80d; }
       .gfx-seg button.on, .gfx-seg button.on:hover:not(:disabled) { background: var(--signal); color: var(--on-signal); }
