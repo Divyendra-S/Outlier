@@ -1,9 +1,9 @@
 import { COLORS, type ClueClip, type RoomState } from '../../../shared/types'
 import { socket } from '../net'
 import { drawVhsFrame } from '../vhs'
-import { camOn, getLocalVideo, getRemoteVideo, micBadge, toggleCam, updateMicBadges } from '../voice'
+import { camOn, getLocalVideo, getRemoteVideo, micBadge, toggleCam, updateMicBadges, voiceOn } from '../voice'
 import { splash } from './hud'
-import { hex } from './lobby'
+import { flipVoice, hex } from './lobby'
 
 // Meeting panel: who called it, the stage timer, vote cards, VHS webcam feeds, clue tape launcher, chat.
 const $ = (id: string) => document.getElementById(id)!
@@ -11,6 +11,7 @@ const box = $('meeting')
 const log = $('m-log')
 const skip = $('m-skip') as HTMLButtonElement
 const input = $('m-input') as HTMLInputElement
+const micBtn = $('m-mic') as HTMLButtonElement
 const camBtn = $('m-cam') as HTMLButtonElement
 const cluesBtn = $('m-clues') as HTMLButtonElement
 export const EJECT_MS = 5000 // the end of the result stage is the ejection screen
@@ -46,12 +47,21 @@ camBtn.onclick = async () => {
     camBtn.textContent = 'VHS Cam: Blocked'
   } finally {
     camBtn.disabled = false
-    syncCamBtn()
+    syncMicBtn()
+  syncCamBtn()
   }
 }
 
 cluesBtn.onclick = () => {
   if (room?.clues?.length) openCluesCb?.(room.clues)
+}
+
+micBtn.onclick = () => void flipVoice()
+
+function syncMicBtn() {
+  const on = voiceOn()
+  micBtn.textContent = on ? 'Mic: On (T)' : 'Mic: Off (T)'
+  micBtn.classList.toggle('on', on)
 }
 
 function syncCamBtn() {
@@ -131,6 +141,7 @@ export function renderMeeting(r: RoomState) {
     feedCanvases.clear()
     return
   }
+  syncMicBtn()
   syncCamBtn()
   cluesBtn.hidden = !r.clues?.length
   cluesBtn.textContent = `CCTV Clues (${r.clues?.length ?? 0})`

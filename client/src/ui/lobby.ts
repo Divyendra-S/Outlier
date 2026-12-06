@@ -133,7 +133,13 @@ camSel.onchange = () => void setDevices({ camId: camSel.value })
 navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices())
 export const flipVoice = () =>
   toggleVoice().then(
-    () => ((voiceBtn.textContent = voiceOn() ? 'Mic: On (T)' : 'Mic: Off (T)'), void refreshDevices()),
+    () => {
+      const on = voiceOn()
+      voiceBtn.textContent = on ? 'Mic: On (T)' : 'Mic: Off (T)'
+      const mMic = document.getElementById('m-mic')
+      if (mMic) (mMic.textContent = voiceBtn.textContent), mMic.classList.toggle('on', on)
+      void refreshDevices()
+    },
     () => splash('NO MIC', 'Voice needs microphone access, and the https link (or localhost)', 'sab', 3500),
   )
 voiceBtn.onclick = flipVoice

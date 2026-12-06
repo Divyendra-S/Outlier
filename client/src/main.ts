@@ -888,15 +888,15 @@ addEventListener('keydown', e => {
       if (e.code === 'KeyF' && sabOpen) return e.preventDefault(), resume()
     }
   }
-  if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement)) toggleMute()
-  if (e.target instanceof HTMLInputElement) return
+  if (e.code === 'KeyM' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) toggleMute()
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+  if (e.code === 'KeyT' && !e.repeat) flipVoice()
   if (e.code === 'Tab' && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
     // Tab opens the map, locked or not: if the mouse didn't come back when it last closed, Tab still works
     e.preventDefault()
     return e.repeat || (state?.vent !== undefined ? chooseVent() : openMap())
   }
   if (!player.controls.isLocked) return
-  if (e.code === 'KeyT') flipVoice()
   if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
     if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
     else if (state.radio.stage === 2 && !state.radio.deaf) openRadioTuner(state.radio.freq ?? [])
