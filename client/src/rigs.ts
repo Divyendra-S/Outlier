@@ -61,8 +61,8 @@ const PAL: Record<MapId, Pal> = {
   town: { body: 0x6e5a3c, face: 0x2a2116, trim: 0x4a7a5a, glow: 0xffc070, bg: '#16130c', ink: '#f4e0b0', warn: '#ff9a40', ok: '#a8e070', bad: '#ff5a3d', dim: '#7a6a48' },
   desert: { body: 0x8a6a44, face: 0x2a2016, trim: 0xe8b860, glow: 0xffc060, bg: '#1a1209', ink: '#ffe0a0', warn: '#ff9a40', ok: '#b8e36a', bad: '#ff5a3d', dim: '#7a6034' },
 }
-const FONT = '"IBM Plex Mono", ui-monospace, monospace'
-const DISPLAY = '"Big Shoulders Display Variable", "IBM Plex Mono", sans-serif'
+const FONT = '"Saira Variable", Arial, sans-serif' // the interface's face, on the screens in the world too
+const DISPLAY = FONT
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 

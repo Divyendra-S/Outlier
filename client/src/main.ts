@@ -35,6 +35,7 @@ import { buildWorld, dispose, type World } from './world/world'
 import { hash, useRenderer } from './world/kit'
 import { launch, type Launch } from './world/launch'
 import { bootPrints } from './world/prints'
+void document.fonts?.load('600 16px "Saira Variable"') // fetch it now: the world's screens and name tags are drawn on canvases, which don't wait for it
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 

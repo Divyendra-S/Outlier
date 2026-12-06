@@ -53,7 +53,7 @@ function nameTag(text: string, color: number, data: object) {
   const canvas = Object.assign(document.createElement('canvas'), { width: 512, height: 96 })
   const g = canvas.getContext('2d')!
   const name = text.length > 16 ? text.slice(0, 15) + '…' : text
-  g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
+  g.font = '600 40px "Saira Variable", Arial, sans-serif'
   const w = Math.min(500, g.measureText(name).width + 56)
   const x = (512 - w) / 2
   const r = (color >> 16) & 255, gr = (color >> 8) & 255, b = color & 255
@@ -74,7 +74,7 @@ function nameTag(text: string, color: number, data: object) {
     g.lineWidth = lockColor ? 7 : 3
     g.stroke()
     g.fillStyle = ink
-    g.font = '600 40px "IBM Plex Mono", ui-monospace, monospace'
+    g.font = '600 40px "Saira Variable", Arial, sans-serif'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.fillText(name, 256, 50)

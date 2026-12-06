@@ -85,7 +85,7 @@ export function drawVhsFrame(ctx: CanvasRenderingContext2D, source: CanvasImageS
   ctx.fillRect(0, 0, w, h)
 
   if (opts.stamp) {
-    ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace'
+    ctx.font = '600 10px "Saira Variable", Arial, sans-serif'
     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)'
     ctx.fillRect(6, h - 19, ctx.measureText(opts.stamp).width + 8, 14)
     ctx.fillStyle = '#dcdad2'
