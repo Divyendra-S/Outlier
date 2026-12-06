@@ -153,6 +153,8 @@ fetched when someone in the room picks one, its shader warmed when it arrives (`
 300k triangles and 2048 px maps and were cut to 12–30k and 1024 px; keep any new one that light. A figure's skin is
 never raycast (an invisible capsule stands in), and its walk is its own clip, set from the stride, one `mixer.update(0)`
 a frame.
+The ninja's lobby pictures are painted from the figure itself, in each colour, once when it arrives (`paint()` in
+`figures.ts`), by a small renderer of their own that's thrown away after: never by the game's renderer.
 
 ### The helicopter
 

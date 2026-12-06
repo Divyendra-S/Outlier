@@ -157,9 +157,9 @@
       .room .label { line-height: 1.35; }
       #room-code { font: 800 36px/1 var(--head); font-stretch: 112%; letter-spacing: 0.14em; color: var(--ink); }
       #players { align-self: center; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
-      .banner { --c: #3c4454; position: relative; display: grid; grid-template-rows: minmax(0, 1fr); height: clamp(210px, 34vh, 340px); overflow: hidden; background: #0b0e16; clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%); }
+      .banner { --c: #3c4454; position: relative; display: grid; grid-template-rows: minmax(0, 1fr); height: clamp(210px, 34vh, 340px); overflow: hidden; background: linear-gradient(0deg, transparent 16%, color-mix(in srgb, var(--c) 30%, transparent) 42%, transparent 70%), #0b0e16; clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%); }
       .banner::before { content: ''; position: absolute; inset: 0 0 auto; z-index: 2; height: 4px; background: var(--c); }
-      .banner::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, #05070b 0%, #05070bd9 16%, color-mix(in srgb, var(--c) 30%, transparent) 42%, transparent 70%); }
+      .banner::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(0deg, #05070b 0%, #05070bd9 16%, transparent 38%); } /* their colour is behind them (the card's background), the dark at the foot over them for the name */
       .banner img { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 30%; }
       .banner .plate { grid-area: 1 / 1; align-self: end; position: relative; z-index: 1; display: grid; gap: 5px; padding: 0 12px 14px; }
       .banner { container-type: inline-size; }
@@ -180,6 +180,17 @@
       .banner.open button:hover { background: #ffffff0d; color: var(--ink); }
       .banner.need::before { background: var(--signal); }
       .banner.need button { color: #b9a8ffcc; }
+      /* A copied link: a violet slab that drops in at the foot of the screen, a shine across it, and goes */
+      #toast { position: fixed; left: 50%; bottom: 56px; z-index: 50; display: flex; align-items: center; gap: 14px; padding: 13px 30px 13px 18px; overflow: hidden; background: var(--signal); clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%); transform: translateX(-50%); pointer-events: none; }
+      #toast i { display: grid; place-items: center; width: 30px; height: 30px; background: #0a0d12; color: var(--ok); clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+      #toast i svg { width: 18px; height: 18px; }
+      #toast b { display: block; font: 800 17px/1 var(--head); font-stretch: 112%; letter-spacing: 0.02em; text-transform: uppercase; color: #fff; }
+      #toast small { display: block; margin-top: 4px; font: 650 10px/1 var(--sans); font-stretch: 112%; letter-spacing: 0.16em; text-transform: uppercase; color: #ffffffcc; }
+      #toast::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, #ffffff59 50%, transparent 70%); transform: translateX(-100%); }
+      #toast.out { opacity: 0; transform: translateX(-50%) translateY(12px); transition: opacity 0.25s, transform 0.25s; }
+      @keyframes slam { 0% { opacity: 0; transform: translateX(-50%) translateY(28px) scale(0.85); } 60% { opacity: 1; transform: translateX(-50%) translateY(-4px) scale(1.05); } }
+      @keyframes shine { to { transform: translateX(100%); } }
+      @media (prefers-reduced-motion: no-preference) { #toast:not(.out) { animation: slam 0.4s var(--ease) both; } #toast:not(.out)::after { animation: shine 0.7s 0.25s ease-in-out both; } }
 
       /* The keys that matter, under the crew; the rest a click (or ?) away */
       .hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 12.5px; color: var(--text); }
@@ -994,6 +1005,7 @@
       </div>
     </div>
     <div id="splash" hidden></div>
+    <div id="toast" role="status" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

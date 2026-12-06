@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js'
 import type { MapId } from '../../shared/maps'
-import { SKINS } from '../../shared/types'
+import { COLORS, SKINS } from '../../shared/types'
 import { character, holder, rim, shadowBlob, sky, type Character } from './character'
 
 // Who else you can be (picked in the lobby, SKINS in shared/types.ts): Grab3D's figures in people/ (LICENSE.txt), all
@@ -54,6 +54,7 @@ export function want(skin = 0) {
       if (DYED.has(skin)) gltf.scene.traverse(o => (o as THREE.SkinnedMesh).isSkinnedMesh && parts((o as THREE.SkinnedMesh).geometry))
       templates.set(skin, { scene: gltf.scene, mat, walk, run, still: [walk.clone(), walk.clone()] })
       ready(skin)
+      if (DYED.has(skin)) void paint(skin)
     },
     err => (loading.delete(skin), console.warn(`figure ${SKINS[skin]}:`, err)),
   )
@@ -207,6 +208,51 @@ function figure(t: Template, skin: number, color: number, data: object): Charact
     suited: (_on: boolean) => {},
     dead: () => void (blob.visible = false),
   }
+}
+
+// The lobby's pictures of a dyed figure, one in each colour (and a grey one for a bot, who has none yet): the pictures in
+// people/ show it undyed. Painted once, when it arrives, in a renderer of their own that's thrown away after.
+const painted = new Map<string, string>()
+let repaint: () => void = () => {}
+export const onPortraits = (f: () => void) => void (repaint = f)
+export const portraitOf = (skin: number, color?: number) => painted.get(`${skin} ${color ?? -1}`)
+async function paint(skin: number) {
+  const W = 480, H = 640 // twice the pictures in people/, framed as they are
+  const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true, alpha: true })
+  renderer.setSize(W, H, false)
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.setClearColor(0x000000, 0) // clear: the card's colour shows through behind them
+  const scene = new THREE.Scene()
+  const key = new THREE.DirectionalLight(0xfff4e8, 2.6)
+  key.position.set(-1.6, 3, -3) // in front of them, up to the left
+  const back = new THREE.DirectionalLight(0x9277ff, 1.6)
+  back.position.set(2, 2.5, 3)
+  scene.add(new THREE.HemisphereLight(0xc8d4ff, 0x1a1410, 1.1), key, back)
+  const c = figure(templates.get(skin)!, skin, 0, {})
+  ;(c.mats[0] as THREE.MeshStandardMaterial).envMap = null // the map's sky belongs to the game's renderer
+  c.blob.visible = false
+  c.anim!(0, 0, 0)
+  c.group.rotation.y = -0.3 // a little turned, as in the pictures
+  scene.add(c.group)
+  scene.updateMatrixWorld(true)
+  const box = new THREE.Box3().setFromObject(c.root.children[0], true)
+  const tall = box.max.y - box.min.y, frame = tall / 0.82 // head to foot, 82% of the height
+  const camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 20)
+  const y = (box.min.y + box.max.y) / 2 + frame * 0.03
+  camera.position.set(0, y, -frame / 2 / Math.tan(THREE.MathUtils.degToRad(15)))
+  camera.lookAt(0, y, 0)
+  const was = rim.value.clone()
+  for (const i of [-1, ...COLORS.keys()]) {
+    c.suit.color.setHex(i < 0 ? 0x8c95a4 : COLORS[i])
+    rim.value.set(0x2a2058) // the map's rim light, whatever it is now, would tint the picture
+    renderer.render(scene, camera)
+    rim.value.copy(was)
+    const blob = await new Promise<Blob | null>(r => renderer.domElement.toBlob(r, 'image/webp', 0.9))
+    if (blob) painted.set(`${skin} ${i}`, URL.createObjectURL(blob))
+  }
+  renderer.dispose()
+  renderer.forceContextLoss()
+  repaint()
 }
 
 // Someone: as the figure they picked if it's here, else the crew.
