@@ -145,7 +145,7 @@ socket.on('kicked', () => backToMenu('You were removed from the room'))
 // is built once, not for every map clicked past.
 const ART = Object.fromEntries(Object.keys(MAPS).map(id => [id, new URL(`./art/${id}.webp`, import.meta.url).href])) as Record<MapId, string>
 for (const src of Object.values(ART)) void Object.assign(new Image(), { src }).decode().catch(() => {}) // decoded up front: a swap is instant
-const ids: MapId[] = ['town', 'jungle', 'cyberpunk', 'moon', 'desert']
+const ids: MapId[] = ['town', 'jungle', 'moon', 'cyberpunk', 'desert']
 let current: MapId | undefined // the room's map
 let shown: MapId | undefined // the one the Map tab shows
 let asking: MapId | undefined // asked the server for, not there yet
