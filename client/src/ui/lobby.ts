@@ -421,7 +421,7 @@ function swtch(label: string, flip: () => void) {
 const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'idle' && !v ? 'Off' : SETTINGS[k][3] === 1 ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
 const GROUPS: [string, (keyof Settings)[]][] = [
   ['Match', ['saboteurs', 'bots', 'tasks', 'speed', 'killCooldown', 'killRange', 'idle']],
-  ['Meetings', ['discuss', 'vote', 'reveal']],
+  ['Meetings', ['meetings', 'emergencyCooldown', 'discuss', 'vote', 'reveal']],
   ['Vision and voice', ['crewVision', 'saboteurVision', 'voiceRange', 'ghostWhispers']],
   ['Roles', ['sheriff', 'medic', 'detective', 'jester', 'hacker']],
 ]
