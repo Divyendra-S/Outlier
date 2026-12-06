@@ -978,8 +978,9 @@ function titleShot(t: number) {
 renderer.setAnimationLoop(t => {
   // At most 60 frames a second: a 120 Hz screen would have us draw every frame twice as often, for twice the heat and
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
-  if (last && t - last < (!overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting' ? 30 : gfx.fps === 'low' ? 30 : 10)) return
-  if (last) quality.tick(t - last)
+  const menus = !overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting'
+  if (last && t - last < (menus ? 30 : gfx.fps === 'low' ? 30 : 10)) return
+  if (last && !menus) quality.tick(t - last) // in the menus frames are held to 30 a second: that's not the game running slow
   if (last && state?.phase === 'playing' && overlay.hidden) levels.tick(t - last)
   finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
