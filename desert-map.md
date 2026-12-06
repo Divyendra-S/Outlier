@@ -119,10 +119,10 @@ Each group links the underground or inside of the pyramid with the surface, so a
 ### Screens and cameras
 - Camera monitor: in the **Dig Office**. Admin map table: in the **Temple** (carved stone).
 - The four cameras:
-  - Pyramid entrance: the north ramp.
-  - Grand Gallery.
+  - Oasis: the well and the way to the Sphinx's paws.
+  - King's Chamber: up the gallery from the Treasury.
   - Catacombs junction.
-  - Sphinx.
+  - Temple.
 
 ---
 

@@ -190,10 +190,10 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'admin', room: 'Server Farm', x: 66, z: 29.4 },
     ],
     cams: [
-      { name: 'Market street', x: 33, z: 4, lx: 9, lz: 9 },
-      { name: 'Maglev stairs', x: 45, z: 9, lx: 34, lz: 6 },
-      { name: 'Reactor tunnel', x: 16, z: 31, lx: 28, lz: 30 },
-      { name: 'Canal bridge', x: 36, z: 34.5, lx: 36, lz: 46 },
+      { name: 'Market street', x: 21.5, z: 4.5, lx: 22.5, lz: 10.5 },
+      { name: 'Server Farm', x: 61.5, z: 20.5, lx: 58.5, lz: 16.5 },
+      { name: 'Reactor', x: 6.5, z: 25.5, lx: 15.5, lz: 25.5 },
+      { name: 'Canal bridge', x: 37.5, z: 48.5, lx: 37.5, lz: 43.5 },
     ],
     lift: { x: 48.5, z: 12, stops: [[50.2, 12], [48.5, 14.3]] }, // up the spire's north face, from the top of the stair to the roof
   },
@@ -298,10 +298,10 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'admin', room: 'Lab', x: 64.5, z: 26.6 },
     ],
     cams: [
-      { name: 'Rope bridge', x: 38, z: 7, lx: 52, lz: 8 },
-      { name: 'Camp', x: 31, z: 36, lx: 44, lz: 40 },
-      { name: 'Temple steps', x: 59, z: 52, lx: 52, lz: 57.5 },
-      { name: 'Cave mouth', x: 28, z: 38, lx: 20, lz: 37 },
+      { name: 'Camp', x: 37.5, z: 36.5, lx: 37.5, lz: 31.5 },
+      { name: 'Lab', x: 65.5, z: 26.5, lx: 64.5, lz: 32.5 },
+      { name: 'Radio', x: 70.5, z: 10.5, lx: 63.5, lz: 6.5 },
+      { name: 'Boathouse path', x: 39.5, z: 56.5, lx: 31.5, lz: 55.5 },
     ],
   },
   // ~110 x 100 m on the rim of a crater at the lunar south pole, in the long night. Ten pressurized modules (domes and
@@ -428,10 +428,10 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'admin', room: 'Hub', x: 55, z: 66.5 },
     ],
     cams: [
-      { name: 'Launch pad', x: 60, z: 27, lx: 60, lz: 21 },
-      { name: 'Glass tunnel', x: 60, z: 71, lx: 60, lz: 80 },
-      { name: 'Ice mine ramp', x: 111.5, z: 80, lx: 108, lz: 93 },
-      { name: 'Dorm ring', x: 29.2, z: 58.5, lx: 23, lz: 66 },
+      { name: 'Hub', x: 58.5, z: 57.5, lx: 60.5, lz: 53.5 },
+      { name: 'Biolab', x: 87.5, z: 54.5, lx: 86.5, lz: 50.5 },
+      { name: 'Launch pad', x: 58.5, z: 23.5, lx: 56.5, lz: 19.5 },
+      { name: 'Greenhouse', x: 58.5, z: 87.5, lx: 64.5, lz: 84.5 },
     ],
     lift: { x: 60, z: 18.7, stops: [[60, 20.5], [60, 15.2]], to: 'the crew cabin' }, // up the ship's hull from the pad
   },
@@ -534,10 +534,10 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'admin', room: 'Temple', x: 87.5, z: 30 },
     ],
     cams: [
-      { name: 'Pyramid entrance', x: 22, z: 15, lx: 26.5, lz: 26 },
-      { name: 'Grand Gallery', x: 24.5, z: 40.5, lx: 24.5, lz: 50 },
-      { name: 'Catacombs', x: 51, z: 63, lx: 64, lz: 66 },
-      { name: 'Sphinx', x: 62.5, z: 43, lx: 56, lz: 47 },
+      { name: 'Oasis', x: 60.5, z: 41.5, lx: 60.5, lz: 35.5 },
+      { name: "King's Chamber", x: 33.5, z: 56.5, lx: 32.5, lz: 48.5 },
+      { name: 'Catacombs', x: 64.5, z: 68.5, lx: 58.5, lz: 62.5 },
+      { name: 'Temple', x: 85.5, z: 25.5, lx: 86.5, lz: 21.5 },
     ],
     lift: { x: 66.5, z: 34, stops: [[66.5, 31.9], [66.5, 35.8]], to: 'the oasis' }, // the well hoist, down into the catacombs
   },
@@ -793,10 +793,10 @@ export const MAPS: Record<MapId, GameMap> = {
       { kind: 'admin', room: 'Inn', x: 90, z: 32 },
     ],
     cams: [
-      { name: 'Village green', x: 44, z: 36, lx: 52, lz: 42 },
-      { name: 'Chapel lane', x: 40, z: 41.8, lx: 26, lz: 40 },
-      { name: 'Market', x: 61, z: 57, lx: 48, lz: 64 },
-      { name: 'Quarry track', x: 75, z: 10.5, lx: 85, lz: 12 },
+      { name: 'Orchard', x: 86.5, z: 50.5, lx: 82.5, lz: 49.5 },
+      { name: 'Smithy lane', x: 80.5, z: 74.5, lx: 84.5, lz: 75.5 },
+      { name: 'Village green', x: 51.5, z: 49.5, lx: 52.5, lz: 45.5 },
+      { name: 'Grotto', x: 112.5, z: 33.5, lx: 104.5, lz: 34.5 },
     ],
   },
 }
