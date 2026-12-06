@@ -24,7 +24,7 @@ import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
 import { renderHud, splash, taskLabel } from './ui/hud'
-import { flipVoice, renderRoom } from './ui/lobby'
+import { flipVoice, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
 import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
@@ -236,15 +236,33 @@ function load(id: MapId) {
   // thing comes into view (a frozen frame, every time you turn a new corner). The crew's too: someone always walks in.
   // (Into the composer's buffer, as they'll be drawn: a shader for the screen is another shader.) And the figures
   // anyone has picked, so far.
-  warm([character(id, 0xffffff, {}), ...figureSkins().map(s => person(id, 0xffffff, {}, s))])
+  return warm([character(id, 0xffffff, {}), ...figureSkins().map(s => person(id, 0xffffff, {}, s))])
 }
 function warm(people: { group: THREE.Object3D }[]) {
   for (const c of people) (c.group.visible = false), scene.add(c.group) // compiled all the same, never drawn
   renderer.setRenderTarget(composer.readBuffer)
   const ready = renderer.compileAsync(scene, camera)
   renderer.setRenderTarget(null)
-  ready.catch(() => {}).finally(() => people.forEach(c => scene.remove(c.group)))
+  return ready.catch(() => {}).finally(() => people.forEach(c => scene.remove(c.group)))
 }
+// A map changing in the lobby: the lobby puts its picture up at once, and it fades into the world once that's built,
+// its shaders ready and a frame or two drawn. The host's pick is built at once, not when the server says so (a second
+// or so later, over the live server); the room's word on it only lifts the picture.
+let picked: MapId | undefined
+let built: Promise<unknown> = Promise.resolve()
+const reveal = (id: MapId) =>
+  void Promise.race([built, new Promise(r => setTimeout(r, 4000))]).then(() => setTimeout(() => mapId === id && unveil(), 120))
+const change = (id: MapId) => void (built = load(id))
+onPick(id => {
+  picked = id
+  if (id !== mapId) change(id)
+  setTimeout(() => {
+    if (picked !== id) return
+    picked = undefined // the server said no: back to the room's map
+    if (state && state.map !== mapId) change(state.map)
+    reveal(mapId)
+  }, 5000)
+})
 // A figure someone picked has arrived: its shader built, then whoever picked it is drawn as it.
 onFigure(skin => {
   warm([person(mapId, 0xffffff, {}, skin)])
@@ -1186,7 +1204,8 @@ socket.on('room', r => {
   const old = state
   const prev = old?.phase
   state = r
-  if (r.map !== mapId) load(r.map)
+  if (picked && r.map === picked) (picked = undefined), reveal(r.map) // the room's there too: show it
+  else if (r.map !== mapId && !picked) cover(r.map), change(r.map), reveal(r.map) // (while one's picked, a word sent before it is old news)
   me = r.players.find(p => p.id === r.you)
   todo = new Set(r.tasks)
   killReadyAt = performance.now() + r.killIn

@@ -82,6 +82,10 @@
       .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 2px; }
 
       /* Title screen: the name and the way in on the left, the live map behind */
+      /* A map changing: its picture at once, over the world being built behind it, then fading into it */
+      #veil { position: fixed; inset: 0; pointer-events: none; background: var(--bg); }
+      #veil img { display: block; width: 100%; height: 100%; object-fit: cover; }
+      #veil.off { opacity: 0; visibility: hidden; transition: opacity 0.5s ease, visibility 0s 0.5s; }
       #overlay { position: fixed; inset: 0; overflow-y: auto; scrollbar-width: none; background: linear-gradient(90deg, #0a0d12f5 0%, #0a0d12d1 32%, #0a0d1238 62%, #0a0d1200 82%), linear-gradient(0deg, #0a0d12e0 0%, #0a0d1200 38%); }
       #overlay::-webkit-scrollbar { display: none; }
       #fullscreen { position: absolute; top: 20px; right: 28px; z-index: 2; }
@@ -771,6 +775,7 @@
         <div id="clue-tabs" class="clue-tabs"></div>
       </div>
     </div>
+    <div id="veil" class="off" aria-hidden="true"><img alt="" /></div>
     <div id="overlay">
       <button id="fullscreen" class="icon" type="button" title="Full screen (L)" aria-label="Full screen (L)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg></button>
       <div class="col">
