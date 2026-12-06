@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "noUncheckedSideEffectImports": false
   },
-  "include": ["client/src", "server/src", "shared"]
+  "include": ["client/src", "server/src", "shared", "middleware.ts"]
 }

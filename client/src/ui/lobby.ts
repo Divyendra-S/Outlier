@@ -43,13 +43,15 @@ const store = (k: string, v?: string) => {
 const stored = SKINS.indexOf(store('skin') as (typeof SKINS)[number])
 let mySkin = PICKABLE.includes(stored) ? stored : PICKABLE[0]
 let asked = '' // the room and skin we last asked the server for
+let myColor: number | undefined // the colour just picked, shown before the server says yes (it's 350 ms away)
+let colorWait: ReturnType<typeof setTimeout> | undefined
 const skinBtns = PICKABLE.map(i => {
   const id = SKINS[i]
   const b = document.createElement('button')
   const img = Object.assign(document.createElement('img'), { src: new URL(`../people/${id}.webp`, import.meta.url).href, alt: '', loading: 'lazy' })
   b.append(img, SKIN_NAMES[id])
   b.title = SKIN_NAMES[id]
-  b.onclick = () => ((mySkin = i), store('skin', id), socket.emit('skin', i))
+  b.onclick = () => ((mySkin = i), store('skin', id), curRoom ? renderRoom(curRoom) : socket.emit('skin', i)) // the room shows it at once and asks
   return b
 })
 $('skins').append(...skinBtns)
@@ -555,12 +557,14 @@ export function renderRoom(r: RoomState) {
         : 'Waiting for the host to start.'
   const mine = r.players.find(p => p.id === r.you)
   const skinOf = (p: RoomState['players'][number]) => (p.id === r.you && lobby ? mySkin : p.skin)
+  if (myColor !== undefined && (!lobby || mine?.color === myColor || r.players.some(p => p.id !== r.you && p.color === myColor))) myColor = undefined // yes, or someone got there first
+  const colorOf = (p: RoomState['players'][number]) => (p.id === r.you && myColor !== undefined ? myColor : p.color)
   $('players').replaceChildren(
     ...r.players.map(p =>
       banner({
         name: p.name,
         tags: [p.id === r.hostId && 'Host', p.id === r.you && 'You', p.bot && 'Bot'].filter((t): t is string => !!t),
-        color: p.color,
+        color: colorOf(p),
         skin: skinOf(p),
         kick: host && lobby && p.id !== r.you && !p.bot ? p.id : undefined,
         pid: p.bot ? undefined : p.id,
@@ -578,19 +582,25 @@ export function renderRoom(r: RoomState) {
       const b = document.createElement('button')
       b.style.background = hex(c)
       b.title = b.ariaLabel = COLOR_NAMES[i]
-      b.disabled = r.phase !== 'lobby' || r.players.some(p => p.color === i)
-      b.classList.toggle('mine', r.players.some(p => p.id === r.you && p.color === i))
+      b.disabled = r.phase !== 'lobby' || r.players.some(p => colorOf(p) === i)
+      b.classList.toggle('mine', r.players.some(p => p.id === r.you && colorOf(p) === i))
       b.classList.toggle('taken', r.players.some(p => p.id !== r.you && p.color === i))
-      b.onclick = () => socket.emit('color', i)
+      b.onclick = () => {
+        myColor = i
+        socket.emit('color', i)
+        clearTimeout(colorWait)
+        colorWait = setTimeout(() => myColor === i && ((myColor = undefined), curRoom && renderRoom(curRoom)), 2000) // no answer: the server said no
+        if (curRoom) renderRoom(curRoom)
+      }
       return b
     }),
   )
-  if (mine) $('me').replaceChildren(banner({ name: mine.name, tags: [COLOR_NAMES[mine.color] ?? '', SKIN_NAMES[SKINS[skinOf(mine) ?? 0]]], color: mine.color, skin: skinOf(mine) }, 'div'))
+  if (mine) $('me').replaceChildren(banner({ name: mine.name, tags: [COLOR_NAMES[colorOf(mine)] ?? '', SKIN_NAMES[SKINS[skinOf(mine) ?? 0]]], color: colorOf(mine), skin: skinOf(mine) }, 'div'))
   if (lobby && mine && (mine.skin ?? 0) !== mySkin && asked !== r.code + mySkin) (asked = r.code + mySkin), socket.emit('skin', mySkin)
   skinBtns.forEach((b, k) => {
     b.disabled = !lobby
-    b.classList.toggle('mine', mine?.skin === PICKABLE[k])
-    b.ariaPressed = String(mine?.skin === PICKABLE[k])
+    b.classList.toggle('mine', !!mine && skinOf(mine) === PICKABLE[k])
+    b.ariaPressed = String(!!mine && skinOf(mine) === PICKABLE[k])
   })
   const moved = r.map !== current
   current = r.map
