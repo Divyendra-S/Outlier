@@ -1,9 +1,4 @@
-import '@fontsource-variable/big-shoulders-display/wght' // narrow: map labels, countdowns and the consoles' screens
-import '@fontsource-variable/mona-sans/wdth.css' // the interface: what you read
-import '@fontsource-variable/saira/wdth.css' // headings, tabs, names and buttons: wide, squared capitals
-import '@fontsource/ibm-plex-mono/400.css'
-import '@fontsource/ibm-plex-mono/500.css'
-import '@fontsource/ibm-plex-mono/600.css'
+import '@fontsource-variable/saira/wght.css' // the one typeface, everywhere: the interface, and the screens and name tags in the world
 import * as THREE from 'three'
 import { Octree } from 'three/addons/math/Octree.js'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
