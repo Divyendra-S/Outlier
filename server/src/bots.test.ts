@@ -60,9 +60,9 @@ test('bots: a saboteur bot never kills in front of a witness', () => {
 test('bots: every living bot votes (or skips) before the vote closes', () => {
   const r = round('jungle', 5)
   Object.assign(r.players.get('h')!, MAPS.jungle.spawn)
-  assert.equal(r.callMeeting('h', null, 20_000), undefined)
-  const voteAt = 20_000 + DEFAULTS.discuss * 1000
-  run(r, 20_000, now => now >= voteAt + DEFAULTS.vote * 1000 - TICK || r.meeting?.stage === 'result')
+  assert.equal(r.callMeeting('h', null, 25_000), undefined)
+  const voteAt = 25_000 + DEFAULTS.discuss * 1000
+  run(r, 25_000, now => now >= voteAt + DEFAULTS.vote * 1000 - TICK || r.meeting?.stage === 'result')
   const votes = r.meeting!.votes
   for (const p of r.players.values()) if (p.bot && p.alive) assert.ok(votes.has(p.id), `${p.name} voted`)
 })

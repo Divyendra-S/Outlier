@@ -68,6 +68,7 @@ interface Player {
   killAt: number // ms timestamp when this saboteur's next kill is ready
   revealed: boolean // dead and everyone knows it (found at a meeting, or ejected)
   button: boolean // emergency meeting not used yet this round
+  buttons?: number // emergency meetings left this match
   chatAt: number // ms timestamp of the last chat message (spam limit)
   vent?: number // hiding in this vent (saboteurs)
   voice: boolean // voice chat on
@@ -159,6 +160,7 @@ export class Room {
   holding = new Map<string, number>() // meltdown: player -> reactor panel they hold
   doors?: { room: string; endAt: number }
   sabAt = 0 // ms timestamp when the next sabotage is ready
+  meetAt = 0 // ms timestamp when the emergency button is next ready
   introAt = 0 // ms timestamp when the opening cutscene ends (a story map)
   overAt = 0 // game over: ms timestamp when everyone goes back to the lobby
   winner: RoomState['winner']
@@ -358,9 +360,12 @@ export class Room {
       p.todo = new Set([...chain, ...duo, ...shuffle([...single]).slice(0, Math.max(0, this.settings.tasks - chain.length - duo.length))])
       p.dealt = p.todo.size
       p.killAt = this.introAt + FIRST_KILL
+      p.buttons = this.settings.meetings
+      p.button = p.buttons > 0
       this.idle(p, now)
     }
     this.sabAt = this.introAt + FIRST_KILL
+    this.meetAt = this.introAt + this.settings.emergencyCooldown * 1000
     this.prints = []
     this.dropped = 0
     this.replay = undefined
@@ -537,9 +542,10 @@ export class Room {
     const found = this.bodies.find(b => b.id === body)
     if (body !== null && !found) return 'No such body'
     if (body === null && !p.button) return 'Emergency meeting already used'
+    if (body === null && now < this.meetAt) return 'Emergency cooldown'
     if (body === null && this.critical) return `Not during a ${this.broken!.kind === 'breach' ? 'hull breach' : this.broken!.kind === 'flare' ? 'solar flare' : this.broken!.kind}`
     if (this.dist(p, found ?? this.m.spawn) > RANGE) return 'Too far'
-    if (body === null) p.button = false
+    if (body === null) (p.buttons = Math.max(0, (p.buttons ?? 1) - 1)), (p.button = p.buttons > 0)
     this.keys.clear()
     if (this.radio) this.radio.tx = undefined
     this.record(now)
@@ -618,6 +624,7 @@ export class Room {
       this.clues = []
       this.phase = 'playing'
       if (this.rec) this.rec.last = now
+      this.meetAt = now + this.settings.emergencyCooldown * 1000
       for (const p of this.players.values()) (p.killAt = now + this.settings.killCooldown * 1000), (p.cam = false), this.idle(p, now)
     } else return false
     return true
@@ -963,7 +970,7 @@ export class Room {
     this.keys.clear()
     this.fxs = []
     this.pings = []
-    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined, hack: undefined, hackEnd: undefined, exposeAt: undefined })
+    for (const p of this.players.values()) Object.assign(p, { alive: true, revealed: false, button: true, buttons: undefined, cam: false, todo: new Set(), dealt: 0, print: undefined, suit: false, air: 0, hunt: undefined, inbox: undefined, role: undefined, shot: undefined, shield: undefined, disguise: undefined, examined: undefined, clue: undefined, guard: undefined, hack: undefined, hackEnd: undefined, exposeAt: undefined })
   }
 
   private recordClue(now: number, force = false) {
@@ -1057,6 +1064,8 @@ export class Room {
       bodies: this.bodies,
       killIn: Math.max(0, (me?.killAt ?? 0) - now),
       button: !!me?.button,
+      buttons: me?.buttons ?? (me?.button ? 1 : 0),
+      meetingIn: Math.max(0, this.meetAt - now),
       meeting: m && {
         caller: m.caller,
         body: m.body,

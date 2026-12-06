@@ -53,6 +53,8 @@ export const SETTINGS = {
   ghostWhispers: ['Ghost whispers', 1, 0, 1, 1, ''],
   discuss: ['Discussion', 15, 0, 60, 5, 's'], // meeting: talk first, voting opens after this
   vote: ['Voting', 30, 10, 120, 5, 's'], // closes early once every living player has voted
+  meetings: ['Meetings each', 1, 0, 5, 1, ''],
+  emergencyCooldown: ['Emergency cooldown', 15, 0, 60, 5, 's'],
   reveal: ['Eject reveals role', 1, 0, 1, 1, ''],
   sheriff: ['Sheriff', 1, 0, 1, 1, ''], // a crewmate with one shot: a saboteur dies, a crewmate costs the sheriff their life
   medic: ['Medic', 1, 0, 1, 1, ''], // a crewmate who shields someone between meetings: it stops one kill
@@ -143,7 +145,9 @@ export interface RoomState {
   taskBar: number // crew progress, 0..1
   bodies: Body[]
   killIn: number // ms until your kill is ready
-  button: boolean // you still have your emergency meeting
+  button: boolean // you still have an emergency meeting
+  buttons?: number // emergency meetings left
+  meetingIn?: number // ms until emergency button cooldown ends
   meeting?: Meeting
   sabotage?: { kind: Sabotage; endIn?: number; held?: number; room?: string; done?: number[] } // timed ones: ms left; meltdown: panels held (of 2); breach: which module; flood: the sluices opened (fix indices)
   doors?: { room: string; endIn: number } // locked by the saboteurs

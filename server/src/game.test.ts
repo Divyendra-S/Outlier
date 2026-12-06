@@ -228,7 +228,7 @@ test('meeting: report or button, seats, votes, ejection, chat', () => {
   assert.equal(r.callMeeting(a, a, 10_000), 'Not a living player') // ghosts can't report
   assert.equal(r.callMeeting(b, a, 10_000), 'Too far')
   assert.equal(r.callMeeting(b, 'nobody', 10_000), 'No such body')
-  assert.equal(r.callMeeting(b, null, 10_000), 'Too far') // the button is on the table
+  assert.equal(r.callMeeting(b, null, 15_000), 'Too far') // the button is on the table
   Object.assign(P(b), { x: 12, z: 10 })
   assert.equal(r.callMeeting(b, a, 10_000), undefined)
   assert.equal(r.phase, 'meeting')
@@ -275,25 +275,25 @@ test('meeting: report or button, seats, votes, ejection, chat', () => {
 
 test('meeting: tie or skip ejects nobody; button once per round; kill cooldown resets', () => {
   const { r, sab, crew } = game(4)
-  const meeting = (id: string) => {
-    assert.equal(r.callMeeting(id, null, 0), undefined)
-    r.tick(DISCUSS_MS)
+  const meeting = (id: string, at: number) => {
+    assert.equal(r.callMeeting(id, null, at), undefined)
+    r.tick(at + DISCUSS_MS)
   }
-  meeting(crew[0])
+  meeting(crew[0], 20_000)
   r.vote(crew[0], crew[1])
   r.vote(crew[1], crew[0])
   r.vote(crew[2], null)
   r.vote(sab, null) // skip 2, crew[0] 1, crew[1] 1: skip wins
-  r.tick(DISCUSS_MS)
-  assert.equal(r.state(sab, 0).meeting!.ejected, undefined)
+  r.tick(20_000 + DISCUSS_MS)
+  assert.equal(r.state(sab, 20_000).meeting!.ejected, undefined)
   r.tick(100_000)
   assert.equal(r.players.get(sab)!.killAt, 100_000 + KILL_COOLDOWN)
-  assert.equal(r.callMeeting(crew[0], null, 0), 'Emergency meeting already used')
-  assert.equal(r.state(crew[0], 0).button, false)
-  meeting(crew[1])
+  assert.equal(r.callMeeting(crew[0], null, 120_000), 'Emergency meeting already used')
+  assert.equal(r.state(crew[0], 120_000).button, false)
+  meeting(crew[1], 120_000)
   r.vote(crew[0], crew[1])
   r.vote(crew[1], crew[0]) // 1-1 tie, the rest don't vote and time runs out
-  r.tick(DISCUSS_MS + 100_000)
+  r.tick(120_000 + DISCUSS_MS + 100_000)
   assert.equal(r.state(sab, 0).meeting!.ejected, undefined)
   assert.ok([...r.players.values()].every(p => p.alive))
 })
@@ -439,10 +439,10 @@ test('settings: host only, lobby only, clamped and snapped; they change the roun
   Object.assign(r.players.get(sab)!, { x: 10, z: 10 })
   Object.assign(r.players.get(crew[0])!, { x: 13, z: 10 })
   assert.equal(r.kill(sab, crew[0], 20_000), 'Too far', '3 m is past a 1 m kill range')
-  r.callMeeting(crew[1], null, 0)
-  r.tick(DISCUSS_MS)
+  r.callMeeting(crew[1], null, 20_000)
+  r.tick(20_000 + DISCUSS_MS)
   for (const id of r.players.keys()) r.vote(id, sab)
-  r.tick(DISCUSS_MS)
+  r.tick(20_000 + DISCUSS_MS)
   const m = r.state(crew[1], 0).meeting!
   assert.deepEqual([m.ejected, m.saboteur], [sab, undefined], 'reveal off: the role stays secret')
 })
@@ -467,7 +467,7 @@ test('story: the jungle opens with the crash; no moves, meetings, kills or sabot
   assert.equal(r.state(crew, INTRO_MS).introIn, 0)
   assert.ok(r.move(crew, x + 0.2, z, 0, INTRO_MS + 50))
   assert.notEqual(p.x, x, 'moving after the intro')
-  assert.equal(r.callMeeting(crew, null, INTRO_MS + 100), undefined)
+  assert.equal(r.callMeeting(crew, null, INTRO_MS + 15_000), undefined)
   r.reset()
   assert.equal(r.state(crew, 0).introIn, 0)
 })
@@ -502,9 +502,9 @@ test('clues: records movement, redacts corrupted skip window on server, clears a
   Object.assign(r.players.get(crew[0])!, { x: cam.lx + 1, z: cam.lz })
   for (let t = 1_000; t <= 12_000; t += 250) r.tick(t)
   assert.equal(r.kill(sab, crew[0], 11_000), undefined)
-  assert.equal(r.callMeeting(crew[1], null, 12_500), undefined)
+  assert.equal(r.callMeeting(crew[1], null, 15_000), undefined)
 
-  const st = r.state(crew[1], 12_500)
+  const st = r.state(crew[1], 15_000)
   assert.ok(st.clues && st.clues.length >= 1, 'clues generated at meeting start')
   const clip = st.clues[0]
   assert.equal(clip.skips.length, 1, 'corrupted skip window created')
@@ -516,10 +516,10 @@ test('clues: records movement, redacts corrupted skip window on server, clears a
 
   // End meeting: clues and cam flags reset
   r.players.get(crew[1])!.cam = true
-  r.tick(12_500 + DISCUSS_MS)
+  r.tick(15_000 + DISCUSS_MS)
   for (const id of r.players.keys()) r.vote(id, null)
-  r.tick(12_500 + DISCUSS_MS)
-  r.tick(12_500 + DISCUSS_MS + RESULT_MS)
+  r.tick(15_000 + DISCUSS_MS)
+  r.tick(15_000 + DISCUSS_MS + RESULT_MS)
   assert.equal(r.phase, 'playing')
   assert.equal(r.state(crew[1], 0).clues, undefined)
   assert.equal(r.players.get(crew[1])!.cam, false)
@@ -1168,4 +1168,28 @@ test('idle saboteur: no kill a while after it is ready, warned, then everyone is
   assert.ok(r.pings.length)
   r.tick(next + LIVE_MS + PING_MS)
   assert.equal(r.state(crew[0], 0).pings, undefined, 'and gone again')
+})
+
+test('emergency cooldown and per-player meeting limit', () => {
+  const r = room(3)
+  const ids = ['a', 'b', 'c', 'd']
+  ids.forEach(id => r.join(id, id, 0))
+  r.setSettings('a', { meetings: 2, emergencyCooldown: 15 })
+  r.start('a', 0)
+  for (const id of ids) Object.assign(r.players.get(id)!, SPAWN)
+  assert.equal(r.callMeeting('a', null, 5_000), 'Emergency cooldown')
+  assert.equal(r.state('a', 5_000).meetingIn, 10_000)
+  assert.equal(r.state('a', 5_000).buttons, 2)
+  assert.equal(r.callMeeting('a', null, 15_000), undefined)
+  assert.equal(r.state('a', 15_000).buttons, 1)
+  r.tick(15_000 + DISCUSS_MS)
+  for (const id of ids) r.vote(id, null)
+  r.tick(15_000 + DISCUSS_MS)
+  const back = 15_000 + DISCUSS_MS + RESULT_MS
+  r.tick(back)
+  assert.equal(r.phase, 'playing')
+  assert.equal(r.callMeeting('a', null, back + 5_000), 'Emergency cooldown')
+  assert.equal(r.callMeeting('a', null, back + 15_000), undefined)
+  assert.equal(r.state('a', back + 15_000).buttons, 0)
+  assert.equal(r.state('a', back + 15_000).button, false)
 })

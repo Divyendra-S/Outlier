@@ -410,7 +410,7 @@ export function stepBots(r: Room, now: number): Effects {
       const partner = duo.a === p.id ? duo.b : duo.a
       if (now - b.stuck >= STUCK) {
         b.suspect = partner
-        if (p.button && !r.critical) {
+        if (p.button && !r.critical && now >= r.meetAt) {
           if (r.keys.has(p.id)) r.hold(p.id, null, now), (fx.sync = true)
           if (dist(p, m.spawn) > REACH) go('button', m.spawn)
           else if (!r.callMeeting(p.id, null, now)) (fx.sync = fx.snap = true), (mind.accused = partner), (mind.accusedAt = now)
@@ -420,7 +420,7 @@ export function stepBots(r: Room, now: number): Effects {
     } else b.stuck = undefined
     // Done with everything, and someone was named and is still about: call it again (once per bot).
     const named = mind.accused ? r.players.get(mind.accused) : undefined
-    if (!sab && p.alive && !p.todo.size && named?.alive && p.button && !r.critical && now - mind.accusedAt > AGAIN) {
+    if (!sab && p.alive && !p.todo.size && named?.alive && p.button && !r.critical && now >= r.meetAt && now - mind.accusedAt > AGAIN) {
       if (dist(p, m.spawn) > REACH) go('button', m.spawn)
       else if (!r.callMeeting(p.id, null, now)) (fx.sync = fx.snap = true), (mind.accusedAt = now)
       continue

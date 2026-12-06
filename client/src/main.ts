@@ -462,6 +462,7 @@ let radioStageSeen = 0
 let me: PlayerInfo | undefined
 let todo = new Set<number>()
 let killReadyAt = 0
+let meetReadyAt = 0
 let sabReadyAt = 0
 let sabEndAt = 0 // a timed sabotage's deadline: meltdown, flare, breach, flood
 let surgeEndAt = 0 // undercity: grid surge deadline
@@ -613,6 +614,7 @@ function aim() {
   const s = state?.sabotage
   fix = living && data.fix !== undefined && fixes(map.fixes[data.fix], data.fix) ? data.fix : undefined
   const critical = s?.endIn !== undefined // a timed one
+  const meetIn = secsTo(meetReadyAt)
   screen = state && state.phase !== 'meeting' ? data.watch : undefined
   ride = data.lift && state?.phase !== 'meeting' && !player.lift.length ? liftRide() : undefined
   rack = !!data.suit && !player.ghost && state?.phase !== 'meeting'
@@ -629,7 +631,7 @@ function aim() {
     : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : role === 'medic' ? 'Shield' : 'Kill'} ${victim.name}`
     : report ? (examine ? '[R] Report body · [Q] Examine it' : '[R] Report body')
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
-    : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : s.kind}` : state?.button ? '[E] Emergency meeting' : 'Emergency meeting already used')
+    : button ? (critical ? `No meetings during a ${s.kind === 'flare' ? 'solar flare' : s.kind === 'breach' ? 'hull breach' : s.kind}` : !state?.button ? 'No emergency meetings left' : meetIn > 0 ? `Emergency meeting in ${meetIn}s` : `[E] Emergency meeting (${state.buttons ?? 1} left)`)
     : vent >= 0 ? '[V] Vent'
     : found !== undefined ? '[E] Take what the riddle hid'
     : station !== undefined ? `[E] ${taskLabel(map, station)}`
@@ -663,7 +665,7 @@ function aim() {
   const sabIn = secsTo(sabReadyAt)
   const warn = !!exposeEnd && exposeEnd - performance.now() <= WARN_MS
   if (warn !== warned && (warned = warn)) splash('KILL OR BE SEEN', `Your location will be revealed to everyone if you don't kill in the next ${WARN_MS / 1000}s.`, 'sab', 4000), play('clank')
-  act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical))
+  act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical && meetIn <= 0))
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim || examine || (role === 'hacker' && living && !!state?.hack), me?.saboteur || role === 'sheriff' ? killIn : 0)
@@ -901,7 +903,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF' && me?.saboteur && state?.phase === 'playing') openSabotage()
   else if (e.code === 'KeyF' && me?.role === 'medic' && !me.dead && state?.phase === 'playing') socket.emit('guard'), play('click')
   if (e.code === 'KeyE' && fix !== undefined) useFix(fix)
-  else if (e.code === 'KeyE' && button && state?.button) socket.emit('meeting', null)
+  else if (e.code === 'KeyE' && button && state?.button && meetReadyAt <= performance.now()) socket.emit('meeting', null)
   else if (e.code === 'KeyE' && screen) watch(screen)
   else if (e.code === 'KeyE' && rack) suit(!suited)
   else if (e.code === 'KeyE' && ride) player.ride(ride)
@@ -1155,6 +1157,7 @@ socket.on('room', r => {
   me = r.players.find(p => p.id === r.you)
   todo = new Set(r.tasks)
   killReadyAt = performance.now() + r.killIn
+  meetReadyAt = performance.now() + (r.meetingIn ?? 0)
   sabReadyAt = performance.now() + r.sabIn
   sabEndAt = performance.now() + (r.sabotage?.endIn ?? 0)
   surgeEndAt = r.surgeIn ? performance.now() + r.surgeIn : 0
