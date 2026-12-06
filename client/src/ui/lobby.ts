@@ -21,6 +21,14 @@ const BLURB: Record<MapId, string> = {
   town: 'Hollowmere, a village in a green valley on a summer morning. You come in by hot-air balloon. Roam the whole valley, meadows and all: the watermill under the falls, a stone circle, the beacon tower, and past the crag a farm, a castle, a steam train in at the halt, an island in the mere.',
   desert: "An expedition camp on the Nile at dusk. Climb inside the Great Pyramid, find the pharaoh's gold, and get lost in the catacombs under the dunes.",
 }
+const LOCALE: Record<MapId, string> = {
+  cyberpunk: 'Megacity · night, acid rain',
+  jungle: 'River valley · the crash site',
+  moon: 'Lunar south pole',
+  desert: 'Giza · dusk on the Nile',
+  town: 'Village · summer morning',
+}
+const STORY = { crash: 'The crash', balloon: 'By balloon' } as const
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
 const COLOR_NAMES = 'red blue green yellow purple orange cyan pink white brown'.split(' ') // same order as COLORS
 
@@ -45,20 +53,51 @@ const skinBtns = PICKABLE.map(i => {
   return b
 })
 $('skins').append(...skinBtns)
+$('skins').hidden = $('skins-label').hidden = skinBtns.length < 2 // nothing to choose yet: the card above shows who you are
 
 const joinBtn = $<HTMLButtonElement>('join')
 const createBtn = $<HTMLButtonElement>('create')
 const leaveBtn = $<HTMLButtonElement>('leave')
-const rulesEl = $<HTMLDetailsElement>('rules')
+const lobbyEl = $('lobby')
+
+// The lobby's views, picked from the bar along the top: Play (the crew), Map, Look, Rules, and Settings (the cog)
+type View = 'play' | 'map' | 'look' | 'rules' | 'settings'
+const views = [...lobbyEl.querySelectorAll<HTMLElement>('.view')]
+const gos = [...lobbyEl.querySelectorAll<HTMLButtonElement>('[data-go]')]
+let view: View = 'play'
+function go(v: View) {
+  if (view === 'map' && v !== 'map') commit() // leaving the Map tab: the room goes to the map picked there
+  if (v === 'map' && view !== 'map' && current) preview(current, false) // the tab opens on the room's map
+  view = v
+  lobbyEl.dataset.view = v
+  for (const el of views) el.hidden = el.dataset.view !== v
+  for (const b of gos)
+    if (b.getAttribute('role') === 'tab') b.ariaSelected = String(b.dataset.go === v)
+    else if (b.classList.contains('icon')) b.ariaPressed = String(b.dataset.go === v)
+}
+for (const b of gos) b.onclick = () => go(b.classList.contains('icon') && view === b.dataset.go ? 'play' : (b.dataset.go as View)) // the cog again: back
+addEventListener('keydown', e => {
+  if (lobbyEl.hidden || $('overlay').hidden || !$('graphics-modal').hidden || e.target instanceof HTMLInputElement) return
+  if (e.key === '?') return showControls(controls.hidden === true)
+  if (e.code !== 'Escape') return
+  if (!controls.hidden) showControls(false)
+  else if (view !== 'play') go('play')
+})
+// Controls: every key, in a window over the menu (the keyboard in the top bar, All controls on the Play tab, or ?)
+const controls = $('controls')
+const showControls = (on: boolean) => (controls.hidden = !on)
+for (const b of document.querySelectorAll<HTMLElement>('[data-controls]')) b.onclick = () => showControls(true)
+$('controls-close').onclick = () => showControls(false)
+controls.onclick = e => e.target === controls && showControls(false) // a click outside the card
 
 function applyMenuMode(sharedCode: string) {
   codeInput.value = sharedCode
   const shared = !!sharedCode
   createBtn.hidden = shared
   codeInput.hidden = shared
-  $('code-label').textContent = shared ? `Room ${sharedCode}` : 'Got a code?'
+  $('code-label').textContent = shared ? `Invited to room ${sharedCode}` : 'Got a code?'
   joinBtn.classList.toggle('solid', shared)
-  joinBtn.replaceChildren(shared ? `Join room ${sharedCode} ` : 'Join ', Object.assign(document.createElement('i'), { textContent: '→' }))
+  joinBtn.replaceChildren(shared ? `Join room ${sharedCode}` : 'Join', ...(shared ? [Object.assign(document.createElement('i'), { textContent: '→' })] : []))
 }
 
 applyMenuMode(new URLSearchParams(location.search).get('room')?.trim().toUpperCase() ?? '')
@@ -67,7 +106,7 @@ function join(code: string | null) {
   socket.emit('join', code, nameInput.value, err => (error.textContent = err ?? ''))
 }
 function backToMenu(msg = '') {
-  $('lobby').hidden = true
+  lobbyEl.hidden = true
   $('menu').hidden = false
   error.textContent = msg
   history.replaceState(null, '', location.pathname)
@@ -77,18 +116,127 @@ createBtn.onclick = () => join(null)
 joinBtn.onclick = () => join(codeInput.value.trim())
 leaveBtn.onclick = () => (socket.emit('leave'), backToMenu())
 socket.on('kicked', () => backToMenu('You were removed from the room'))
-const cards = Object.entries(MAPS).map(([id, m]) => {
-  const b = Object.assign(document.createElement('button'), { className: 'map-card', onclick: () => socket.emit('map', id as MapId) })
+
+// The maps: a screenshot of each. A click in the Map tab shows that one at once and, for the host, picks it; nothing is
+// rebuilt while you look. The room moves there when the host leaves the tab (Play, Walk around, Start), so the world
+// is built once, not for every map clicked past.
+const ART = Object.fromEntries(Object.keys(MAPS).map(id => [id, new URL(`./art/${id}.webp`, import.meta.url).href])) as Record<MapId, string>
+for (const src of Object.values(ART)) void Object.assign(new Image(), { src }).decode().catch(() => {}) // decoded up front: a swap is instant
+const ids = Object.keys(MAPS) as MapId[]
+let current: MapId | undefined // the room's map
+let shown: MapId | undefined // the one the Map tab shows
+let asking: MapId | undefined // asked the server for, not there yet
+let canPick = false
+let locked = '' // why you can't pick: not the host, or a round is on
+const pickBtn = $<HTMLButtonElement>('map-pick')
+const rows = ids.map(id => {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'map-row', title: `Show ${MAPS[id].title}`, onclick: () => preview(id), ondblclick: () => canPick && go('play') })
   b.dataset.id = id
   const text = document.createElement('div')
-  text.append(Object.assign(document.createElement('b'), { textContent: m.title }), Object.assign(document.createElement('span'), { textContent: BLURB[id as MapId] }))
-  b.append(plan(m), text)
+  text.append(Object.assign(document.createElement('b'), { textContent: MAPS[id].title }), Object.assign(document.createElement('span'), { textContent: LOCALE[id] }))
+  b.append(Object.assign(document.createElement('img'), { src: ART[id], alt: '', draggable: false }), text, Object.assign(document.createElement('em'), { textContent: 'Current' }))
   return b
 })
-$('maps').append(...cards)
+$('maps').append(...rows)
+const SWAP = ['map-art', 'map-locale', 'map-title', 'map-blurb', 'map-stats', 'map-go'].map(k => $(k))
+function preview(id: MapId, animate = true) {
+  if (shown === id) return
+  shown = id
+  const m = MAPS[id]
+  $<HTMLImageElement>('map-art').src = ART[id]
+  $('map-locale').textContent = LOCALE[id]
+  $('map-title').textContent = m.title
+  $('map-blurb').textContent = BLURB[id]
+  const facts: [string, string | number][] = [['Tasks', m.stations.length], ['Vents', m.vents.length], ['Sabotages', m.sabotages.length]]
+  if (m.story) facts.push(['Opening', STORY[m.story]])
+  $('map-stats').replaceChildren(
+    ...facts.map(([k, v]) => {
+      const d = document.createElement('div')
+      d.append(Object.assign(document.createElement('dt'), { className: 'label', textContent: k }), Object.assign(document.createElement('dd'), { textContent: String(v) }))
+      return d
+    }),
+  )
+  for (const r of rows) r.ariaPressed = String(r.dataset.id === id)
+  action()
+  if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  for (const [k, el] of SWAP.entries()) {
+    for (const a of el.getAnimations()) a.cancel() // clicking down the list: each picture replaces the last at once
+    el.animate(k ? [{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0.35 }, { opacity: 1 }], { duration: k ? 260 : 200, delay: k * 22, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' })
+  }
+}
+// Under the map shown: Select map (the host), or why not
+function action() {
+  const here = shown === current
+  pickBtn.hidden = here || !canPick
+  pickBtn.replaceChildren('Select map', Object.assign(document.createElement('i'), { textContent: '→' }))
+  $('map-state').textContent = here ? 'Current map' : canPick ? '' : locked
+  $('map-state').classList.toggle('here', here)
+  $('map-chip-hint').textContent = asking ? 'Loading…' : canPick ? 'Change' : 'About'
+}
+// Move the room to the map the host picked. Soon (after the page has shown where you're going: building a map holds
+// it a moment), or now, when something has to follow it in order (the start).
+function commit(now = false) {
+  const id = shown
+  if (!canPick || !id || id === current || asking === id) return
+  asking = id
+  action()
+  if (now) socket.emit('map', id)
+  else requestAnimationFrame(() => setTimeout(() => socket.emit('map', id)))
+  setTimeout(() => asking === id && ((asking = undefined), action()), 6000) // the server said no
+}
+pickBtn.onclick = () => go('play')
+$('play').addEventListener('click', () => commit(true)) // Walk around: into the map you picked
+// Up and down the list with the arrow keys
+addEventListener('keydown', e => {
+  if (view !== 'map' || lobbyEl.hidden || $('overlay').hidden || e.target instanceof HTMLInputElement || (e.code !== 'ArrowDown' && e.code !== 'ArrowUp')) return
+  e.preventDefault()
+  const k = (ids.indexOf(shown ?? ids[0]) + (e.code === 'ArrowDown' ? 1 : ids.length - 1)) % ids.length
+  preview(ids[k])
+  rows[k].focus()
+})
 $('watch').onclick = () => openReplay()
-$('copy').onclick = e => navigator.clipboard?.writeText(location.href).then(() => ((e.target as HTMLElement).textContent = 'Copied')) // the ?room= link
-startBtn.onclick = () => socket.emit('start', err => (error.textContent = err ?? ''))
+const copyText = $('copy').querySelector('span')!
+let copied: ReturnType<typeof setTimeout> | undefined
+const copyInvite = () =>
+  navigator.clipboard?.writeText(location.href).then(() => {
+    // the ?room= link
+    copyText.textContent = 'Link copied'
+    clearTimeout(copied)
+    copied = setTimeout(() => (copyText.textContent = 'Copy invite'), 1800)
+  })
+$('copy').onclick = copyInvite
+startBtn.onclick = () => (commit(true), socket.emit('start', err => (error.textContent = err ?? ''))) // the map picked first, then the round
+
+// A player as a tall banner: their figure, their colour along the top, their name across the foot
+const portrait = (skin?: number) => new URL(`../people/${SKINS[skin ?? 0]}.webp`, import.meta.url).href
+const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>'
+type Who = { name: string; tags: string[]; color?: number; skin?: number; kick?: string; pid?: string; voice?: boolean; me?: boolean; bot?: boolean }
+function banner(w: Who, tag: 'li' | 'div' = 'li') {
+  const el = document.createElement(tag)
+  el.className = `banner${w.me ? ' me' : ''}${w.bot ? ' bot' : ''}`
+  if (w.color !== undefined) el.style.setProperty('--c', hex(COLORS[w.color]))
+  const plate = Object.assign(document.createElement('div'), { className: 'plate' })
+  const small = document.createElement('small')
+  if (w.pid) small.append(micBadge(w.pid, !!w.voice))
+  for (const t of w.tags) small.append(Object.assign(document.createElement('span'), { className: `tag ${t.toLowerCase()}`, textContent: t }))
+  plate.append(Object.assign(document.createElement('b'), { textContent: w.name, title: w.name }), small)
+  el.append(Object.assign(document.createElement('img'), { src: portrait(w.skin), alt: '', draggable: false }), plate)
+  if (w.kick) {
+    const k = Object.assign(document.createElement('button'), { type: 'button', className: 'kick', textContent: '×', title: `Remove ${w.name}`, ariaLabel: `Remove ${w.name}` })
+    k.onclick = () => socket.emit('kick', w.kick!)
+    el.append(k)
+  }
+  return el
+}
+// An empty seat: click to copy the invite link. The ones the round needs say so; of the rest, only the first says Invite.
+function seat(needed: boolean, first: boolean) {
+  const li = Object.assign(document.createElement('li'), { className: `banner open${needed ? ' need' : ''}` })
+  const b = Object.assign(document.createElement('button'), { type: 'button', innerHTML: PLUS, title: 'Copy the invite link', ariaLabel: 'Copy the invite link' })
+  if (needed || first) b.append(needed ? 'Needed' : 'Invite')
+  b.onclick = copyInvite
+  li.append(b)
+  return li
+}
 
 // Voice & Speaker + device selection in the lobby.
 const speakerBtn = $<HTMLButtonElement>('speaker')
@@ -97,10 +245,13 @@ const micSel = $<HTMLSelectElement>('dev-mic')
 const outSel = $<HTMLSelectElement>('dev-out')
 const camSel = $<HTMLSelectElement>('dev-cam')
 const detectBtn = $<HTMLButtonElement>('dev-detect')
-speakerBtn.onclick = () => {
-  const on = toggleSpeaker()
-  speakerBtn.textContent = on ? 'Speaker: On' : 'Speaker: Off'
+// An icon in the top bar: struck through when it's off, a green light when it's on
+const toggle = (b: HTMLButtonElement, name: string, on: boolean, key?: string) => {
+  b.ariaPressed = String(on)
+  b.title = b.ariaLabel = `${name} ${on ? 'on' : 'off'}${key ? ` (${key})` : ''}`
 }
+toggle(speakerBtn, 'Speaker', isSpeakerOn())
+speakerBtn.onclick = () => toggle(speakerBtn, 'Speaker', toggleSpeaker())
 for (const sel of [micSel, outSel, camSel]) dropdown(sel)
 async function refreshDevices() {
   const { mics, outs, cams } = await listDevices()
@@ -135,9 +286,9 @@ export const flipVoice = () =>
   toggleVoice().then(
     () => {
       const on = voiceOn()
-      voiceBtn.textContent = on ? 'Mic: On (T)' : 'Mic: Off (T)'
-      const mMic = document.getElementById('m-mic')
-      if (mMic) (mMic.textContent = voiceBtn.textContent), mMic.classList.toggle('on', on)
+      toggle(voiceBtn, 'Mic', on, 'T')
+      const mMic = document.getElementById('m-mic') // the meeting's own mic button
+      if (mMic) (mMic.textContent = on ? 'Mic: On (T)' : 'Mic: Off (T)'), mMic.classList.toggle('on', on)
       void refreshDevices()
     },
     () => splash('NO MIC', 'Voice needs microphone access, and the https link (or localhost)', 'sab', 3500),
@@ -231,54 +382,86 @@ addEventListener('keydown', e => {
 })
 document.addEventListener('pointerlockchange', syncWalkChat)
 
-// Host settings: sliders for the host, the same sliders locked for everyone else. The server clamps them.
-const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'idle' && !v ? 'Off' : SETTINGS[k][3] === 1 ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
-const sliders = Object.entries(SETTINGS).map(([k, [label, , min, max, step]]) => {
-  const key = k as keyof Settings
+// A row of the options: a slider, or a switch for what's on or off
+const fill = (input: HTMLInputElement) => input.style.setProperty('--p', `${((+input.value - +input.min) / (+input.max - +input.min || 1)) * 100}%`)
+function slider(label: string, min: number, max: number, step: number, change: (v: number) => void, live?: (v: number) => void) {
   const input = Object.assign(document.createElement('input'), { type: 'range', min: String(min), max: String(max), step: String(step), ariaLabel: label })
   const value = document.createElement('b')
-  input.oninput = () => (value.textContent = show(key, +input.value))
-  input.onchange = () => socket.emit('settings', { [key]: +input.value })
+  input.oninput = () => (fill(input), live?.(+input.value))
+  input.onchange = () => change(+input.value)
   const row = Object.assign(document.createElement('label'), { className: 'set' })
   row.append(label, value, input)
-  $('settings').append(row)
-  return { key, row, input, value }
-})
+  return { row, input, value }
+}
+function swtch(label: string, flip: () => void) {
+  const sw = Object.assign(document.createElement('input'), { type: 'checkbox', role: 'switch', ariaLabel: label, className: 'switch' })
+  sw.onchange = flip
+  const value = document.createElement('b')
+  const row = Object.assign(document.createElement('label'), { className: 'set bool' })
+  row.append(label, value, sw)
+  return { row, sw, value }
+}
+
+// Host settings, in groups: the host changes them, everyone else sees them locked. The server clamps them.
+const show = (k: keyof Settings, v: number) => (k === 'saboteurs' && !v ? 'Auto' : k === 'idle' && !v ? 'Off' : SETTINGS[k][3] === 1 ? (v ? 'On' : 'Off') : `${v} ${SETTINGS[k][5]}`.trim())
+const GROUPS: [string, (keyof Settings)[]][] = [
+  ['Match', ['saboteurs', 'bots', 'tasks', 'speed', 'killCooldown', 'killRange', 'idle']],
+  ['Meetings', ['discuss', 'vote', 'reveal']],
+  ['Vision and voice', ['crewVision', 'saboteurVision', 'voiceRange', 'ghostWhispers']],
+  ['Roles', ['sheriff', 'medic', 'detective', 'jester', 'hacker']],
+]
+for (const k of Object.keys(SETTINGS) as (keyof Settings)[]) if (!GROUPS.some(([, ks]) => ks.includes(k))) GROUPS[0][1].push(k) // a new setting shows up somewhere
+type Ctl = { key: keyof Settings; row: HTMLElement; set: (v: number) => void; lock: (off: boolean) => void }
+const sliders: Ctl[] = []
+for (const [title, keys] of GROUPS) {
+  const sect = document.createElement('section')
+  sect.append(Object.assign(document.createElement('h3'), { className: 'sect', textContent: title }))
+  for (const key of keys) {
+    const [label, , min, max, step] = SETTINGS[key]
+    if (min === 0 && max === 1) {
+      const { row, sw, value } = swtch(label, () => socket.emit('settings', { [key]: sw.checked ? 1 : 0 }))
+      sliders.push({ key, row, set: v => ((sw.checked = !!v), (value.textContent = show(key, v))), lock: off => (sw.disabled = off) })
+      sect.append(row)
+    } else {
+      const { row, input, value } = slider(label, min, max, step, v => socket.emit('settings', { [key]: v }), v => (value.textContent = show(key, v)))
+      sliders.push({
+        key,
+        row,
+        set: v => {
+          if (document.activeElement !== input) (input.value = String(v)), fill(input) // don't yank a slider the host is dragging
+          value.textContent = show(key, v)
+        },
+        lock: off => (input.disabled = off),
+      })
+      sect.append(row)
+    }
+  }
+  $('settings').append(sect)
+}
 
 const AUDIO_CATS: [AudioCategory, string][] = [
   ['master', 'Master'],
-  ['ambient', 'Ambient / Water'],
-  ['sfx', 'SFX'],
-  ['radio', 'Radio / Static'],
+  ['ambient', 'Ambient and water'],
+  ['sfx', 'Effects'],
+  ['radio', 'Radio and static'],
 ]
 const curAudio = getAudioVolumes()
 for (const [cat, label] of AUDIO_CATS) {
-  const pct = Math.round(curAudio[cat] * 100)
-  const input = Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '100', step: '5', value: String(pct), ariaLabel: label })
-  const value = Object.assign(document.createElement('b'), { textContent: `${pct}%` })
-  input.oninput = () => {
-    const v = +input.value
-    value.textContent = `${v}%`
-    setAudioVolume(cat, v / 100)
-  }
-  const row = Object.assign(document.createElement('label'), { className: 'set' })
-  row.append(label, value, input)
+  const { row, input, value } = slider(label, 0, 100, 5, () => {}, v => ((value.textContent = `${v}%`), setAudioVolume(cat, v / 100)))
+  input.value = String(Math.round(curAudio[cat] * 100))
+  value.textContent = `${input.value}%`
+  fill(input)
   $('audio-settings').append(row)
 }
-const clickBtn = Object.assign(document.createElement('button'), {
-  type: 'button',
-  className: 'link',
-  textContent: `UI Clicks: ${getUiClick() ? 'On' : 'Off'}`,
-})
-clickBtn.onclick = () => {
-  const next = !getUiClick()
-  setUiClick(next)
-  clickBtn.textContent = `UI Clicks: ${next ? 'On' : 'Off'}`
+{
+  const { row, sw, value } = swtch('Interface clicks', () => (setUiClick(sw.checked), (value.textContent = sw.checked ? 'On' : 'Off')))
+  sw.checked = getUiClick()
+  value.textContent = sw.checked ? 'On' : 'Off'
+  $('audio-settings').append(row)
 }
-$('audio-settings').append(clickBtn)
 
 export function renderRoom(r: RoomState) {
-  if (curRoom?.code !== r.code) (lobbyLog.replaceChildren(), (knownPlayers = new Map()))
+  if (curRoom?.code !== r.code) (lobbyLog.replaceChildren(), (knownPlayers = new Map()), go('play'))
   else {
     for (const p of r.players) if (!knownPlayers.has(p.id)) sysLine(`${p.name} joined`)
     const nowIds = new Set(r.players.map(p => p.id))
@@ -287,42 +470,42 @@ export function renderRoom(r: RoomState) {
   knownPlayers = new Map(r.players.map(p => [p.id, p.name]))
   curRoom = r
   $('menu').hidden = true // also when a refresh rejoins without the menu
-  $('lobby').hidden = false
+  lobbyEl.hidden = false
   void refreshDevices()
   history.replaceState(null, '', `?room=${r.code}`) // shareable link
   $('room-code').textContent = r.code
   const lobby = r.phase === 'lobby'
-  $('status').textContent = lobby ? `${r.players.length} / ${MAX_PLAYERS}` : r.phase === 'over' ? 'Game over' : 'In game'
   const host = r.hostId === r.you
-  const row = (name: string, tag: string, color?: number, kickId?: string, pid?: string, voice?: boolean) => {
-    const li = document.createElement('li')
-    const small = Object.assign(document.createElement('small'), { textContent: tag })
-    if (pid) small.prepend(micBadge(pid, !!voice))
-    if (kickId) {
-      const k = Object.assign(document.createElement('button'), { className: 'kick', textContent: '×', title: `Remove ${name}`, ariaLabel: `Remove ${name}` })
-      k.onclick = () => socket.emit('kick', kickId)
-      small.append(k)
-    }
-    li.append(document.createElement('i'), name, small)
-    if (color === undefined) li.className = 'open'
-    else li.style.setProperty('--c', hex(COLORS[color]))
-    return li
-  }
   const bots = lobby ? Math.min(r.settings.bots, MAX_PLAYERS - r.players.length) : 0 // they take their seats at the start
-  const open = lobby ? Math.max(0, r.minPlayers - r.players.length - bots) : 0 // empty seats until there are enough to start
+  const need = Math.max(0, r.minPlayers - r.players.length - bots) // empty seats until there are enough to start
+  $('status').textContent = ` ${r.players.length + bots}/${MAX_PLAYERS}`
+  $('crew-note').textContent = !lobby
+    ? r.phase === 'over'
+      ? 'The round is over.'
+      : 'A round is on.'
+    : need > 0
+      ? `${need} more to start. Share the code${host ? ', or add bots under Rules' : ''}.`
+      : host
+        ? 'Everyone in? Start when you are ready.'
+        : 'Waiting for the host to start.'
+  const mine = r.players.find(p => p.id === r.you)
+  const skinOf = (p: RoomState['players'][number]) => (p.id === r.you && lobby ? mySkin : p.skin)
   $('players').replaceChildren(
     ...r.players.map(p =>
-      row(
-        p.name,
-        [p.id === r.hostId && 'host', p.id === r.you && 'you', p.bot && 'bot'].filter(Boolean).join(' · '),
-        p.color,
-        host && p.id !== r.you && !p.bot ? p.id : undefined,
-        p.bot ? undefined : p.id,
-        p.voice,
-      ),
+      banner({
+        name: p.name,
+        tags: [p.id === r.hostId && 'Host', p.id === r.you && 'You', p.bot && 'Bot'].filter((t): t is string => !!t),
+        color: p.color,
+        skin: skinOf(p),
+        kick: host && lobby && p.id !== r.you && !p.bot ? p.id : undefined,
+        pid: p.bot ? undefined : p.id,
+        voice: p.voice,
+        me: p.id === r.you,
+        bot: p.bot,
+      }),
     ),
-    ...Array.from({ length: bots }, () => row('Bot', 'joins at the start')),
-    ...Array.from({ length: open }, () => row('Waiting for a player…', '')),
+    ...Array.from({ length: bots }, () => banner({ name: 'Bot', tags: ['Joins at the start'], skin: PICKABLE[0], bot: true })),
+    ...(lobby ? Array.from({ length: MAX_PLAYERS - r.players.length - bots }, (_, i) => seat(i < need, i === need)) : []),
   )
   $('watch').hidden = !lobby || !hasReplay()
   $('colors').replaceChildren(
@@ -332,33 +515,41 @@ export function renderRoom(r: RoomState) {
       b.title = b.ariaLabel = COLOR_NAMES[i]
       b.disabled = r.phase !== 'lobby' || r.players.some(p => p.color === i)
       b.classList.toggle('mine', r.players.some(p => p.id === r.you && p.color === i))
+      b.classList.toggle('taken', r.players.some(p => p.id !== r.you && p.color === i))
       b.onclick = () => socket.emit('color', i)
       return b
     }),
   )
-  const mine = r.players.find(p => p.id === r.you)
+  if (mine) $('me').replaceChildren(banner({ name: mine.name, tags: [COLOR_NAMES[mine.color] ?? '', SKIN_NAMES[SKINS[skinOf(mine) ?? 0]]], color: mine.color, skin: skinOf(mine) }, 'div'))
   if (lobby && mine && (mine.skin ?? 0) !== mySkin && asked !== r.code + mySkin) (asked = r.code + mySkin), socket.emit('skin', mySkin)
   skinBtns.forEach((b, k) => {
     b.disabled = !lobby
     b.classList.toggle('mine', mine?.skin === PICKABLE[k])
     b.ariaPressed = String(mine?.skin === PICKABLE[k])
   })
-  for (const c of cards) {
-    c.ariaPressed = String(c.dataset.id === r.map)
-    c.disabled = r.hostId !== r.you || r.phase !== 'lobby' // only the host picks
+  const moved = r.map !== current
+  current = r.map
+  canPick = host && lobby // only the host picks
+  locked = !lobby ? 'Locked while a round is on' : host ? '' : 'The host picks the map'
+  if (asking === r.map || !canPick) asking = undefined
+  for (const c of rows) c.classList.toggle('current', c.dataset.id === r.map)
+  if (moved) {
+    $<HTMLImageElement>('map-chip-art').src = ART[r.map]
+    $('map-chip-name').textContent = MAPS[r.map].title
+    preview(r.map, !!shown) // the host moved the room: everyone's Map tab follows
   }
-  for (const { key, row, input, value } of sliders) {
+  action()
+  $('map-note').textContent = !lobby ? 'Locked in a round' : host ? 'You pick' : 'The host picks'
+  for (const { key, row, set, lock } of sliders) {
     row.hidden = !!MAPS[r.map].sight && (key === 'crewVision' || key === 'saboteurVision') // no fog there to set
-    input.disabled = r.hostId !== r.you || r.phase !== 'lobby'
-    if (document.activeElement !== input) input.value = String(r.settings[key]) // don't yank a slider the host is dragging
-    value.textContent = show(key, r.settings[key])
+    lock(!host || !lobby)
+    set(r.settings[key])
   }
-  rulesEl.hidden = !host
+  $('rules-note').textContent = !lobby ? 'Locked while a round is on.' : host ? 'You host this room: these apply to everyone in it.' : 'The host sets these.'
   leaveBtn.hidden = host
-  const need = r.minPlayers - r.players.length - bots
   startBtn.hidden = !lobby
   startBtn.disabled = !host || need > 0
-  startBtn.textContent = !host ? 'Host starts' : need > 0 ? `Need ${need} more` : 'Start game'
+  startBtn.textContent = !host ? 'Waiting for host' : need > 0 ? `Need ${need} more` : 'Start game'
   if (!startBtn.disabled) startBtn.append(Object.assign(document.createElement('i'), { textContent: '→' }))
   $('play').textContent = lobby ? 'Walk around' : 'Resume'
   syncWalkChat()
