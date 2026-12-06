@@ -11,7 +11,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
 import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, GUARD_MS, HACK_MS, WARN_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
-import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
+import { ASTRONAUT, figureHands, figureSkins, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, highlightTarget, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
@@ -243,9 +243,16 @@ function warm(people: { group: THREE.Object3D }[]) {
   renderer.setRenderTarget(null)
   ready.catch(() => {}).finally(() => people.forEach(c => scene.remove(c.group)))
 }
+let ninjaHands: ReturnType<typeof figureHands> | undefined
 // A figure someone picked has arrived: its shader built, then whoever picked it is drawn as it.
 onFigure(skin => {
   warm([person(mapId, 0xffffff, {}, skin)])
+  if (skin === PICKABLE[0] && !ninjaHands && (ninjaHands = figureHands(skin))) {
+    arms.group.add(ninjaHands.group)
+    renderer.setRenderTarget(composer.readBuffer)
+    renderer.compileAsync(handsScene, camera).catch(() => {})
+    renderer.setRenderTarget(null)
+  }
   if (state) syncAvatars(scene, state.players, state.map, state.you)
 })
 want(PICKABLE[0]) // everyone's look to start with: fetch it now, not when the first player turns up
@@ -1007,9 +1014,16 @@ renderer.setAnimationLoop(t => {
   if (!cutscene) {
     arms.group.visible = !hiding && overlay.hidden === true && !dock.scoping
     arms.group.position.copy(camera.position)
-    arms.group.quaternion.copy(camera.quaternion)
+    look.setFromQuaternion(camera.quaternion, 'YXZ')
+    if (!dock.active) look.x *= look.x > 0 ? 0.22 : 0.85 // looking up leaves hands low; looking down follows mostly with you
+    look.z = 0
+    arms.group.quaternion.setFromEuler(look)
     reach += ((dock.pressing ? 1 : 0) - reach) * Math.min(1, dt * 14) // at a console: the right hand reaches in to press
     for (const [i, a] of arms.arms.entries()) a.position.set(i ? 0.22 - reach * 0.08 : -0.22, -0.5 + Math.sin(stride + i * Math.PI) * 0.012 + (i ? reach * 0.1 : 0), -0.05 - (i ? punch * 0.3 + reach * 0.18 : 0))
+    if (ninjaHands) {
+      ninjaHands.group.visible = !suited
+      if (ninjaHands.group.visible) ninjaHands.update(stride, walking, reach, punch)
+    }
   }
   punch = Math.max(0, punch - dt * 4)
 
@@ -1189,6 +1203,7 @@ socket.on('room', r => {
   player.ghost = !!me?.dead
   player.speed = r.settings.speed
   ghostly(arms, player.ghost)
+  if (ninjaHands) ghostly(ninjaHands, player.ghost)
   if (me) arms.suit.color.setHex(COLORS[me.color])
   document.body.classList.toggle('ghost', player.ghost)
   const s = r.sabotage?.kind
@@ -1205,7 +1220,9 @@ socket.on('room', r => {
   for (const [room, mesh] of world.doors) mesh.visible = r.doors?.room === room || leak === room
   player.door = r.doors && doorTrees.get(r.doors.room)
   if (leak !== old?.sabotage?.room || (leak && !vapour)) breachVapour(leak)
-  arms.carry(r.phase === 'playing' ? carrying(map, todo) : undefined)
+  const carried = r.phase === 'playing' ? carrying(map, todo) : undefined
+  if (ninjaHands && !suited) arms.carry(undefined), ninjaHands.carry(carried)
+  else ninjaHands?.carry(undefined), arms.carry(carried)
   // The riddle's cache: hanging in its room, for you alone, till you take it.
   const h = r.phase === 'playing' ? r.hunt : undefined
   if (!h || cache?.station !== h.station) hide()

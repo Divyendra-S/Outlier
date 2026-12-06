@@ -302,7 +302,7 @@ export function character(style: MapId, color: number, data: object) {
   group.add(blob)
   return {
     group, root, spine, head, legs, arms, eyes, blob, suit: body, mats,
-    anim: undefined as ((phase: number, amount: number, t: number) => void) | undefined, // a figure's own walk (figures.ts)
+    anim: undefined as ((phase: number, amount: number, t: number, sprint?: number, air?: number) => void) | undefined, // a figure's own walk/run (figures.ts)
     sit: undefined as (() => void) | undefined, // a figure sitting down (the crew bend their legs: story.ts)
     lie: 0.28, // m: how high a body's middle lies off the floor (on the backpack)
     carry: holder(arms[1], new THREE.Vector3(0, -0.66, -0.07)), // in the right hand
@@ -315,8 +315,8 @@ export function character(style: MapId, color: number, data: object) {
 
 // Walk cycle: `phase` advances with distance walked, `amount` (0..1) is how fast. At rest they breathe, look about and
 // blink. Straight legs swinging out would lift the feet off the floor, so the hips drop by as much: the walk's bob.
-export function pose(c: Character, phase: number, amount: number, t: number) {
-  if (c.anim) return c.anim(phase, amount, t)
+export function pose(c: Character, phase: number, amount: number, t: number, sprint = 0, air = 0) {
+  if (c.anim) return c.anim(phase, amount, t, sprint, air)
   const s = Math.sin(phase) * 0.55 * amount
   c.legs[0].rotation.x = s
   c.legs[1].rotation.x = -s
