@@ -100,7 +100,7 @@ export interface PlayerInfo {
   cam?: boolean // has webcam on (VHS video meet)
   bot?: boolean // run by the server
 }
-export type ClueMove = [color: number, x: number, z: number, yaw: number, air: number, suit: 0 | 1]
+export type ClueMove = [color: number, x: number, z: number, yaw: number, air: number, suit: 0 | 1, skin?: number]
 export interface ClueFrame {
   t: number // ms offset from clip start
   moves: ClueMove[]

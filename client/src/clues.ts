@@ -2,12 +2,13 @@ import * as THREE from 'three'
 import { MAPS, grid, type MapId } from '../../shared/maps'
 type MapDef = (typeof MAPS)[MapId]
 import { COLORS, type ClueClip } from '../../shared/types'
-import { character, pose, type Character } from './character'
+import { pose, type Character } from './character'
+import { ASTRONAUT, hasFigure, person } from './figures'
 import { drawVhsFrame, formatTimecode } from './vhs'
 
 const W = 320
 const H = 240
-const SKIP_GLITCH_MS = 950 // how long the static snow burst plays when hitting a corrupted gap
+const SKIP_GLITCH_MS = 500 // how long the static snow burst plays when hitting a corrupted gap
 const SAMPLE_INTERVAL_MS = 66 // ~15 fps VHS tape playback
 
 const $ = (id: string) => document.getElementById(id)!
@@ -35,7 +36,7 @@ interface ReplayContext {
   renderer: THREE.WebGLRenderer
   camViews: THREE.PerspectiveCamera[]
   group: THREE.Group
-  actors: Map<number, { c: Character; phase: number; x: number; z: number }>
+  actors: Map<string, { c: Character; phase: number; x: number; z: number }>
 }
 
 let active: ReplayContext | undefined
@@ -118,12 +119,13 @@ export function closeClues() {
   active = undefined
 }
 
-function getActor(ctx: ReplayContext, color: number) {
-  let a = ctx.actors.get(color)
+function getActor(ctx: ReplayContext, color: number, skin: number) {
+  const key = `${color}|${skin}`
+  let a = ctx.actors.get(key)
   if (!a) {
-    const c = character(ctx.style, COLORS[color] ?? 0xeeeeee, {})
+    const c = person(ctx.style, COLORS[color] ?? 0xeeeeee, {}, skin)
     ctx.group.add(c.group)
-    ctx.actors.set(color, (a = { c, phase: 0, x: 0, z: 0 }))
+    ctx.actors.set(key, (a = { c, phase: 0, x: 0, z: 0 }))
   }
   return a
 }
@@ -144,16 +146,18 @@ function poseClipAt(ctx: ReplayContext, clip: ClueClip, tMs: number) {
   const crossesSkip = clip.skips.some(s => A.t < s.at && B.t >= s.to)
   const f = crossesSkip || A === B ? 0 : Math.max(0, Math.min(1, (tMs - A.t) / (B.t - A.t || 1)))
   const { h } = grid(ctx.map)
-  const seenColors = new Set<number>()
-  for (const [color, ax, az, ayaw, aair, asuit] of A.moves) {
-    seenColors.add(color)
+  const seenKeys = new Set<string>()
+  for (const [color, ax, az, ayaw, aair, asuit, askin] of A.moves) {
+    const rawSkin = askin ?? 0
+    const skinKey = asuit && hasFigure(ASTRONAUT) ? ASTRONAUT : hasFigure(rawSkin) ? rawSkin : 0
+    seenKeys.add(`${color}|${skinKey}`)
     const b = B.moves.find(m => m[0] === color)
     const x = b ? ax + (b[1] - ax) * f : ax
     const z = b ? az + (b[2] - az) * f : az
     const turn = b ? b[3] - ayaw : 0
     const yaw = ayaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * f
     const air = b ? aair + (b[4] - aair) * f : aair
-    const actor = getActor(ctx, color)
+    const actor = getActor(ctx, color, skinKey)
     const dist = Math.hypot(x - actor.x, z - actor.z)
     actor.x = x
     actor.z = z
@@ -165,8 +169,8 @@ function poseClipAt(ctx: ReplayContext, clip: ClueClip, tMs: number) {
     actor.c.group.visible = true
     pose(actor.c, actor.phase, dist > 0.01 ? 0.8 : 0, tMs / 1000)
   }
-  for (const [color, actor] of ctx.actors) {
-    if (!seenColors.has(color)) actor.c.group.visible = false
+  for (const [key, actor] of ctx.actors) {
+    if (!seenKeys.has(key)) actor.c.group.visible = false
   }
 }
 
