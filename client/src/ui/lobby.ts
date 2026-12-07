@@ -128,9 +128,8 @@ function renderPublicRooms(list: PublicRoom[]) {
 }
 socket.on('rooms', renderPublicRooms)
 socket.on('stats', ({ games }) => {
-  const el = $('games-count')
-  el.textContent = ` · ${games.toLocaleString()} ${games === 1 ? 'game' : 'games'} played`
-  el.hidden = false
+  $('games-count').textContent = games.toLocaleString()
+  $('games-label').textContent = `${games === 1 ? 'game' : 'games'} played`
 })
 
 applyMenuMode(new URLSearchParams(location.search).get('room')?.trim().toUpperCase() ?? '')

@@ -122,6 +122,9 @@
       @media (prefers-reduced-motion: no-preference) { .title span { animation: buzz 7s steps(1, end) infinite; } }
       @keyframes buzz { 0%, 95%, 96%, 97% { color: transparent; } 94.5%, 95.5%, 96.5% { color: var(--signal); } }
       .lede { margin: 0; max-width: 30ch; font: 400 21px/1.32 var(--sans); letter-spacing: -0.015em; color: var(--ink); text-wrap: pretty; }
+      .games-stat { display: inline-flex; align-items: center; gap: 8px; width: fit-content; padding: 6px 12px; border: 1px solid var(--rule); background: #0b0b0acc; font: 500 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+      .games-stat .dot { width: 6px; height: 6px; background: var(--ok); }
+      .games-stat b { font: 700 13px var(--mono); color: var(--ink); }
       #menu { display: grid; gap: 16px; width: 100%; max-width: 460px; margin-top: 14px; counter-reset: step; }
       @media (prefers-reduced-motion: no-preference) { #menu { animation: rise 0.6s 0.1s var(--ease) both; } }
       #menu .label::before { counter-increment: step; content: counter(step, decimal-leading-zero) '\2002'; color: var(--signal); } /* 01 Player name, 02 Got a code? */
@@ -171,7 +174,7 @@
       #overlay:has(#lobby:not([hidden]):not([data-view='play'])) { background: linear-gradient(180deg, #0b0b0af7 0, #0b0b0ae8 30%, #0b0b0aeb 70%, #0b0b0afa 100%); } /* the other views are reading: the world steps back */
       #overlay:has(#lobby:not([hidden])) .col { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 0; row-gap: 0; max-width: none; height: 100%; min-height: 640px; padding: 16px 40px 28px; }
       #overlay:has(#lobby:not([hidden])) #fullscreen { top: 16px; right: 40px; }
-      #overlay:has(#lobby:not([hidden])) :is(.eyebrow, .lede, .col > .foot) { display: none; }
+      #overlay:has(#lobby:not([hidden])) :is(.eyebrow, .lede, .games-stat, .col > .foot) { display: none; }
       #lobby:not([hidden]) { display: contents; }
       #overlay:has(#lobby:not([hidden])) .title { grid-area: 1 / 1; align-self: stretch; display: flex; align-items: center; margin: 0; padding: 0 40px 14px 0; font-size: 30px; border-bottom: 1px solid var(--rule); }
       #overlay:has(#lobby:not([hidden])) .title span { -webkit-text-stroke-width: 1.5px; }
@@ -856,9 +859,10 @@
     <div id="overlay">
       <button id="fullscreen" class="icon" type="button" title="Full screen (L)" aria-label="Full screen (L)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg></button>
       <div class="col">
-        <p class="eyebrow label">Social deduction · 3–10 players · First person<span id="games-count" hidden></span></p>
+        <p class="eyebrow label">Social deduction · 3–10 players · First person</p>
         <h1 class="title">Out<span>lier</span></h1>
         <p class="lede">Someone on your crew is a saboteur. Finish your tasks, report the bodies, and vote them out before the lights go for good.</p>
+        <div id="games-stat" class="games-stat"><span class="dot"></span><b id="games-count">—</b><span id="games-label">games played</span></div>
         <section id="menu">
           <label class="field"><span class="label">Player name</span><input id="name" placeholder="Enter a name" maxlength="16" autocomplete="off" /></label>
           <button id="create" class="btn solid">Create room</button>
