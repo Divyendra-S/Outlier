@@ -10,12 +10,22 @@ A first-person social deduction game for 3–10 players, played in the browser. 
 
 ## Getting a game going
 
-1. Open [play.outlier.site](https://play.outlier.site/), type a name and **Create a room**.
-2. Send your friends the four-letter room code, or use **Copy invite link**.
-3. Pick a map, a colour and a character. Short on people? The host can fill empty seats with bots.
+1. Open [play.outlier.site](https://play.outlier.site/), type a name and **Create room**. Got a code from a friend? Type it under **Got a code?** and **Join**.
+2. Send your friends the four-letter room code, or use **Copy invite**.
+3. The lobby has four tabs:
+   - **Play**: the crew, ten seats, and the room chat.
+   - **Map**: pick one of the five maps, with its tasks, vents and sabotages.
+   - **Look**: your colour and character.
+   - **Rules**: the host sets up the match. Short on people? Fill empty seats with bots here.
 4. Hit **Start game**. Or choose **Walk around** first to explore the map on your own.
 
-![The lobby: players, maps and room chat](docs/screenshots/lobby.jpg)
+![The title screen: type a name, create a room or join one](docs/screenshots/title.jpg)
+
+![The lobby: the crew, the room code and the way into a round](docs/screenshots/lobby.jpg)
+
+![The Map tab: each map with its tasks, vents and sabotages](docs/screenshots/lobby-maps.jpg)
+
+The buttons in the lobby's top bar turn your mic and speaker on or off, and the arrow next to them picks which mic, speaker and camera to use. The gear opens **Settings**: audio, graphics and controls.
 
 ## How a round plays
 
@@ -64,11 +74,11 @@ The host can switch each special role on or off.
 
 | | |
 | --- | --- |
-| ![Undercity](docs/screenshots/undercity.jpg) | **Undercity**<br>Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic. |
+| ![Hollowmere](docs/screenshots/hollowmere.jpg) | **Hollowmere**<br>A village in a green valley on a summer morning. You come in by hot-air balloon. Roam the whole valley: the watermill under the falls, a stone circle, the beacon tower, a farm, a castle, a steam train and an island in the mere. |
 | ![Jungle Outpost](docs/screenshots/jungle-outpost.jpg) | **Jungle Outpost**<br>Your chopper went down in a misty river valley. Fix it and fly out, if the saboteur lets you. Meadows, a waterfall, rope bridges, a treehouse. |
 | ![Selene Station](docs/screenshots/selene-station.jpg) | **Selene Station**<br>A base on the lunar south pole. Glass tunnels under the Milky Way, a ship on the pad, an ice mine. Suit up to go outside. |
+| ![Undercity](docs/screenshots/undercity.jpg) | **Undercity**<br>Acid rain under the megablocks. Streets, sky decks, a toxic canal, a glass lift up the spire, over the air traffic. |
 | ![Sands of Giza](docs/screenshots/sands-of-giza.jpg) | **Sands of Giza**<br>An expedition camp on the Nile at dusk. Climb inside the Great Pyramid, find the pharaoh's gold, and get lost in the catacombs under the dunes. |
-| ![Hollowmere](docs/screenshots/hollowmere.jpg) | **Hollowmere**<br>A village in a green valley on a summer morning. You come in by hot-air balloon. Roam the whole valley: the watermill under the falls, a stone circle, the beacon tower, a farm, a castle, a steam train and an island in the mere. |
 
 ## Controls
 
@@ -82,14 +92,15 @@ The host can switch each special role on or off.
 | <kbd>Q</kbd> | Kill. With a role: the sheriff shoots, the medic shields, the detective examines a body, the hacker opens the cameras |
 | <kbd>V</kbd> | Vent (saboteurs) |
 | <kbd>F</kbd> | Sabotage (saboteurs). The medic goes on guard |
-| <kbd>Tab</kbd> | Map. Click it to mark a spot |
+| <kbd>Tab</kbd> or <kbd>M</kbd> | Map. Click it to mark a spot |
 | <kbd>Y</kbd> | Page your partner on a two-person task |
 | <kbd>T</kbd> | Voice chat on or off |
-| <kbd>M</kbd> | Mute |
+| <kbd>Enter</kbd> | Chat, while walking around the lobby |
 | <kbd>L</kbd> | Full screen |
+| <kbd>?</kbd> | The full list of controls |
 | <kbd>Esc</kbd> | Free the mouse |
 
-Your graphics can be tuned from the lobby's **Graphics** button. By default the game picks a detail level that keeps it smooth on your machine.
+Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine.
 
 ## Credits
 
