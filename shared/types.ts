@@ -263,6 +263,7 @@ export interface ServerToClient {
   lost: () => void // you have no seat (server restarted, or you were gone over 30 s)
   ice: (servers: IceServer[]) => void // the voice relay (TURN) and a short-lived login for it, on connecting
   rooms: (list: PublicRoom[]) => void // open public rooms, for the homepage
+  stats: (s: { games: number }) => void // total rooms ever created, shown as games played
 }
 export type IceServer = { urls: string | string[]; username?: string; credential?: string }
 export interface ClientToServer {
