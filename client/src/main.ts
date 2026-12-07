@@ -1,5 +1,6 @@
 import '@fontsource-variable/saira/wght.css' // the one typeface, everywhere: the interface, and the screens and name tags in the world
 import * as THREE from 'three'
+import { inject } from '@vercel/analytics'
 import { Octree } from 'three/addons/math/Octree.js'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
@@ -31,6 +32,9 @@ import { hash, useRenderer } from './world/kit'
 import { launch, type Launch } from './world/launch'
 import { bootPrints } from './world/prints'
 void document.fonts?.load('600 16px "Saira Variable"') // fetch it now: the world's screens and name tags are drawn on canvases, which don't wait for it
+// Vercel Web Analytics: page views on the deployed site only (its script lives at /_vercel/insights). An invite link's
+// room code is swapped for "code", so the codes stay out of the log and invite visits count as one page.
+if (import.meta.env.PROD) inject({ mode: 'production', beforeSend: e => ({ ...e, url: e.url.replace(/([?&]room=)[^&#]*/i, '$1code') }) })
 
 const VISION = { ghost: 30, dark: 3 } // m of fog; dark = living crew with the lights out. Crew and saboteur vision are host settings.
 

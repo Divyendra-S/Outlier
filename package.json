@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@fontsource-variable/saira": "^5.3.1",
+    "@vercel/analytics": "^2.0.1",
     "socket.io": "^4.8.4",
     "socket.io-client": "^4.8.4",
     "three": "^0.187.0"
