@@ -1097,7 +1097,7 @@ test('jester: from JESTER_FROM players, fake tasks, and wins alone when voted ou
   assert.equal(r.winner, 'jester')
 })
 
-test('draw: everyone can be picked, bots too, and the same player rarely twice in a row', () => {
+test('draw: only human players are picked as saboteurs, and the same player rarely twice in a row', () => {
   const r = new Room('ABCD', 1)
   for (let i = 0; i < 3; i++) r.join(`p${i}`, `P${i}`, 0)
   r.setSettings('p0', { bots: 3 })
@@ -1111,8 +1111,8 @@ test('draw: everyone can be picked, bots too, and the same player rarely twice i
     r.phase = 'over'
     r.reset()
   }
-  assert.ok(bots > 0, 'bots are in the draw')
-  assert.ok(again < 300 / 10, `${again} repeats in 300 rounds (flat odds: ~50)`)
+  assert.equal(bots, 0, 'bots are never saboteurs')
+  assert.ok(again < 300 / 10, `${again} repeats in 300 rounds (flat odds: ~100)`)
 })
 
 test('roles: always one crewmate with none', () => {
