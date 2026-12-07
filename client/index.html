@@ -140,6 +140,19 @@
       #code { font-weight: 600; letter-spacing: 0.3em; text-transform: uppercase; }
       #code::placeholder { color: #f3f0e83d; }
       #join { height: 52px; }
+      #public-field { margin-top: 6px; }
+      #public-label { display: flex; align-items: center; gap: 12px; }
+      #public-label::after { content: ''; flex: 1; height: 1px; background: var(--rule); }
+      #public-rooms { display: grid; gap: 6px; max-height: 170px; overflow-y: auto; scrollbar-width: thin; }
+      .public-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 1px solid var(--rule); background: #0b0b0acc; text-align: left; color: var(--ink); }
+      .public-row:hover { border-color: var(--signal); background: var(--tint); }
+      .public-row div { min-width: 0; }
+      .public-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--head-w) 15px/1.1 var(--head); letter-spacing: var(--head-track-s); text-transform: var(--head-case); }
+      .public-row span { display: block; margin-top: 3px; font: 400 11px var(--mono); color: var(--dim); }
+      .public-row em { font: 500 11px var(--mono); font-style: normal; color: var(--ok); }
+      .public-row i { font: 500 11px var(--mono); font-style: normal; text-transform: uppercase; letter-spacing: 0.06em; color: var(--signal); }
+      .public-empty { margin: 2px 0 0; font: 400 12px var(--mono); color: var(--faint); }
+      #room-public[aria-pressed='true'] { border-color: var(--ok); color: var(--ok); background: #4ade8014; }
       #error { min-height: 1.4em; margin: -8px 0 0; color: #ff8a9b; font-size: 13px; }
       .foot { display: grid; gap: 10px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--rule); }
       .col > .foot { width: calc(100vw - 2 * var(--pad)); max-width: 1240px; } /* the title screen's foot runs the width of the screen */
@@ -200,6 +213,7 @@
       .crew-head .h { font-size: clamp(52px, 5.4vw, 80px); }
       #status { display: inline-block; vertical-align: top; margin: 8px 0 0 14px; font: 500 13px var(--mono); letter-spacing: 0.04em; color: var(--dim); }
       #crew-note { margin-top: 12px; font-size: 15px; }
+      .room-box { display: grid; justify-items: end; gap: 8px; }
       .room { display: flex; align-items: center; gap: 18px; }
       .room .label { line-height: 1.35; }
       #room-code { font: var(--head-w) 46px/1 var(--head); letter-spacing: 0.08em; color: var(--ink); }
@@ -852,6 +866,10 @@
             <span id="code-label" class="label">Got a code?</span>
             <div class="join"><input id="code" placeholder="ABCD" maxlength="4" autocomplete="off" aria-label="Room code" /><button id="join" class="btn">Join</button></div>
           </div>
+          <div id="public-field" class="field">
+            <span id="public-label" class="label">Public rooms</span>
+            <div id="public-rooms"><p class="public-empty">No open public rooms right now.</p></div>
+          </div>
         </section>
         <section id="lobby" data-view="play" hidden>
           <header class="bar">
@@ -887,11 +905,14 @@
                 <h2 class="h">Crew<i class="dot">.</i><span id="status"></span></h2>
                 <p id="crew-note" class="note"></p>
               </div>
-              <div class="room">
-                <button id="watch" class="link" type="button" hidden>Watch last round</button>
-                <span class="label">Room<br />code</span>
-                <b id="room-code"></b>
-                <button id="copy" class="btn small" type="button"><span>Copy invite</span></button>
+              <div class="room-box">
+                <div class="room">
+                  <button id="watch" class="link" type="button" hidden>Watch last round</button>
+                  <span class="label">Room<br />code</span>
+                  <b id="room-code"></b>
+                  <button id="copy" class="btn small" type="button"><span>Copy invite</span></button>
+                </div>
+                <button id="room-public" class="btn small" type="button" aria-pressed="true" title="Listed on the homepage so solo players can join"></button>
               </div>
             </div>
             <ol id="players"></ol>

@@ -1193,3 +1193,16 @@ test('emergency cooldown and per-player meeting limit', () => {
   assert.equal(r.state('a', back + 15_000).buttons, 0)
   assert.equal(r.state('a', back + 15_000).button, false)
 })
+
+test('public room: defaults to public, host can toggle visibility and state reflects it', () => {
+  const r = room(3)
+  r.join('a', 'Alice', 0)
+  r.join('b', 'Bob', 0)
+  assert.equal(r.state('a', 0).public, true)
+  assert.equal(r.setPublic('b', false), false, 'non-host cannot make private')
+  assert.equal(r.setPublic('a', false), true)
+  assert.equal(r.setPublic('a', false), false, 'no-op when already private')
+  assert.equal(r.state('b', 0).public, undefined)
+  assert.equal(r.setPublic('a', true), true)
+  assert.equal(r.state('a', 0).public, true)
+})

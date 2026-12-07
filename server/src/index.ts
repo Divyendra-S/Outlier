@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
-import { MIN_PLAYERS, OVER_MS, TICK_HZ, type ClientToServer, type IceServer, type ServerToClient } from '../../shared/types'
+import { MAX_PLAYERS, MIN_PLAYERS, OVER_MS, TICK_HZ, type ClientToServer, type IceServer, type PublicRoom, type ServerToClient } from '../../shared/types'
 import { stepBots, warm } from './bots'
 import { Room } from './game'
 
@@ -74,9 +74,29 @@ const newCode = () => {
   return code
 }
 
+const publicRooms = (): PublicRoom[] =>
+  [...rooms.values()]
+    .filter(r => r.isPublic && r.phase === 'lobby' && r.players.size < MAX_PLAYERS && r.humans > 0)
+    .map(r => ({
+      code: r.code,
+      host: r.players.get(r.hostId)?.name ?? 'Host',
+      map: r.map,
+      players: r.players.size,
+      max: MAX_PLAYERS,
+    }))
+let lastRoomsJson = '[]'
+const broadcastRooms = () => {
+  const list = publicRooms()
+  const json = JSON.stringify(list)
+  if (json === lastRoomsJson) return
+  lastRoomsJson = json
+  io.emit('rooms', list)
+}
+
 // Each player gets their own view: roles and deaths are hidden information. Bots have no socket.
 const sync = (r: Room) => {
   for (const p of r.players.values()) if (!p.bot) io.to(p.id).emit('room', r.state(p.id, Date.now()))
+  broadcastRooms()
 }
 const snapBack = (r: Room, id: string) => {
   const p = r.placed(id, Date.now())
@@ -130,6 +150,7 @@ io.on('connection', socket => {
     socket.emit('prints', room.prints, room.dropped)
     if (room.replay && room.phase !== 'playing' && room.phase !== 'meeting') socket.emit('replay', room.replay)
   } else socket.emit('lost')
+  socket.emit('rooms', publicRooms())
 
   // Everything below is untrusted client input: check types before use.
   socket.on('join', (code, name, ack) => {
@@ -161,6 +182,10 @@ io.on('connection', socket => {
 
   socket.on('settings', s => {
     if (room?.setSettings(me, s)) sync(room)
+  })
+
+  socket.on('public', on => {
+    if (room?.setPublic(me, on)) sync(room)
   })
 
   socket.on('voice', on => {
@@ -212,9 +237,10 @@ io.on('connection', socket => {
     socket.leave(r.code)
     r.leave(me)
     room = undefined
-    if (!r.humans) return void (rooms.delete(r.code), clearTimeout(overs.get(r)), overs.delete(r))
+    if (!r.humans) return void (rooms.delete(r.code), clearTimeout(overs.get(r)), overs.delete(r), broadcastRooms())
     checkWin(r)
     sync(r)
+    socket.emit('rooms', publicRooms())
   })
 
   socket.on('kick', target => {
@@ -321,7 +347,7 @@ io.on('connection', socket => {
     const leave = () => {
       if (token) seats.delete(token)
       r.leave(me)
-      if (!r.humans) return void (rooms.delete(r.code), clearTimeout(overs.get(r)), overs.delete(r))
+      if (!r.humans) return void (rooms.delete(r.code), clearTimeout(overs.get(r)), overs.delete(r), broadcastRooms())
       checkWin(r)
       sync(r)
     }
