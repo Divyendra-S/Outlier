@@ -63,7 +63,9 @@ const iceServers = () => {
   }
   return turn
 }
-const GRACE = 30_000 // ms a dropped player keeps their seat: a page refresh or a wifi blip rejoins as the same player
+// ms a dropped player keeps their seat: a page refresh, a wifi blip or a phone put away for a minute (another app, the
+// screen locked) rejoins as the same player
+const GRACE = 90_000
 // Secret per-tab token -> seat. Not the player id: ids are sent to everyone, so they can't be what proves who you are.
 const seats = new Map<string, { room: Room; id: string; drop?: ReturnType<typeof setTimeout> }>()
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ' // no I/O, easy to read out loud

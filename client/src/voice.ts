@@ -46,6 +46,11 @@ type Peer = {
   on: boolean // on the suit radio
 }
 const peers = new Map<string, Peer>()
+// A voice the browser wouldn't play unasked (an iPhone, till you've turned your own mic on) plays on your next tap or key
+for (const e of ['pointerup', 'keydown'])
+  addEventListener(e, () => {
+    for (const p of peers.values()) if (p.audio.paused && p.audio.srcObject) void p.audio.play().catch(() => {})
+  })
 const want = new Set<string>()
 const retry = new Map<string, number>() // the lower id calls them again no sooner than this
 const lonely = new Map<string, number>() // since when the lower id hasn't called us

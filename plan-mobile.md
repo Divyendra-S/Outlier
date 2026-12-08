@@ -265,24 +265,51 @@ are for real phones.
 
 ## Phase 5: full screen, home screen and voice
 
-- [ ] **Android (Chrome).** The menu already has a Full screen button. In touch mode, go full screen when the player
-      taps Play, then `screen.orientation.lock('landscape')`.
-- [ ] **iPhone.** Safari can't take a page full screen.
-  - The way to full screen is **Add to Home Screen**. Since iOS 26, any site added there opens as a full-screen web
-    app by default.
-  - Add a web app manifest: name, icons, `display: fullscreen`, `orientation: landscape`.
-  - Add the Apple web app tags to `client/index.html`.
-  - Show iPhone players a one-time tip: "Add to Home Screen to play full screen".
-- [ ] **Sound and voice.**
-  - iOS only starts audio after a tap, so the Play tap starts the sound and asks for the mic.
-  - Proximity voice works on mobile browsers over HTTPS. Test it with a phone on speaker, and with earphones.
-- [ ] **Leaving and coming back.** Switching apps or locking the phone pauses the game. Coming back reconnects to the
-      room and puts the player back in.
-- [ ] Mixed rooms (phones and laptops together) play a full round.
-- [ ] Update the README and the game brief: "plays on phones and tablets".
+- [x] **Android (Chrome).** By touch, Create room, Join, Walk around and Start go full screen and hold the screen
+      sideways (`goFull()` in `main.ts`). A player who leaves full screen stays out of it till they press the button
+      again. A laptop is unchanged.
+- [x] **iPhone.** Safari can't take a page full screen.
+  - [x] A web app manifest (`client/public/manifest.webmanifest`): name, icons, `display: fullscreen`,
+        `orientation: landscape`.
+  - [x] An icon: eight squares, the ninth stepped out of line in the game's blue (`client/public/icon.svg`, drawn as
+        PNGs at 192 and 512 px, and Apple's 180). It's the browser tab's icon now too; the game had none.
+  - [x] The Apple web app tags in `client/index.html`.
+  - [x] A tip on the title screen, once, on a phone that can't go full screen and wasn't opened from the Home Screen:
+        "To play full screen, tap Share, then Add to Home Screen." It takes the tagline's place, so the title screen
+        still fits on one screen at 667 × 330.
+  - [ ] On a real iPhone: add it to the Home Screen, open it from there, check it's full screen and sideways, and play
+        a round.
+- **Sound and voice.**
+  - [x] The sound starts on the first tap. To a browser a finger is a click only as it lifts, and the game started its
+        sound as a finger landed, so a phone's first tap on the game started nothing. It starts on the lift now too.
+        That also brings it back after an iPhone mutes it (a call, another app).
+  - [x] A voice an iPhone won't play unasked (till you turn on your own mic) plays on your next tap.
+  - [x] The mic stays the player's choice: the Mic button, a tap, which an iPhone accepts. Play doesn't ask for it
+        (that would ask every laptop player too).
+  - [ ] Voice on real phones, over HTTPS: on speaker and with earphones; after switching apps and back, does the mic
+        still carry?
+  - An iPhone's silent switch mutes the game's sounds (Web Audio) but not the voices (media elements). Left as it is;
+    `navigator.audioSession` could change it.
+- [x] **Leaving and coming back.**
+  - Hiding the page (another app, the screen locked) lets go of whatever's held, as losing focus does: the stick, keys,
+    a console's part, the radio.
+  - A dropped link says "Reconnecting…" up top till it's back.
+  - The server keeps a dropped player's seat for 90 s (it was 30: `GRACE` in `server/src/index.ts`), so a phone put
+    away for a minute comes back as the same player, in the round.
+  - Past that, the menu says why ("You lost your place in the room…"), with the invite still filled in.
+  - [ ] On real phones: switch apps mid-round for 20 s and for 2 minutes; lock the screen.
+- [x] **Mixed rooms**, in Chrome: a laptop hosts, a phone joins from the invite link, and they play a round with bots
+      through to the end (**Findings → Phase 5**). [ ] On real devices.
+- [ ] Update the README and the game brief.
+  - [x] The README: "on a computer, a phone or a tablet", and how to play full screen.
+  - [ ] The brief (`outlier-game-brief.md`, for posts about the live site) still says desktop browsers and "don't
+        claim mobile". Change it once this is live and a real phone has played a round.
 
 **Done when:** a phone player can join a friend's room from a link, play a full round with voice, and come back after
 switching apps.
+
+**Where it stands (2026-12-08):** built and passing in Chrome pretending to be a phone. Real phones next: the Home
+Screen on an iPhone, voice, and coming back after switching apps.
 
 ---
 
@@ -295,7 +322,7 @@ switching apps.
 | 2 | Tasks on touch | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 3 | Screens at phone size | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 4 | Speed and heat | Done as far as Chrome can show: phone defaults, a GPU leak fixed, costs measured; the town to decide; real phones next |
-| 5 | Full screen, home screen, voice | Not started |
+| 5 | Full screen, home screen, voice | Built, passes in Chrome pretending to be a phone; real phones next |
 
 Do phases 0–2 on **Android with the Jungle** first: that's the quickest way to someone playing on a phone. Then 3 and
 4, then the iPhone and full-screen polish in 5. Until phase 4 is done, posts keep saying "desktop browsers".
@@ -566,6 +593,77 @@ cyberpunk map's geometries go up and down with what's moving in it; they're free
 
 The scripts are in the scratchpad: `phone/p4cost.mjs`, `phone/p4leak.mjs`, `phone/p4tex.mjs`, `phone/p4pace.mjs`,
 not kept.
+
+### Phase 5 in Chrome (2026-12-08)
+
+Headless Chrome as the small phone (667 × 330, touch), holding sound back till a tap, as a phone does. The Android
+phone is Chrome itself. The iPhone is Chrome pretending: it calls itself Safari, can't go full screen, and for one
+check says it was opened from the Home Screen. Each page has a window of its own.
+
+- **The page's head:** the manifest (Outlier, full screen, sideways, dark), the icons (192, 512 and a maskable 512,
+  Apple's 180, all PNG), the SVG in the tab, Apple's tags. 4 of 4.
+- **Android:**
+  - the full-screen button shows, the Home Screen tip doesn't;
+  - the sound is off till the first tap, and starts as the finger lifts, not as it lands;
+  - Create room goes full screen and asks to hold the screen sideways;
+  - once the player leaves full screen, Walk around leaves it so, and the button brings it back;
+  - no page errors.
+
+  6 of 6.
+- **iPhone:**
+  - the tip shows on the title screen, clear of the menu, the title and the words, all still on the one screen;
+  - its × is 44 px, and it says Share, then Add to Home Screen;
+  - × puts it away, and it's not there on the next visit;
+  - the lobby hides it, and Create room asks for no full screen;
+  - opened from the Home Screen, there's no tip;
+  - no page errors.
+
+  8 of 8.
+
+**A mixed room.** A laptop (1280 × 800, keys) creates a Jungle room with one bot, and the Android phone opens the
+invite link:
+- the phone joins from the link (its button reads "Join room …") and goes full screen; the laptop doesn't;
+- both are in the round, both on screen;
+- the phone calls a meeting, and it shows on both; the phone votes by tapping a card, the laptop skips;
+- each sees the other walk, the phone by its stick, the laptop by W, as far as the walker went on their own screen;
+- the phone put away with a thumb on the stick: the stick lets go;
+- its link dropped: "Reconnecting…" up top; a minute later its seat is still there, and back, it's the same player, in
+  the round, the notice gone;
+- meetings till the round's over (both vote out the saboteur), the ending's cutscene, then the replay, on both; then
+  both back in the lobby;
+- its link dropped for 95 s: the seat is given up; back, the menu says "You lost your place in the room: away too long,
+  or the server restarted.", the invite still filled in;
+- no page errors on either.
+
+17 of 17, and the whole Phase 5 run (head, Android, iPhone, the room) 35 of 35 in one go. The round ended on the first
+meeting, the crew winning.
+
+The earlier phases again, on top of Phase 5:
+- Phase 1: 44 of 44 on the small phone and on the big one. One run on the big phone missed the emergency button: a
+  bot stood between it and the player, who was the saboteur that time, so the button said Kill. The next run passed.
+- Phase 2: 37 of 37.
+- Phase 3: 27 of 27 on each phone, and the small things 14 of 14.
+
+What the test runs taught:
+- A headless Chrome left over from a stopped run, on the same port, takes the next run's pages, and its own keep
+  drawing beside them. Frames slow to a crawl, and nobody walks far. The script now won't start while one's there.
+- A page in a tab behind another counts as hidden and draws nothing: each needs a window of its own.
+- Headless Chrome plays sound without a tap unless it's told to hold it back (`--autoplay-policy=document-user-activation-required`).
+- In a vote, a skip counts: two players voting one way and two bots skipping is a tie, and a tie puts nobody out. The
+  test round has one bot.
+- After a meeting you stand at the table, and walking one way may go nowhere. The emergency button is pressed within
+  3.5 m of the table, so the test walks back to it before calling another meeting.
+
+Not covered yet:
+- A real iPhone: adding it to the Home Screen, the icon there, opening full screen and sideways.
+- Full screen on a real Android phone: headless Chrome goes full screen, but it has no bars to hide and no screen to
+  turn.
+- Voice: nothing was said between the two. The mic is a fake one in headless Chrome.
+- Really switching apps: the test told the page it was hidden and dropped its link by hand. A real phone may freeze
+  the page, or drop it altogether (an iPhone does, in time).
+- An iPhone's silent switch.
+
+The scripts are in the scratchpad: `phone/p5.mjs` (with `phone/cdp.mjs`), not kept.
 
 ### On real phones
 

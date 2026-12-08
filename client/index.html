@@ -19,6 +19,14 @@
     <meta name="twitter:description" content="Someone on your crew is a saboteur. Finish your tasks, report the bodies, and vote them out. Free in your browser." />
     <meta name="twitter:image" content="https://play.outlier.site/og-2.jpg" />
     <meta name="theme-color" content="#0b0b0a" />
+    <!-- Added to a phone's Home Screen it opens full screen, sideways (the only way to full screen on an iPhone) -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Outlier" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <style>
       /* The look: dark, near-black panels, bone type, and one signal colour (--signal, ice blue) for what's yours to press
          and what's selected; never a white panel over the game. One typeface, Saira, everywhere: squared capitals for
@@ -124,6 +132,11 @@
       @media (prefers-reduced-motion: no-preference) { .title span { animation: buzz 7s steps(1, end) infinite; } }
       @keyframes buzz { 0%, 95%, 96%, 97% { color: transparent; } 94.5%, 95.5%, 96.5% { color: var(--signal); } }
       .lede { margin: 0; max-width: 30ch; font: 400 21px/1.32 var(--sans); letter-spacing: -0.015em; color: var(--ink); text-wrap: pretty; }
+      /* An iPhone's way to full screen, said once (main.ts) */
+      .tip { display: flex; align-items: center; gap: 12px; max-width: 460px; margin: 0; padding-left: 12px; border-left: 2px solid var(--signal); font: 400 14px/1.35 var(--sans); color: var(--text); }
+      .tip[hidden] { display: none; }
+      .tip b { font-weight: 600; color: var(--ink); }
+      .tip .icon { flex: none; }
       #menu { display: grid; gap: 16px; width: 100%; max-width: 460px; margin-top: 14px; counter-reset: step; }
       @media (prefers-reduced-motion: no-preference) { #menu { animation: rise 0.6s 0.1s var(--ease) both; } }
       #menu .label::before { counter-increment: step; content: counter(step, decimal-leading-zero) '\2002'; color: var(--signal); } /* 01 Player name, 02 Got a code? */
@@ -152,16 +165,19 @@
       @media (max-height: 820px) { .col { gap: 16px; } .title { font-size: clamp(72px, 8vw, 120px); } .col > .foot .keys { display: none; } }
       /* A phone held sideways: the name on the left, the way in on the right, both on the one screen; the credits under */
       @media (max-height: 540px) {
-        #overlay:not(:has(#lobby:not([hidden]))) .col { display: grid; grid-template: '. menu' 1fr 'eyebrow menu' auto 'title menu' auto 'lede menu' auto 'error menu' 1fr 'foot foot' auto / minmax(0, 1fr) minmax(250px, 330px); gap: 8px 28px; max-width: none; padding: max(14px, var(--st)) calc(max(24px, var(--sr)) + 52px) max(10px, var(--sb)) max(24px, var(--sl)); } /* clear of the full-screen button */
+        #overlay:not(:has(#lobby:not([hidden]))) .col { display: grid; grid-template: '. menu' 1fr 'eyebrow menu' auto 'title menu' auto 'lede menu' auto 'tip menu' auto 'error menu' 1fr 'foot foot' auto / minmax(0, 1fr) minmax(250px, 330px); gap: 8px 28px; max-width: none; padding: max(14px, var(--st)) calc(max(24px, var(--sr)) + 52px) max(10px, var(--sb)) max(24px, var(--sl)); } /* clear of the full-screen button */
         .eyebrow { grid-area: eyebrow; margin: 0; }
         .title { grid-area: title; font-size: clamp(44px, 8vw, 64px); }
         .lede { grid-area: lede; max-width: 32ch; font-size: 15px; }
+        .tip { grid-area: tip; font-size: 13px; }
+        .col:has(.tip:not([hidden])) .eyebrow { display: none; } /* room for it on the one screen */
         #menu { grid-area: menu; align-self: center; gap: 8px; margin: 0; }
         .field input, #code { height: 44px; font-size: 20px; }
         #create, .join:has(#code[hidden]) #join { height: 48px; font-size: 16px; }
         #join { height: 44px; }
         #code-label { margin-top: 4px; }
         #error { grid-area: error; margin: 0; }
+        #error:empty { min-height: 0; } /* its row stretches anyway: no room held for it */
         .col > .foot { grid-area: foot; width: auto; margin: 0; padding-top: 8px; }
       }
       .credit { font-size: 10.5px; line-height: 1.5; color: var(--faint); }
@@ -174,7 +190,7 @@
       #overlay:has(#lobby:not([hidden]):not([data-view='play'])) { background: linear-gradient(180deg, #0b0b0af7 0, #0b0b0ae8 30%, #0b0b0aeb 70%, #0b0b0afa 100%); } /* the other views are reading: the world steps back */
       #overlay:has(#lobby:not([hidden])) .col { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 0; row-gap: 0; max-width: none; height: 100%; min-height: 640px; padding: max(16px, var(--st)) max(40px, var(--sr)) max(28px, var(--sb)) max(40px, var(--sl)); }
       #overlay:has(#lobby:not([hidden])) #fullscreen { top: max(16px, var(--st)); right: max(40px, var(--sr)); }
-      #overlay:has(#lobby:not([hidden])) :is(.eyebrow, .lede, .col > .foot) { display: none; }
+      #overlay:has(#lobby:not([hidden])) :is(.eyebrow, .lede, .tip, .col > .foot) { display: none; }
       #lobby:not([hidden]) { display: contents; }
       #overlay:has(#lobby:not([hidden])) .title { grid-area: 1 / 1; align-self: stretch; display: flex; align-items: center; margin: 0; padding: 0 40px 14px 0; font-size: 30px; border-bottom: 1px solid var(--rule); }
       #overlay:has(#lobby:not([hidden])) .title span { -webkit-text-stroke-width: 1.5px; }
@@ -242,6 +258,7 @@
       .banner.open button:hover { background: #f3f0e80a; color: var(--ink); }
       .banner.need button { color: var(--signal); }
       /* ?fps: how the frames are going, in the corner (for trying it on a phone) */
+      #net { position: fixed; left: 50%; top: max(10px, var(--st)); z-index: 60; padding: 6px 12px; border: 1px solid var(--rule-2); background: var(--panel); color: var(--warn); font: 600 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; transform: translateX(-50%); pointer-events: none; }
       #fps { position: fixed; left: max(4px, var(--sl)); top: max(2px, var(--st)); z-index: 60; padding: 2px 6px; background: rgba(0, 0, 0, 0.6); color: #b8f0a0; font: 600 10px var(--mono); pointer-events: none; }
       /* A copied link: a dark slip that rises at the foot of the screen, and goes */
       #toast { position: fixed; left: 50%; bottom: max(56px, var(--sb)); z-index: 50; display: flex; align-items: center; gap: 14px; padding: 14px 24px 14px 14px; border: 1px solid var(--rule-2); background: #121211; color: var(--ink); transform: translateX(-50%); pointer-events: none; }
@@ -1076,6 +1093,7 @@
         <p class="eyebrow label">Social deduction · 3–10 players · First person</p>
         <h1 class="title">Out<span>lier</span></h1>
         <p class="lede">Someone on your crew is a saboteur. Finish your tasks, report the bodies, and vote them out before the lights go for good.</p>
+        <p id="home-tip" class="tip" hidden><span>To play full screen, tap <b>Share</b>, then <b>Add to Home Screen</b>.</span><button id="home-tip-close" class="icon" type="button" title="Got it" aria-label="Got it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M6 6l12 12M18 6L6 18" /></svg></button></p>
         <section id="menu">
           <label class="field"><span class="label">Player name</span><input id="name" placeholder="Enter a name" maxlength="16" autocomplete="off" /></label>
           <button id="create" class="btn solid">Create room</button>
@@ -1332,6 +1350,7 @@
     </div>
     <div id="splash" hidden></div>
     <div id="toast" role="status" hidden></div>
+    <div id="net" role="status" hidden>Reconnecting…</div>
     <div id="fps" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

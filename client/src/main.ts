@@ -370,15 +370,39 @@ addEventListener(
   true,
 )
 showDetail()
-// Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it.
+// Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it. By touch it comes
+// on by itself as you go in (Create room, Join, Walk around, Start), held sideways where the browser can (Android), till
+// you leave it: then it's yours to turn back on.
 const fullBtn = $('fullscreen')
+let leftFull = false
+const goFull = () =>
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(
+    () => (window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {}),
+    () => {},
+  )
 const toggleFullscreen = () => {
   if (!document.fullscreenEnabled) return
-  void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+  else (leftFull = false), void goFull()
 }
 fullBtn.hidden = !document.fullscreenEnabled
 fullBtn.onclick = toggleFullscreen
-document.addEventListener('fullscreenchange', () => (fullBtn.title = fullBtn.ariaLabel = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)')) // an icon: the words are its tooltip
+document.addEventListener('fullscreenchange', () => {
+  fullBtn.title = fullBtn.ariaLabel = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)' // an icon: the words are its tooltip
+  if (!document.fullscreenElement) leftFull = true
+})
+for (const id of ['create', 'join', 'play', 'start']) $(id).addEventListener('click', () => touch.on && !leftFull && document.fullscreenEnabled && !document.fullscreenElement && void goFull())
+// An iPhone can't take a page full screen; a game added to its Home Screen opens full screen (the manifest, index.html).
+// Say so, once.
+const homeTip = $('home-tip')
+const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+try {
+  if (handheld && !document.fullscreenEnabled && !standalone && !localStorage.getItem('outlier.tip.home')) {
+    homeTip.hidden = false
+    localStorage.setItem('outlier.tip.home', '1')
+  }
+} catch {} // no storage (private window): no tip, rather than the same one every visit
+$('home-tip-close').onclick = () => (homeTip.hidden = true)
 addEventListener('keydown', e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (e.code === 'KeyL' || e.code === 'F11') (e.preventDefault(), toggleFullscreen())
@@ -1021,6 +1045,9 @@ camsBox.addEventListener('click', () => touch.on && resume()) // the cameras, an
 addEventListener('blur', () => {
   if (state?.radio?.tx === state?.you) socket.emit('radioTx', false)
 })
+// A phone switching apps or locking hides the page, and needn't blur it first: let go of whatever's held (keys, the
+// stick, a console's part, the radio) as a blur does
+document.addEventListener('visibilitychange', () => document.hidden && dispatchEvent(new Event('blur')))
 
 // The space suit: its helmet's visor at the edges of your view (misting as you breathe), big gloves. The airlock doors open for it.
 function suit(on: boolean) {
@@ -1506,7 +1533,14 @@ socket.on('teleport', (x, z) => {
   player.teleport(x, z)
   if (state?.phase === 'meeting' || state?.phase === 'lobby') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table
 })
-socket.on('lost', () => state && location.reload()) // back after the server restarted: to the menu (the ?room= link survives)
+// Back after the server restarted, or after too long away (GRACE in server/src/index.ts): to the menu (the ?room= link
+// survives), saying why
+socket.on('lost', () => state && ((sessionStorage.lost = '1'), location.reload()))
+if (sessionStorage.lost) ($('error').textContent = 'You lost your place in the room: away too long, or the server restarted.'), delete sessionStorage.lost
+// The link dropped (a phone's signal, another app): say so till it's back, with your seat
+const net = $('net')
+socket.on('disconnect', () => (net.hidden = !state))
+socket.on('connect', () => (net.hidden = true))
 setInterval(() => {
   updateVoice(state, camera.position.x, camera.position.z, suited && !player.ghost)
   if (watching) watchTick()

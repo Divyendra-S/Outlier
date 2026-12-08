@@ -60,7 +60,9 @@ export function setAudioVolume(cat: AudioCategory, v: number) {
   if (cat === 'radio') radioBus.gain.setTargetAtTime(muted ? 0 : vols.radio * vols.master, ctx.currentTime, 0.05)
 }
 const RATE = ctx.sampleRate
-for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => ctx.resume()) // browsers start audio muted until a click
+// Browsers start audio muted until a click, and an iPhone mutes it again after a call or another app. A finger counts as a
+// click as it lifts (pointerup), not as it lands.
+for (const e of ['pointerdown', 'pointerup', 'keydown']) addEventListener(e, () => ctx.resume())
 
 const make = (secs: number, f: (t: number) => number) => {
   const b = ctx.createBuffer(1, Math.ceil(secs * RATE), RATE)
