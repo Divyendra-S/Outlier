@@ -101,7 +101,7 @@ function applyMenuMode(sharedCode: string) {
   $('public-field').hidden = shared
   $('code-label').textContent = shared ? `Invited to room ${sharedCode}` : 'Got a code?'
   joinBtn.classList.toggle('solid', shared)
-  joinBtn.replaceChildren(shared ? `Join room ${sharedCode}` : 'Join', ...(shared ? [Object.assign(document.createElement('i'), { textContent: '→' })] : []))
+  joinBtn.textContent = shared ? `Join room ${sharedCode}` : 'Join' // its arrow is index.html's (#join::after)
 }
 
 function renderPublicRooms(list: PublicRoom[]) {
@@ -121,7 +121,7 @@ function renderPublicRooms(list: PublicRoom[]) {
       b.append(
         info,
         Object.assign(document.createElement('em'), { textContent: `${r.players}/${r.max}` }),
-        Object.assign(document.createElement('i'), { textContent: 'Join →' }),
+        Object.assign(document.createElement('i'), { textContent: 'Join' }),
       )
       return b
     }),
@@ -222,7 +222,7 @@ function preview(id: MapId, animate = true) {
 function action() {
   const here = shown === current
   pickBtn.hidden = here || !canPick
-  pickBtn.replaceChildren('Select map', Object.assign(document.createElement('i'), { textContent: '→' }))
+  pickBtn.replaceChildren('Select map', document.createElement('i'))
   $('map-state').textContent = here ? 'Current map' : canPick ? '' : locked
   $('map-state').classList.toggle('here', here)
   $('map-chip-hint').textContent = asking ? 'Loading…' : canPick ? 'Change' : 'About'
@@ -675,7 +675,7 @@ export function renderRoom(r: RoomState) {
   startBtn.hidden = !lobby
   startBtn.disabled = !host || need > 0
   startBtn.textContent = !host ? 'Waiting for host' : need > 0 ? `Need ${need} more` : 'Start game'
-  if (!startBtn.disabled) startBtn.append(Object.assign(document.createElement('i'), { textContent: '→' }))
+  if (!startBtn.disabled) startBtn.append(document.createElement('i'))
   $('play').textContent = lobby ? 'Walk around' : 'Resume'
   syncWalkChat()
 }
