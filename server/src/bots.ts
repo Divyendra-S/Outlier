@@ -513,9 +513,11 @@ export function stepBots(r: Room, now: number): Effects {
       done(false)
     }
     // Tasks (fake ones for saboteurs; ghosts finish theirs too): team halves first, then weighted random among nearest.
+    // A team half is never left to chance: its partner is waiting on it, and one left waiting long enough (STUCK) calls a
+    // meeting on this bot and votes it out.
     const half = (i: number) => (m.stations[i].duo ? 0 : 1)
     const todo = [...p.todo].filter(i => where(i)).sort((a, c) => half(a) - half(c) || dist(p, where(a)!) - dist(p, where(c)!))
-    const i = b.goal?.startsWith('task:') && todo.includes(+b.goal.slice(5)) ? +b.goal.slice(5) : pickWeighted(todo)
+    const i = b.goal?.startsWith('task:') && todo.includes(+b.goal.slice(5)) ? +b.goal.slice(5) : todo.length && !half(todo[0]) ? todo[0] : pickWeighted(todo)
     if (i !== undefined) {
       const s = m.stations[i], to = where(i)!
       if (!arrived(to, 1.5)) {

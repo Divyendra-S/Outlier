@@ -244,10 +244,10 @@ first touch and goes off when a real mouse moves.
   walk-round chat go up top, and the meeting's sits above its chat.
 - A finger counts as a click as it lifts, not as it lands: whatever a browser allows only on a click (sound, a voice
   playing, full screen) waits for `pointerup` or `click` by touch. A `tap()` button fires as the finger lands, too early.
-- By touch, full screen comes on by itself as you go in (Create room, Join, Walk around, Start), held sideways where the
-  browser can (Android), till the player leaves it (`goFull()` in `main.ts`). An iPhone can't take a page full screen:
-  added to its Home Screen, the game opens full screen (`client/public/manifest.webmanifest` and the tags beside it in
-  `index.html`), and the title screen says so once. The icons are `icon.svg` drawn as PNGs; change one, redraw the rest.
+- By touch, full screen comes on by itself as you go in (Create room, Join, a public room, Walk around, Start), held
+  sideways where the browser can (Android), till the player leaves it (`goFull()` in `main.ts`). An iPhone can't take a
+  page full screen: added to its Home Screen, the game opens full screen (`client/public/manifest.webmanifest` and the
+  tags beside it in `index.html`), and the title screen says so once. The icons are `icon.svg` drawn as PNGs; change one, redraw the rest.
 - A phone puts the game away often (another app, the screen locked). Hiding the page lets go of whatever's held, as a
   blur does (`main.ts`); a dropped link says Reconnecting…; the server keeps a dropped player's seat for 90 s (`GRACE`
   in `server/src/index.ts`), and past that, the menu says why.

@@ -371,8 +371,8 @@ addEventListener(
 )
 showDetail()
 // Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it. By touch it comes
-// on by itself as you go in (Create room, Join, Walk around, Start), held sideways where the browser can (Android), till
-// you leave it: then it's yours to turn back on.
+// on by itself as you go in (Create room, Join, a public room, Walk around, Start), held sideways where the browser can
+// (Android), till you leave it: then it's yours to turn back on.
 const fullBtn = $('fullscreen')
 let leftFull = false
 const goFull = () =>
@@ -391,7 +391,9 @@ document.addEventListener('fullscreenchange', () => {
   fullBtn.title = fullBtn.ariaLabel = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)' // an icon: the words are its tooltip
   if (!document.fullscreenElement) leftFull = true
 })
-for (const id of ['create', 'join', 'play', 'start']) $(id).addEventListener('click', () => touch.on && !leftFull && document.fullscreenEnabled && !document.fullscreenElement && void goFull())
+const fullIn = () => touch.on && !leftFull && document.fullscreenEnabled && !document.fullscreenElement && void goFull()
+for (const id of ['create', 'join', 'play', 'start']) $(id).addEventListener('click', fullIn)
+$('public-rooms').addEventListener('click', e => (e.target as Element).closest('.public-row') && fullIn()) // its rows come and go
 // An iPhone can't take a page full screen; a game added to its Home Screen opens full screen (the manifest, index.html).
 // Say so, once.
 const homeTip = $('home-tip')

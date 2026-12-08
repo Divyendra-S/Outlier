@@ -1,5 +1,5 @@
 import { MAPS, type MapId } from '../../../shared/maps'
-import { COLORS, MAX_PLAYERS, PICKABLE, SETTINGS, SKINS, type RoomState, type Settings } from '../../../shared/types'
+import { COLORS, MAX_PLAYERS, PICKABLE, SETTINGS, SKINS, type PublicRoom, type RoomState, type Settings } from '../../../shared/types'
 import { onPortraits, portraitOf, SKIN_NAMES } from '../figures'
 import { socket } from '../net'
 import { getAudioVolumes, getUiClick, setAudioVolume, setUiClick, type AudioCategory } from '../sound'
@@ -98,10 +98,40 @@ function applyMenuMode(sharedCode: string) {
   const shared = !!sharedCode
   createBtn.hidden = shared
   codeInput.hidden = shared
+  $('public-field').hidden = shared
   $('code-label').textContent = shared ? `Invited to room ${sharedCode}` : 'Got a code?'
   joinBtn.classList.toggle('solid', shared)
   joinBtn.replaceChildren(shared ? `Join room ${sharedCode}` : 'Join', ...(shared ? [Object.assign(document.createElement('i'), { textContent: '→' })] : []))
 }
+
+function renderPublicRooms(list: PublicRoom[]) {
+  const box = $('public-rooms')
+  if (!list.length) {
+    box.replaceChildren(Object.assign(document.createElement('p'), { className: 'public-empty', textContent: 'No open public rooms right now.' }))
+    return
+  }
+  box.replaceChildren(
+    ...list.map(r => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'public-row', onclick: () => join(r.code) })
+      const info = document.createElement('div')
+      info.append(
+        Object.assign(document.createElement('b'), { textContent: `${r.host}'s room` }),
+        Object.assign(document.createElement('span'), { textContent: `${MAPS[r.map]?.title ?? r.map} · ${r.code}` }),
+      )
+      b.append(
+        info,
+        Object.assign(document.createElement('em'), { textContent: `${r.players}/${r.max}` }),
+        Object.assign(document.createElement('i'), { textContent: 'Join →' }),
+      )
+      return b
+    }),
+  )
+}
+socket.on('rooms', renderPublicRooms)
+socket.on('stats', ({ games }) => {
+  $('games-count').textContent = games.toLocaleString()
+  $('games-label').textContent = `${games === 1 ? 'game' : 'games'} played`
+})
 
 applyMenuMode(new URLSearchParams(location.search).get('room')?.trim().toUpperCase() ?? '')
 
@@ -537,6 +567,11 @@ for (const [cat, label] of AUDIO_CATS) {
   $('audio-settings').append(row)
 }
 
+const publicBtn = $<HTMLButtonElement>('room-public')
+publicBtn.onclick = () => {
+  if (curRoom && curRoom.hostId === curRoom.you) socket.emit('public', !curRoom.public)
+}
+
 onPortraits(() => curRoom && renderRoom(curRoom))
 export function renderRoom(r: RoomState) {
   if (curRoom?.code !== r.code) (lobbyLog.replaceChildren(), (knownPlayers = new Map()), go('play'))
@@ -554,6 +589,11 @@ export function renderRoom(r: RoomState) {
   $('room-code').textContent = r.code
   const lobby = r.phase === 'lobby'
   const host = r.hostId === r.you
+  const isPub = !!r.public
+  publicBtn.hidden = !host && !isPub
+  publicBtn.disabled = !host
+  publicBtn.ariaPressed = String(isPub)
+  publicBtn.textContent = isPub ? 'Public: On' : 'Public: Off'
   const bots = lobby ? Math.min(r.settings.bots, MAX_PLAYERS - r.players.length) : 0 // they take their seats at the start
   const need = Math.max(0, r.minPlayers - r.players.length - bots) // empty seats until there are enough to start
   $('status').textContent = ` ${r.players.length + bots}/${MAX_PLAYERS}`

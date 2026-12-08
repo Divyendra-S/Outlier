@@ -137,6 +137,9 @@
       .tip[hidden] { display: none; }
       .tip b { font-weight: 600; color: var(--ink); }
       .tip .icon { flex: none; }
+      .games-stat { display: inline-flex; align-items: center; gap: 8px; width: fit-content; padding: 6px 12px; border: 1px solid var(--rule); background: #0b0b0acc; font: 500 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+      .games-stat .dot { width: 6px; height: 6px; background: var(--ok); }
+      .games-stat b { font: 700 13px var(--mono); color: var(--ink); }
       #menu { display: grid; gap: 16px; width: 100%; max-width: 460px; margin-top: 14px; counter-reset: step; }
       @media (prefers-reduced-motion: no-preference) { #menu { animation: rise 0.6s 0.1s var(--ease) both; } }
       #menu .label::before { counter-increment: step; content: counter(step, decimal-leading-zero) '\2002'; color: var(--signal); } /* 01 Player name, 02 Got a code? */
@@ -155,6 +158,19 @@
       #code { font-weight: 600; letter-spacing: 0.3em; text-transform: uppercase; }
       #code::placeholder { color: #f3f0e83d; }
       #join { height: 52px; }
+      #public-field { margin-top: 6px; }
+      #public-label { display: flex; align-items: center; gap: 12px; }
+      #public-label::after { content: ''; flex: 1; height: 1px; background: var(--rule); }
+      #public-rooms { display: grid; gap: 6px; max-height: 170px; overflow-y: auto; scrollbar-width: thin; }
+      .public-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 1px solid var(--rule); background: #0b0b0acc; text-align: left; color: var(--ink); }
+      .public-row:hover { border-color: var(--signal); background: var(--tint); }
+      .public-row div { min-width: 0; }
+      .public-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--head-w) 15px/1.1 var(--head); letter-spacing: var(--head-track-s); text-transform: var(--head-case); }
+      .public-row span { display: block; margin-top: 3px; font: 400 11px var(--mono); color: var(--dim); }
+      .public-row em { font: 500 11px var(--mono); font-style: normal; color: var(--ok); }
+      .public-row i { font: 500 11px var(--mono); font-style: normal; text-transform: uppercase; letter-spacing: 0.06em; color: var(--signal); }
+      .public-empty { margin: 2px 0 0; font: 400 12px var(--mono); color: var(--faint); }
+      #room-public[aria-pressed='true'] { border-color: var(--ok); color: var(--ok); background: #4ade8014; }
       #error { min-height: 1.4em; margin: -8px 0 0; color: #ff8a9b; font-size: 13px; }
       .foot { display: grid; gap: 10px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--rule); }
       .col > .foot { width: calc(100vw - 2 * var(--pad)); max-width: 1240px; } /* the title screen's foot runs the width of the screen */
@@ -165,17 +181,22 @@
       @media (max-height: 820px) { .col { gap: 16px; } .title { font-size: clamp(72px, 8vw, 120px); } .col > .foot .keys { display: none; } }
       /* A phone held sideways: the name on the left, the way in on the right, both on the one screen; the credits under */
       @media (max-height: 540px) {
-        #overlay:not(:has(#lobby:not([hidden]))) .col { display: grid; grid-template: '. menu' 1fr 'eyebrow menu' auto 'title menu' auto 'lede menu' auto 'tip menu' auto 'error menu' 1fr 'foot foot' auto / minmax(0, 1fr) minmax(250px, 330px); gap: 8px 28px; max-width: none; padding: max(14px, var(--st)) calc(max(24px, var(--sr)) + 52px) max(10px, var(--sb)) max(24px, var(--sl)); } /* clear of the full-screen button */
+        #overlay:not(:has(#lobby:not([hidden]))) .col { display: grid; grid-template: '. menu' 1fr 'stat menu' auto 'eyebrow menu' auto 'title menu' auto 'lede menu' auto 'tip menu' auto 'error menu' 1fr 'foot foot' auto / minmax(0, 1fr) minmax(250px, 330px); gap: 8px 28px; max-width: none; padding: max(14px, var(--st)) calc(max(24px, var(--sr)) + 52px) max(10px, var(--sb)) max(24px, var(--sl)); } /* clear of the full-screen button */
         .eyebrow { grid-area: eyebrow; margin: 0; }
         .title { grid-area: title; font-size: clamp(44px, 8vw, 64px); }
         .lede { grid-area: lede; max-width: 32ch; font-size: 15px; }
         .tip { grid-area: tip; font-size: 13px; }
-        .col:has(.tip:not([hidden])) .eyebrow { display: none; } /* room for it on the one screen */
-        #menu { grid-area: menu; align-self: center; gap: 8px; margin: 0; }
+        .games-stat { grid-area: stat; }
+        .col:has(.tip:not([hidden])) :is(.eyebrow, .games-stat) { display: none; } /* room for it on the one screen */
+        #menu { grid-area: menu; align-self: center; gap: 6px; margin: 0; }
         .field input, #code { height: 44px; font-size: 20px; }
         #create, .join:has(#code[hidden]) #join { height: 48px; font-size: 16px; }
         #join { height: 44px; }
-        #code-label { margin-top: 4px; }
+        #code-label, #public-field { margin-top: 0; }
+        #public-rooms { max-height: 44px; } /* one room in view, the rest a scroll away */
+        .public-row { min-height: 44px; padding: 0 12px; }
+        .public-row div { display: flex; align-items: baseline; gap: 8px; }
+        .public-row span { flex: none; margin: 0; } /* its map and code beside its name, on one line */
         #error { grid-area: error; margin: 0; }
         #error:empty { min-height: 0; } /* its row stretches anyway: no room held for it */
         .col > .foot { grid-area: foot; width: auto; margin: 0; padding-top: 8px; }
@@ -190,7 +211,7 @@
       #overlay:has(#lobby:not([hidden]):not([data-view='play'])) { background: linear-gradient(180deg, #0b0b0af7 0, #0b0b0ae8 30%, #0b0b0aeb 70%, #0b0b0afa 100%); } /* the other views are reading: the world steps back */
       #overlay:has(#lobby:not([hidden])) .col { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; column-gap: 0; row-gap: 0; max-width: none; height: 100%; min-height: 640px; padding: max(16px, var(--st)) max(40px, var(--sr)) max(28px, var(--sb)) max(40px, var(--sl)); }
       #overlay:has(#lobby:not([hidden])) #fullscreen { top: max(16px, var(--st)); right: max(40px, var(--sr)); }
-      #overlay:has(#lobby:not([hidden])) :is(.eyebrow, .lede, .tip, .col > .foot) { display: none; }
+      #overlay:has(#lobby:not([hidden])) :is(.eyebrow, .lede, .tip, .games-stat, .col > .foot) { display: none; }
       #lobby:not([hidden]) { display: contents; }
       #overlay:has(#lobby:not([hidden])) .title { grid-area: 1 / 1; align-self: stretch; display: flex; align-items: center; margin: 0; padding: 0 40px 14px 0; font-size: 30px; border-bottom: 1px solid var(--rule); }
       #overlay:has(#lobby:not([hidden])) .title span { -webkit-text-stroke-width: 1.5px; }
@@ -232,6 +253,7 @@
       .crew-head .h { font-size: clamp(52px, 5.4vw, 80px); }
       #status { display: inline-block; vertical-align: top; margin: 8px 0 0 14px; font: 500 13px var(--mono); letter-spacing: 0.04em; color: var(--dim); }
       #crew-note { margin-top: 12px; font-size: 15px; }
+      .room-box { display: grid; justify-items: end; gap: 8px; }
       .room { display: flex; align-items: center; gap: 18px; }
       .room .label { line-height: 1.35; }
       #room-code { font: var(--head-w) 46px/1 var(--head); letter-spacing: 0.08em; color: var(--ink); }
@@ -1094,12 +1116,17 @@
         <h1 class="title">Out<span>lier</span></h1>
         <p class="lede">Someone on your crew is a saboteur. Finish your tasks, report the bodies, and vote them out before the lights go for good.</p>
         <p id="home-tip" class="tip" hidden><span>To play full screen, tap <b>Share</b>, then <b>Add to Home Screen</b>.</span><button id="home-tip-close" class="icon" type="button" title="Got it" aria-label="Got it"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M6 6l12 12M18 6L6 18" /></svg></button></p>
+        <div id="games-stat" class="games-stat"><span class="dot"></span><b id="games-count">—</b><span id="games-label">games played</span></div>
         <section id="menu">
           <label class="field"><span class="label">Player name</span><input id="name" placeholder="Enter a name" maxlength="16" autocomplete="off" /></label>
           <button id="create" class="btn solid">Create room</button>
           <div id="code-field" class="field">
             <span id="code-label" class="label">Got a code?</span>
             <div class="join"><input id="code" placeholder="ABCD" maxlength="4" autocomplete="off" aria-label="Room code" /><button id="join" class="btn">Join</button></div>
+          </div>
+          <div id="public-field" class="field">
+            <span id="public-label" class="label">Public rooms</span>
+            <div id="public-rooms"><p class="public-empty">No open public rooms right now.</p></div>
           </div>
         </section>
         <section id="lobby" data-view="play" hidden>
@@ -1136,11 +1163,14 @@
                 <h2 class="h">Crew<i class="dot">.</i><span id="status"></span></h2>
                 <p id="crew-note" class="note"></p>
               </div>
-              <div class="room">
-                <button id="watch" class="link" type="button" hidden>Watch last round</button>
-                <span class="label">Room<br />code</span>
-                <b id="room-code"></b>
-                <button id="copy" class="btn small" type="button"><span>Copy invite</span></button>
+              <div class="room-box">
+                <div class="room">
+                  <button id="watch" class="link" type="button" hidden>Watch last round</button>
+                  <span class="label">Room<br />code</span>
+                  <b id="room-code"></b>
+                  <button id="copy" class="btn small" type="button"><span>Copy invite</span></button>
+                </div>
+                <button id="room-public" class="btn small" type="button" aria-pressed="true" title="Listed on the homepage so solo players can join"></button>
               </div>
             </div>
             <ol id="players"></ol>

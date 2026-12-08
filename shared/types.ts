@@ -131,11 +131,19 @@ export interface RadioState {
   tx?: string // player currently holding the one-way push-to-talk lock
   deaf?: string // set to your id if you are the dead-zoned player who cannot hear stage 2
 }
+export interface PublicRoom {
+  code: string
+  host: string
+  map: MapId
+  players: number
+  max: number
+}
 // Each player gets their own copy: the server leaves out what they mustn't know.
 export interface RoomState {
   code: string
   you: string // your player id: kept when you reconnect, unlike socket.id
   hostId: string
+  public?: boolean // listed on the homepage so solo players can join
   phase: 'lobby' | 'playing' | 'meeting' | 'over'
   map: MapId // the host picks it in the lobby
   minPlayers: number
@@ -254,10 +262,13 @@ export interface ServerToClient {
   kicked: () => void // removed from the room by the host
   lost: () => void // you have no seat (server restarted, or you were gone over 30 s)
   ice: (servers: IceServer[]) => void // the voice relay (TURN) and a short-lived login for it, on connecting
+  rooms: (list: PublicRoom[]) => void // open public rooms, for the homepage
+  stats: (s: { games: number }) => void // total rooms ever created, shown as games played
 }
 export type IceServer = { urls: string | string[]; username?: string; credential?: string }
 export interface ClientToServer {
   join: (code: string | null, name: string, ack: (error?: string) => void) => void // null code = create a room
+  public: (on: boolean) => void // host: list or unlist this room on the homepage
   color: (color: number) => void
   skin: (skin: number) => void // index into SKINS, in the lobby
   map: (map: MapId) => void // host, in the lobby

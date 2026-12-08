@@ -141,6 +141,7 @@ function draw(ids: string[], waited: (id: string) => number, n: number) {
 // One room's state. Pure (no sockets, time passed in) so it can be unit-tested.
 export class Room {
   hostId = ''
+  isPublic = true
   phase: RoomState['phase'] = 'lobby'
   map: MapId = 'town' // Hollowmere till the host picks another
   players = new Map<string, Player>()
@@ -239,6 +240,13 @@ export class Room {
     if (id !== this.hostId || this.phase !== 'lobby' || !isMap(map)) return false
     this.map = map
     this.seat()
+    return true
+  }
+
+  // Host: list or unlist the room on the homepage.
+  setPublic(id: string, on: unknown): boolean {
+    if (id !== this.hostId || typeof on !== 'boolean' || this.isPublic === on) return false
+    this.isPublic = on
     return true
   }
 
@@ -1082,6 +1090,7 @@ export class Room {
       code: this.code,
       you: viewer,
       hostId: this.hostId,
+      ...(this.isPublic && { public: true }),
       phase: this.phase,
       map: this.map,
       minPlayers: this.minPlayers,
