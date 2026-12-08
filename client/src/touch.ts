@@ -1,9 +1,11 @@
+import type { Dock } from './dock'
 import type { Player } from './player'
 
 // Playing by touch: a phone or a tablet, which has no mouse to capture and no keys. A thumb down on the left of the screen
 // is a stick, wherever it lands (the ring jumps there): push to walk, the further the faster, and all the way to the rim
 // to run. A finger anywhere else turns the view as you drag. The buttons (the action bar, main.ts) are pressed by hand.
-// Each finger keeps its job till it lifts, so one walks while another looks.
+// Each finger keeps its job till it lifts, so one walks while another looks. At a console's panel the whole screen is
+// the panel: the first finger down works it, where it is (dock.ts).
 // Touch mode comes on with the first touch (or at once on a phone) and goes off as soon as a real mouse moves: an iPad
 // with a trackpad plays the laptop way.
 const R = 56 // px: how far the stick's knob goes from where the thumb came down; past it, the ring follows the thumb
@@ -18,12 +20,14 @@ export class Touch {
   private ox = 0 // where it came down (or where the ring's been dragged to)
   private oy = 0
   private looks = new Map<number, { x: number; y: number }>() // the fingers turning the view, where each was last
+  private hand = -1 // the finger working a panel
   private ring = document.getElementById('stick')!
   private knob = this.ring.firstElementChild as HTMLElement
 
   constructor(
     private player: Player,
     surface: HTMLElement,
+    dock: Dock,
   ) {
     this.set(matchMedia('(pointer: coarse)').matches)
     addEventListener('pointerdown', e => e.pointerType === 'touch' && !document.pointerLockElement && this.set(true), true)
@@ -32,8 +36,11 @@ export class Touch {
     surface.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'touch') return
       e.preventDefault() // no mouse events after it (a click would ask for the mouse, or press at a console), no zoom
+      if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur() // ...nor a click's letting go of a text box
       surface.setPointerCapture(e.pointerId)
-      if (this.id < 0 && e.clientX < innerWidth * LEFT) {
+      if (dock.touching) {
+        if (this.hand < 0) (this.hand = e.pointerId), dock.point(e.clientX, e.clientY, true)
+      } else if (this.id < 0 && e.clientX < innerWidth * LEFT) {
         this.id = e.pointerId
         this.ox = e.clientX
         this.oy = e.clientY
@@ -43,18 +50,23 @@ export class Touch {
     })
     surface.addEventListener('pointermove', e => {
       const l = this.looks.get(e.pointerId)
-      if (l) {
+      if (e.pointerId === this.hand) dock.point(e.clientX, e.clientY, true)
+      else if (l) {
         const k = TURN / innerWidth
         player.controls.turn((e.clientX - l.x) * k, (e.clientY - l.y) * k)
         l.x = e.clientX
         l.y = e.clientY
       } else if (e.pointerId === this.id) this.push(e.clientX, e.clientY)
     })
-    const up = (e: PointerEvent) => (e.pointerId === this.id ? this.release() : this.looks.delete(e.pointerId))
+    const up = (e: PointerEvent) => {
+      if (e.pointerId === this.hand) (this.hand = -1), dock.point(e.clientX, e.clientY, false)
+      else if (e.pointerId === this.id) this.release()
+      else this.looks.delete(e.pointerId)
+    }
     surface.addEventListener('pointerup', up)
     surface.addEventListener('pointercancel', up)
     surface.addEventListener('contextmenu', e => this.on && e.preventDefault()) // a long press
-    addEventListener('blur', () => (this.release(), this.looks.clear()))
+    addEventListener('blur', () => this.drop())
     this.rest()
   }
 
@@ -63,7 +75,13 @@ export class Touch {
     this.on = on
     this.player.controls.touch = on
     document.body.classList.toggle('touch', on)
-    if (!on) this.release(), this.looks.clear()
+    if (!on) this.drop()
+  }
+  // Every finger's job, gone (the dock lets go of its own on a blur)
+  private drop() {
+    this.release()
+    this.looks.clear()
+    this.hand = -1
   }
 
   private push(x: number, y: number) {

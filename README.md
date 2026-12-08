@@ -106,10 +106,10 @@ On a phone or a tablet, held sideways:
 | --- | --- |
 | Left thumb | Move. The stick appears where your thumb lands; push it to the edge to run |
 | Drag anywhere else | Look |
-| Buttons, bottom right | Use, Jump, Report, Kill (or your role's action), Vent, Sabotage, Radio, Map, Mic and Menu. Use's label says what it will do. Held at a console, Use presses |
+| Buttons, bottom right | Use, Jump, Report, Kill (or your role's action), Vent, Sabotage, Radio, Map, Mic and Menu. Use's label says what it will do |
+| At a console | Tap, hold or drag its parts with a finger. Use turns into Back, to step away |
+| Page, on the pager | Message your partner on a two-person task |
 | Skip | Skip a cutscene |
-
-Touch controls are new: the tasks at the consoles still play best with a mouse.
 
 Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine.
 

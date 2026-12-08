@@ -121,18 +121,38 @@ exactly as before.
 
 ## Phase 2: tasks on touch
 
-- [ ] In a task panel, **aim from your finger**: cast the ray from the touch point instead of `CENTER` in `dock.ts`.
-      A tap is a press and release, and a held finger is "down".
-- [ ] Panels that grab the mouse (`rig.grab`) take their `dx` and `dy` from the finger's drag.
-- [ ] A **Step away** button stands in for "WASD to step away". (Since Phase 1 the stick and Jump already step away;
-      decide whether a button is still worth its space.)
-- [ ] At a console, light **Use** while the crosshair (or finger) is over a part, and reword hints that say "Click" or
-      "Hold Click". The console's prompt sits over the touch buttons on a phone: move it.
-- [ ] Go through every task (`client/src/rigs.ts`) on a phone. Each one has to work with a finger and be big enough to
-      hit. The card swipe and the sluice drag should feel natural.
-- [ ] Two-person tasks and the code keypad work by touch.
+- [x] In a task panel, **aim from your finger**: the ray is cast from where the finger is (`dock.point()`, fed by
+      `touch.ts`), not from the screen's centre. A tap is a press and a release, a held finger is "down", and a tap
+      shorter than a frame still counts. At a panel the whole screen is the panel: no stick, no looking round.
+- [x] **Fingers are bigger than crosshairs.** A touch that misses every part by up to 24 px gets the nearest one, so
+      the wire plugs (16 px across on a small phone), the breakers and the sluice pegs are easy to hit.
+- [x] Panels that grab the mouse (`rig.grab`: the valve, the knobs, the pump, the sluice gate) take their `dx` and `dy`
+      from the finger's drag across the panel, scaled to what the mouse would move. The valve's wheel follows a finger
+      circled round it.
+- [x] **Back**, not a Step away button: at a console by touch, Use reads **Back** and steps away. (The stick is gone
+      at a panel, since the whole screen is the panel; at a scope it's still there and still steps away.)
+- [x] Use doesn't light over a part: by touch the finger presses the part itself, and on a laptop the crosshair already
+      lights up over one. Hints by touch say Tap, Hold, Drag and "circle your finger", and never name a key, the mouse or
+      the crosshair (`HAND` in `dock.ts`).
+- [x] **The console's screen by touch:** the panel fills two thirds of the screen's height, the task list, minimap and
+      compass step aside, the prompt sits under the panel, and only Mic, Radio and Back stay, down the right side. The
+      pager goes up into the top left corner, off the panel. At a scope, its meter says what the prompt would, so the
+      prompt goes.
+- [x] Every task (`client/src/rigs.ts`), all 23 kinds, opened on a small phone, a big phone and a tablet: each fits
+      between the prompt and the buttons, and a tap on its smallest part presses that part. Finished by finger: wires
+      (one lead dragged to its socket), order, switches, the card swipe, hold, pump, sluice, drill, fuel, chisel, stoke
+      and scrub. The valve, the knobs and the keypad answer the finger; the scope looks round as you drag.
+- [x] Two-person tasks and the code keypad work by touch. The pager (moved here from Phase 3) has a **Page** button by
+      touch, and the two-person tasks' screens say "page them" instead of "[Y] page".
 
 **Done when:** a phone player can finish every task on every map.
+
+**Where it stands (2026-12-08):** done in Chrome pretending to be a phone; a real phone is still to try. See
+**Findings → Phase 2 in Chrome**.
+
+**Fixed on the way, for laptops too:** since 2026-11-30 (`d8606d5`) a console's zoom never showed. The camera's
+projection was only rebuilt when its far plane moved, so the panel stayed at the walking view's 75° instead of
+58°, and the scope never zoomed to 12° or cut off the trees round its lens. `dock.ts` now rebuilds it as it zooms.
 
 ---
 
@@ -149,7 +169,8 @@ exactly as before.
 - [ ] **The in-game HUD on a phone.** Shrink or fold away the task list, the minimap and the pager, so they don't
       cover the screen or each other, and leave room for the touch buttons. On a small phone the round minimap sits
       under the button cluster, and the task list under the stick. Maybe smaller buttons on short screens: the cluster
-      is 256 × 172 px, and looking works anywhere off it.
+      is 256 × 172 px, and looking works anywhere off it. Walking round, the pager sits on the stick (at a console it
+      moves out of the way).
 - [ ] **Role reveal and meeting.** The reveal panel fits; the meeting's chat box is on screen.
 - [ ] **Bigger tap targets** (at least about 44 px) in each of these:
   - the menu and the lobby (colour, character, map, settings)
@@ -159,11 +180,12 @@ exactly as before.
   - the security cameras and the CCTV tapes
   - the replay
   - the role reveal and the end screen
-- [ ] The key hints on screen read as button names in touch mode. Done in Phase 1: the prompt and the action buttons
-      (their keys are hidden), cutscenes, panels and the cameras. Left: the big map's key ("Tab / M map · click to mark
-      a spot"), the pager's "[Y] Page", the lobby chat's "[Enter] Chat", the menu's key list and the Controls window.
-- [ ] **Typing by touch.** The pager (Y) and the lobby's walk-around chat (Enter) only open from a keyboard: give them
-      a button.
+- [ ] The key hints on screen read as button names in touch mode. Done in Phases 1 and 2: the prompt and the action
+      buttons (their keys are hidden), cutscenes, panels, the cameras, the consoles' hints and the pager. Left: the big
+      map's key ("Tab / M map · click to mark a spot"), the lobby chat's "[Enter] Chat", the menu's key list and the
+      Controls window.
+- [ ] **Typing by touch.** The lobby's walk-around chat (Enter) only opens from a keyboard: give it a button. (The
+      pager got its Page button in Phase 2.) Check the phone's keyboard doesn't push the screen around while typing.
 
 **Done when:** every screen fits and works on a small phone (iPhone SE size) and on a tablet.
 
@@ -221,7 +243,7 @@ switching apps.
 | --- | --- | --- |
 | 0 | Try it on real phones | In progress: emulator pass done, real phones next |
 | 1 | Touch controls | Built, passes in Chrome pretending to be a phone; try on a real phone |
-| 2 | Tasks on touch | Not started |
+| 2 | Tasks on touch | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 3 | Screens at phone size | Not started |
 | 4 | Speed and heat | Not started |
 | 5 | Full screen, home screen, voice | Not started |
@@ -350,6 +372,48 @@ Not covered yet:
 The script is in the scratchpad: `phone/phase1.mjs`, not kept.
 
 Seen along the way: the pager shows over the crash cutscene's letterbox (laptops too).
+
+### Phase 2 in Chrome (2026-12-08)
+
+Headless Chrome with touch on, unable to capture the mouse, in a Jungle round alone (no saboteur, so nothing ends it
+mid-test). Every kind of task was opened at a real console, by touch, at three sizes; then they were played by finger
+on the small phone. Then a laptop, the same way.
+
+| Check | Small phone (667 × 330) | Big phone (915 × 356) | Tablet (1180 × 780) |
+| --- | --- | --- | --- |
+| All 23 kinds fit: on screen, clear of the prompt, the buttons and the pager | ✓ | ✓ | ✓ |
+| No keys, mouse or crosshair named; only Mic, Radio and Back; the HUD aside | ✓ | ✓ | ✓ |
+| The panel's share of the screen's height | 66% | 66% | 66% |
+| Back steps away; the HUD and the buttons come back | ✓ | ✓ | ✓ |
+
+On the small phone:
+
+- A tap on each kind's smallest part presses that part (all 20 kinds that have parts).
+- The smallest parts: the breakers 12 px across, the fuel nozzle's trigger 15, the wire plugs 16, the sluice pegs 17.
+  A tap 14 px off a plug still picks it up.
+- Finished by finger: wires, order, switches, swipe, hold, pump, sluice, drill, fuel, chisel, stoke and scrub.
+- The valve's wheel follows a finger circled round it, about 10% ahead of it. The tune knobs turn as they're dragged.
+  The keypad takes 4 7 1 9 OK in turn.
+- At the scope a drag looks round, slowly, as the mouse does there. The stick shows, and Back reads Back.
+- Page by touch opens the pager for typing, and a tap anywhere else closes it.
+
+On the laptop: a console as before (keys named, "WASD Step away", the HUD and crosshair up, a click presses the key
+under the crosshair), now at its 58° again. No page errors on either.
+
+The Phase 1 checks still pass (44/44 on the big phone and the laptop, 35/35 on the small phone). Two changed:
+- at a console a finger on the panel presses, where Use held did;
+- Back steps away, where the stick did.
+
+Not covered yet:
+- The phone's own keyboard while paging: there's none in headless Chrome.
+- Glyphs, sample, simon and breach played to the end. Those need what the screen shows (which carving, which
+  rock), and the taps themselves were checked.
+- The two-person tasks with a real partner. A stand-in partner was fed to the page.
+
+Seen along the way: the first time each kind of task opens, its materials compile and the game pauses for a moment
+(AGENTS.md: "Create materials when the map loads"). Worth a look in Phase 4: rigs are built when you step up.
+
+The script is in the scratchpad: `phone/phase2.mjs`, not kept.
 
 ### On real phones
 

@@ -94,7 +94,7 @@ const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 1
 camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
 const dock = new Dock(scene, camera, player.controls) // at a console, working its rig
-const touch = new Touch(player, renderer.domElement) // a phone or a tablet: a stick, a finger to look, buttons
+const touch = new Touch(player, renderer.domElement, dock) // a phone or a tablet: a stick, a finger to look, buttons
 
 // The frame: the world and what you carry into an HDR buffer, bloom off the bright parts, then the finish (tone mapping, the
 // map's grade, vignette, grain), and last FXAA to the screen for smooth edges. No multisampling: on Metal a multisampled
@@ -650,7 +650,7 @@ function aim() {
     relocking && !player.controls.isLocked ? 'Click to continue'
     : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
-    : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : pick !== undefined ? `Click: go to ${map.vents[pick].room} · [V] Climb out` : `${touch.on ? 'Tap' : 'Click'} a room to go there · [V] Climb out`)
+    : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : `${touch.on ? 'Tap' : 'Click'}${pick !== undefined ? `: go to ${map.vents[pick].room}` : ' a room to go there'} · [V] Climb out`)
     : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : role === 'medic' ? 'Shield' : 'Kill'} ${victim.name}`
     : report ? (examine ? '[R] Report body · [Q] Examine it' : '[R] Report body')
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
@@ -689,9 +689,10 @@ function aim() {
   const warn = !!exposeEnd && exposeEnd - performance.now() <= WARN_MS
   if (warn !== warned && (warned = warn)) splash('KILL OR BE SEEN', `Your location will be revealed to everyone if you don't kill in the next ${WARN_MS / 1000}s.`, 'sab', 4000), play('clank')
   const meet = button && !!state?.button && !critical && meetIn <= 0
-  act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || meet)
-  // By hand, the button says what it'll do (in the order `does.use` tries them); the prompt says the rest
-  setText(useLabel, !touch.on ? 'Use' : fix !== undefined ? 'Fix' : meet ? 'Meeting' : screen === 'cams' ? 'Cams' : screen ? 'Admin' : rack ? 'Suit' : ride ? 'Lift' : found !== undefined ? 'Take' : station !== undefined ? 'Task' : 'Use')
+  act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || meet || (touch.on && dock.active))
+  // By hand, the button says what it'll do (in the order `does.use` tries them); the prompt says the rest. At a console
+  // it steps away.
+  setText(useLabel, !touch.on ? 'Use' : dock.active ? 'Back' : fix !== undefined ? 'Fix' : meet ? 'Meeting' : screen === 'cams' ? 'Cams' : screen ? 'Admin' : rack ? 'Suit' : ride ? 'Lift' : found !== undefined ? 'Take' : station !== undefined ? 'Task' : 'Use')
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim || examine || (role === 'hacker' && living && !!state?.hack), me?.saboteur || role === 'sheriff' ? killIn : 0)
@@ -775,6 +776,7 @@ const rigCtx = (station: number, title: string): Ctx => ({
   map: mapId,
   title,
   station,
+  touch: touch.on,
   duo: () => state?.duo,
   hunt: () => state?.hunt,
   name: id => state?.players.find(p => p.id === id)?.name ?? 'your partner',
@@ -994,8 +996,9 @@ addEventListener('keydown', e => {
   if (dock.active && player.controls.isLocked && STEP.includes(e.code)) leaveDock()
 })
 addEventListener('keyup', e => e.code === 'KeyG' && does.radio(false))
-// The same by hand: the action bar's buttons, on a touchscreen. Use held at a console is a press there, as E is.
-tap($('a-use'), () => (dock.active ? dock.press(true) : does.use()), () => dock.press(false))
+// The same by hand: the action bar's buttons, on a touchscreen. At a console a finger works the panel itself, and Use
+// is Back.
+tap($('a-use'), () => (dock.active ? leaveDock() : does.use()))
 tap($('a-kill'), () => does.kill())
 tap($('a-report'), () => does.report())
 tap($('a-vent'), () => does.vent())

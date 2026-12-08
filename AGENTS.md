@@ -32,6 +32,9 @@ theme; `painted()` in `main.ts` turns the mip levels on for those maps only).
   `detail(level)` thins what it can do without (the grass and leaves).
 - Keep the 60 fps cap at the top of the animation loop (otherwise a 120 Hz screen draws twice as often, for twice the
   heat). Don't start a second `requestAnimationFrame` loop; hook into the existing one.
+- The camera's projection is rebuilt only when its far plane moves (`main.ts`), not every frame. Whatever changes
+  `camera.fov` or `camera.near` calls `updateProjectionMatrix()` itself, when it changes (as `zoom()` in `dock.ts` does),
+  or the change never shows.
 
 ### Shadows are drawn once
 
@@ -207,8 +210,12 @@ first touch and goes off when a real mouse moves.
   `does`, with its key and its button, never only in the keydown handler: otherwise the two drift apart.
 - A touchscreen has no pointer lock. `Controls` (`player.ts`) counts itself locked while you play, so
   `player.controls.isLocked` and its lock and unlock events still mean "in the game, not in a menu or a panel". Wait on
-  those, not on `document.pointerLockElement`, which a touchscreen never sets. (The lobby's chat and the pager still
-  read it, so they're keyboard-only for now.)
+  those, not on `document.pointerLockElement`, which a touchscreen never sets. (The lobby's chat still reads it, so it's
+  keyboard-only for now; the pager has a Page button by touch.)
 - The stick and the look are moved by pointer events, not in the frame. The buttons are the action bar's own (`#actions`),
   lit by the same `act()` calls. Anything only for touch gets the `touch-only` class, anything only for keys `keys-only`.
+- At a console by touch there's no crosshair: the first finger on the screen is the pointer (`dock.point()`). The ray is
+  cast from it, a touch that just misses gets the nearest part, and its drag across the panel reaches a rig as `dx`/`dy`,
+  as the mouse's would. Use reads Back. A rig's hint is reworded for touch in `dock.hint()` (`HAND`): write hints with
+  `[Click]`, `[Drag]` and `Hold [Click] on`, and anything else that names a key or the mouse goes in that list.
 - Test it in Chrome's device toolbar with a phone selected: touch is emulated there.
