@@ -30,6 +30,7 @@ const LOCALE: Record<MapId, string> = {
 }
 const STORY = { crash: 'The crash', balloon: 'By balloon' } as const
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
+export const keyHint = (text: string) => Object.assign(document.createElement('span'), { className: 'keys-only', textContent: text }) // " (T)": not by touch
 const COLOR_NAMES = 'red blue green yellow purple orange cyan pink white brown'.split(' ') // same order as COLORS
 
 // Your character: remembered on this browser, and asked for again in every room you join.
@@ -100,7 +101,7 @@ function applyMenuMode(sharedCode: string) {
   $('public-field').hidden = shared
   $('code-label').textContent = shared ? `Invited to room ${sharedCode}` : 'Got a code?'
   joinBtn.classList.toggle('solid', shared)
-  joinBtn.replaceChildren(shared ? `Join room ${sharedCode}` : 'Join', ...(shared ? [Object.assign(document.createElement('i'), { textContent: '→' })] : []))
+  joinBtn.textContent = shared ? `Join room ${sharedCode}` : 'Join' // its arrow is index.html's (#join::after)
 }
 
 function renderPublicRooms(list: PublicRoom[]) {
@@ -120,7 +121,7 @@ function renderPublicRooms(list: PublicRoom[]) {
       b.append(
         info,
         Object.assign(document.createElement('em'), { textContent: `${r.players}/${r.max}` }),
-        Object.assign(document.createElement('i'), { textContent: 'Join →' }),
+        Object.assign(document.createElement('i'), { textContent: 'Join' }),
       )
       return b
     }),
@@ -141,9 +142,30 @@ function backToMenu(msg = '') {
   lobbyEl.hidden = true
   $('menu').hidden = false
   error.textContent = msg
+  left()
+  if (history.state?.guard) (dropping = true), history.back() // the spare entry goes with the room
   history.replaceState(null, '', location.pathname)
   applyMenuMode('')
 }
+function leaveRoom() {
+  socket.emit('leave')
+  curRoom = undefined // back in, even to the same room: a fresh start
+  backToMenu()
+}
+
+// Back (a phone's back button or swipe, the browser's) in a room: the first press stays and says so, a second within 3 s
+// leaves, as Leave's second click does. A spare history entry, pushed as you go in (renderRoom), takes the first press.
+let backed: ReturnType<typeof setTimeout> | undefined
+let dropping = false // backToMenu() stepping off the spare entry itself
+addEventListener('popstate', () => {
+  if (dropping) return (dropping = false), history.replaceState(null, '', location.pathname)
+  if (!curRoom) return
+  if (backed) return clearTimeout(backed), (backed = undefined), (toast.hidden = true), unsure(), leaveRoom()
+  history.pushState({ guard: true }, '', location.href)
+  backed = setTimeout(() => (backed = undefined), 3000)
+  const round = curRoom.phase === 'playing' || curRoom.phase === 'meeting'
+  toastIt(BACK, 'Press back again to leave', round ? 'You’ll leave the round' : 'You’ll leave the room', 3000)
+})
 createBtn.onclick = () => join(null)
 joinBtn.onclick = () => join(codeInput.value.trim())
 // Enter in the name or the code does what the button below it does: create (or join, when invited), or join that code
@@ -164,9 +186,7 @@ leaveBtn.onclick = () => {
     return
   }
   unsure()
-  socket.emit('leave')
-  curRoom = undefined // back in, even to the same room: a fresh start
-  backToMenu()
+  leaveRoom()
 }
 socket.on('kicked', () => backToMenu('You were removed from the room'))
 
@@ -221,7 +241,7 @@ function preview(id: MapId, animate = true) {
 function action() {
   const here = shown === current
   pickBtn.hidden = here || !canPick
-  pickBtn.replaceChildren('Select map', Object.assign(document.createElement('i'), { textContent: '→' }))
+  pickBtn.replaceChildren('Select map', document.createElement('i'))
   $('map-state').textContent = here ? 'Current map' : canPick ? '' : locked
   $('map-state').classList.toggle('here', here)
   $('map-chip-hint').textContent = asking ? 'Loading…' : canPick ? 'Change' : 'About'
@@ -236,6 +256,8 @@ export function veil(id: MapId) {
 export const unveil = () => veilEl.classList.add('off')
 let built: (id: MapId) => void = () => {}
 export const onPick = (fn: (id: MapId) => void) => void (built = fn) // main.ts: build the picked map now, not on the server's word
+let left = () => {}
+export const onLeave = (fn: () => void) => void (left = fn) // main.ts: out of the room (by Back, mid-game too), let go of the game
 function chip(id: MapId) {
   $<HTMLImageElement>('map-chip-art').src = ART[id]
   $('map-chip-name').textContent = MAPS[id].title
@@ -285,12 +307,14 @@ const copyInvite = () =>
     copied = setTimeout(() => (copyText.textContent = 'Copy invite'), 1800)
   })
 $('copy').onclick = copyInvite
-// A copied link: a violet slab drops in at the foot of the screen
+// A copied link (or a press of Back): a violet slab drops in at the foot of the screen
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 12.5l5 5 10-11"/></svg>'
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M14.5 5.5l-6.5 6.5 6.5 6.5"/></svg>'
 const toast = $('toast')
 let toasted: ReturnType<typeof setTimeout> | undefined
-function toastCopied() {
-  toast.innerHTML = `<i>${CHECK}</i><span><b>Invite link copied</b><small>Send it to your crew</small></span>`
+const toastCopied = () => toastIt(CHECK, 'Invite link copied', 'Send it to your crew', 1800)
+function toastIt(icon: string, title: string, sub: string, ms: number) {
+  toast.innerHTML = `<i>${icon}</i><span><b>${title}</b><small>${sub}</small></span>`
   toast.hidden = false
   toast.classList.remove('out')
   void toast.offsetWidth // restart the drop-in on a second click
@@ -298,7 +322,7 @@ function toastCopied() {
   toasted = setTimeout(() => {
     toast.classList.add('out')
     toasted = setTimeout(() => (toast.hidden = true), 250)
-  }, 1800)
+  }, ms)
 }
 startBtn.onclick = () => commit(() => socket.emit('start', err => (error.textContent = err ?? ''))) // the map picked first, then the round
 
@@ -395,7 +419,7 @@ export const flipVoice = () =>
       const on = voiceOn()
       toggle(voiceBtn, 'Mic', on, 'T')
       const mMic = document.getElementById('m-mic') // the meeting's own mic button
-      if (mMic) (mMic.textContent = on ? 'Mic: On (T)' : 'Mic: Off (T)'), mMic.classList.toggle('on', on)
+      if (mMic) mMic.replaceChildren(on ? 'Mic: On' : 'Mic: Off', keyHint(' (T)')), mMic.classList.toggle('on', on)
       void refreshDevices()
     },
     () => splash('NO MIC', 'Voice needs microphone access, and the https link (or localhost)', 'sab', 3500),
@@ -439,7 +463,10 @@ socket.on('chat', (from, text) => {
   addWalkLine(name, color, text)
 })
 
-// Walkaround chat: faded overlay messages while roaming in the lobby before the game starts
+// Walkaround chat: faded overlay messages while roaming in the lobby before the game starts. Enter opens it, or Chat by
+// touch (`does.chat`, main.ts); a tap or a click anywhere else closes it.
+let walking = false // in the game, not in a menu: the controls' lock (main.ts)
+export const inGame = (on: boolean) => ((walking = on), syncWalkChat())
 const walkChat = $('walk-chat')
 const walkLog = $('walk-chat-log')
 const walkForm = $<HTMLFormElement>('walk-chat-form')
@@ -456,7 +483,7 @@ function closeWalkChat() {
   walkInput.blur()
 }
 function syncWalkChat() {
-  const active = !!curRoom && (curRoom.phase === 'lobby' || curRoom.phase === 'over') && !!document.pointerLockElement
+  const active = !!curRoom && (curRoom.phase === 'lobby' || curRoom.phase === 'over') && walking
   walkChat.hidden = !active
   if (!active) closeWalkChat()
 }
@@ -482,12 +509,8 @@ walkInput.addEventListener('keydown', e => {
   e.stopPropagation() // typing isn't walking
   if (e.code === 'Escape') (e.stopImmediatePropagation(), closeWalkChat())
 })
-addEventListener('keydown', e => {
-  if (e.code !== 'Enter' || e.target instanceof HTMLInputElement || walkChat.hidden || !walkForm.hidden || !document.pointerLockElement) return
-  e.preventDefault()
-  openWalkChat()
-})
-document.addEventListener('pointerlockchange', syncWalkChat)
+walkInput.addEventListener('blur', () => !walkForm.hidden && closeWalkChat())
+export const chat = () => walking && !walkChat.hidden && walkForm.hidden && (openWalkChat(), true)
 
 // A row of the options: a slider, or a switch for what's on or off
 const fill = (input: HTMLInputElement) => input.style.setProperty('--p', `${((+input.value - +input.min) / (+input.max - +input.min || 1)) * 100}%`)
@@ -585,7 +608,8 @@ export function renderRoom(r: RoomState) {
   $('menu').hidden = true // also when a refresh rejoins without the menu
   lobbyEl.hidden = false
   void refreshDevices()
-  history.replaceState(null, '', `?room=${r.code}`) // shareable link
+  history.replaceState(history.state, '', `?room=${r.code}`) // shareable link (kept on the spare entry, if it's that)
+  if (!history.state?.guard) history.pushState({ guard: true }, '', location.href) // for Back to take (popstate above)
   $('room-code').textContent = r.code
   const lobby = r.phase === 'lobby'
   const host = r.hostId === r.you
@@ -675,7 +699,7 @@ export function renderRoom(r: RoomState) {
   startBtn.hidden = !lobby
   startBtn.disabled = !host || need > 0
   startBtn.textContent = !host ? 'Waiting for host' : need > 0 ? `Need ${need} more` : 'Start game'
-  if (!startBtn.disabled) startBtn.append(Object.assign(document.createElement('i'), { textContent: '→' }))
+  if (!startBtn.disabled) startBtn.append(document.createElement('i'))
   $('play').textContent = lobby ? 'Walk around' : 'Resume'
   syncWalkChat()
 }

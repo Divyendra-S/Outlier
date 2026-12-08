@@ -3,7 +3,7 @@ import { socket } from '../net'
 import { drawVhsFrame } from '../vhs'
 import { camOn, getLocalVideo, getRemoteVideo, micBadge, toggleCam, updateMicBadges, voiceOn } from '../voice'
 import { splash } from './hud'
-import { flipVoice, hex } from './lobby'
+import { flipVoice, hex, keyHint } from './lobby'
 
 // Meeting panel: who called it, the stage timer, vote cards, VHS webcam feeds, clue tape launcher, chat.
 const $ = (id: string) => document.getElementById(id)!
@@ -25,7 +25,14 @@ const feedCanvases = new Map<string, HTMLCanvasElement>()
 export function setCluesOpener(cb: (clips: ClueClip[]) => void) {
   openCluesCb = cb
 }
+// Out of the room mid-meeting (main.ts): no word comes to end it
+export function closeMeeting() {
+  box.hidden = true
+  room = undefined
+  feedCanvases.clear()
+}
 
+const touching = () => document.body.classList.contains('touch') // touch.ts
 const player = (id?: string) => room?.players.find(p => p.id === id)
 const name = (id?: string) => player(id)?.name ?? 'Someone'
 const ejecting = () => room?.meeting?.stage === 'result' && endAt - performance.now() < EJECT_MS
@@ -60,7 +67,7 @@ micBtn.onclick = () => void flipVoice()
 
 function syncMicBtn() {
   const on = voiceOn()
-  micBtn.textContent = on ? 'Mic: On (T)' : 'Mic: Off (T)'
+  micBtn.replaceChildren(on ? 'Mic: On' : 'Mic: Off', keyHint(' (T)'))
   micBtn.classList.toggle('on', on)
 }
 
@@ -133,7 +140,7 @@ setInterval(() => {
 
 export function renderMeeting(r: RoomState) {
   const m = r.meeting
-  if (m && !room?.meeting) log.replaceChildren(), setTimeout(() => input.focus()) // a new meeting
+  if (m && !room?.meeting) log.replaceChildren(), touching() || setTimeout(() => input.focus()) // a new meeting (by touch, no keyboard over it unasked)
   room = r
   endAt = performance.now() + (m?.endIn ?? 0)
   box.hidden = !m || ejecting()

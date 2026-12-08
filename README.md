@@ -2,7 +2,7 @@
 
 **Someone on your crew is a saboteur.** Finish your tasks, report the bodies, and vote them out before the lights go for good.
 
-A first-person social deduction game for 3–10 players, played in the browser. No download, no account.
+A first-person social deduction game for 3–10 players, played in the browser on a computer, a phone or a tablet. No download, no account.
 
 ### ▶ [Play now at play.outlier.site](https://play.outlier.site/)
 
@@ -100,7 +100,21 @@ The host can switch each special role on or off.
 | <kbd>?</kbd> | The full list of controls |
 | <kbd>Esc</kbd> | Free the mouse |
 
-Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine.
+On a phone or a tablet, held sideways:
+
+| Touch | Action |
+| --- | --- |
+| Left thumb | Move. The stick appears where your thumb lands; push it to the edge to run |
+| Drag anywhere else | Look |
+| Buttons, bottom right | Use, Jump, Report, Kill (or your role's action), Vent, Sabotage, Radio, Map, Mic and Menu. Use's label says what it will do |
+| At a console | Tap, hold or drag its parts with a finger. Use turns into Back, to step away |
+| Page, on the pager | Message your partner on a two-person task |
+| Chat, walking around the lobby | Chat with the room |
+| Skip | Skip a cutscene |
+
+The menus, the lobby, meetings and the replay fit a phone's screen held sideways. Held upright, the game asks you to turn it. On Android the game goes full screen as you join a room. On an iPhone, add it to your Home Screen (Share, then Add to Home Screen) to play full screen.
+
+Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine. A phone or a tablet starts at 30 frames a second and the lowest detail, to keep it cool; the detail goes up if it keeps up. Add `?fps` to the address to see the frame rate in the corner.
 
 ## Credits
 

@@ -2,6 +2,8 @@ import { ITEMS, MAPS, chains, type GameMap } from '../../../shared/maps'
 import type { PlayerInfo, RoomState } from '../../../shared/types'
 
 const $ = (id: string) => document.getElementById(id)!
+// A button's icon, by touch (index.html's sprite): set only when it changes
+export const icon = (use: SVGUseElement, name: string) => use.getAttribute('href') !== `#i-${name}` && use.setAttribute('href', `#i-${name}`)
 // A step of a chain says which: "Melt the ice core for water (2/2)".
 const step = (m: GameMap, i: number) => {
   const l = chains(m)[i]
@@ -47,7 +49,9 @@ const task = (r: RoomState, me: PlayerInfo, i: number) => {
 
 // Top-left: role, crew task bar, your task list. Bottom-right: the action buttons (main.ts lights them up as you aim).
 export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
-  $('hud').hidden = $('actions').hidden = r.phase !== 'playing' || !me
+  $('hud').hidden = r.phase !== 'playing' || !me
+  $('actions').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me
+  $('actions').classList.toggle('lobby', r.phase === 'lobby') // walking round the lobby, only by touch: the stick and a few buttons (index.html)
   $('compass').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the compass too
   $('map').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me
   $('map').classList.toggle('lobby', r.phase === 'lobby') // the walk-around has the big map (Tab), not the corner one
@@ -66,18 +70,31 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('a-kill').hidden = !(me.saboteur || (me.role && me.role !== 'jester')) || !!me.dead
   $('a-kill').classList.toggle('sab', !!me.saboteur) // the sheriff and the medic use Q too
   $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : me.role === 'medic' ? 'Shield' : me.role === 'detective' ? 'Examine' : me.role === 'hacker' ? `Cams ${Math.round((r.hack ?? 0) / 1000)}s` : 'Kill'
+  icon($('a-kill').querySelector('use')!, me.role === 'sheriff' ? 'shoot' : me.role === 'medic' ? 'shield' : me.role === 'detective' ? 'examine' : me.role === 'hacker' ? 'cams' : 'kill')
   $('a-sab').hidden = !(me.saboteur || (me.role === 'medic' && !me.dead)) // the medic's F: on guard
   $('a-sab').classList.toggle('sab', !!me.saboteur)
   $('a-sab').querySelector('span')!.textContent = me.saboteur ? 'Sabotage' : 'Guard'
+  icon($('a-sab').querySelector('use')!, me.saboteur ? 'sabotage' : 'guard')
   $('a-report').hidden = !!me.dead
+  $('a-radio').hidden = r.phase !== 'playing' || !r.radio || !!me.dead // by touch; on a keyboard, G
 }
+
+// "[Q]" in a line: a keycap, or by touch the button that does it, by the name it has now ("Shoot", for the sheriff).
+const BUTTONS: Record<string, string> = { E: 'a-use', Q: 'a-kill', R: 'a-report', V: 'a-vent', F: 'a-sab', G: 'a-radio', T: 'a-voice', Tab: 'a-map' }
+const named = (key: string) => {
+  const b = document.body.classList.contains('touch') && document.getElementById(BUTTONS[key] ?? '')
+  return (b && (b.querySelector('span') ?? [...b.childNodes].find(n => n.nodeType === Node.TEXT_NODE))?.textContent?.trim()) || key
+}
+const caps = (text: string) => text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? Object.assign(document.createElement('kbd'), { textContent: named(part) }) : part))
 
 // Big centre message: role reveal, kill screen, game over.
 let timer: ReturnType<typeof setTimeout>
 export function splash(title: string, sub: string, cls: '' | 'sab', ms: number) {
   const el = $('splash')
   el.className = cls
-  el.replaceChildren(Object.assign(document.createElement('h1'), { textContent: title }), Object.assign(document.createElement('p'), { textContent: sub }))
+  const p = document.createElement('p')
+  p.append(...caps(sub)) // names in it are player input: text nodes, never HTML
+  el.replaceChildren(Object.assign(document.createElement('h1'), { textContent: title }), p)
   el.hidden = false
   clearTimeout(timer)
   timer = setTimeout(() => (el.hidden = true), ms)

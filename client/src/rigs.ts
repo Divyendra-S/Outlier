@@ -11,19 +11,20 @@ import type { Sound } from './sound'
 // Panel space: the face is the XY plane, W x H metres round the origin, facing +z; parts stand on it (z >= 0).
 
 export type Input = {
-  part?: THREE.Object3D // the pointable part under the crosshair
+  part?: THREE.Object3D // the pointable part under the crosshair (by touch, under the finger)
   uv?: THREE.Vector2 // where on that part (its texture coordinates)
   face?: THREE.Vector2 // where the crosshair's ray meets the face plane, m from its centre
-  down: boolean // mouse button or E held
+  down: boolean // mouse button or E held (or a finger on the panel)
   pressed: boolean // went down this frame
   released: boolean // came up this frame
-  dx: number // mouse movement this frame (px), only while the rig has grabbed the mouse
+  dx: number // mouse movement this frame (px), only while the rig has grabbed the mouse (by touch: the finger's drag)
   dy: number
 }
 export type Ctx = {
   map: MapId
   title: string
   station: number
+  touch: boolean // played by touch: no keys to name
   duo: () => DuoView | undefined // live, from the room
   hunt: () => Hunt | undefined
   name: (id: string) => string
@@ -964,6 +965,7 @@ const key: Make = (c, done) => {
   const s = status(k, 0.36, 0.13, 0.185, -0.08)
   group.add(s.mesh)
   let on = false, angle = 0, both = 0, won = false
+  const page = c.touch ? 'page them' : '[Y] page'
   const r = rig(k, group, parts, (dt, inp) => {
     const d = c.duo()
     if (!d || d.station !== c.station) {
@@ -977,9 +979,9 @@ const key: Make = (c, done) => {
       both = on && them ? both + dt : 0
       const where = c.room(d.other)
       if (on && them) s.show('BOTH KEYS TURNED', `${Math.min(100, Math.round((both * 1000 * 100) / KEY_MS))}%`, k.pal.ok, 'keep holding')
-      else if (on) s.show(`WAITING FOR ${c.name(d.partner).toUpperCase()}`, 'HOLD', k.pal.warn, `their key is in ${where} · [Y] page`)
+      else if (on) s.show(`WAITING FOR ${c.name(d.partner).toUpperCase()}`, 'HOLD', k.pal.warn, `their key is in ${where} · ${page}`)
       else if (them) s.show(`${c.name(d.partner).toUpperCase()} IS HOLDING`, 'TURN NOW', k.pal.ok, 'hold your key')
-      else s.show(`TURN WITH ${c.name(d.partner).toUpperCase()}`, 'AT ONCE', k.pal.ink, `their key is in ${where} · [Y] page`)
+      else s.show(`TURN WITH ${c.name(d.partner).toUpperCase()}`, 'AT ONCE', k.pal.ink, `their key is in ${where} · ${page}`)
     }
     angle += ((on || won ? -Math.PI / 2 : 0) - angle) * Math.min(1, dt * 14)
     turn.rotation.z = angle
@@ -1021,7 +1023,7 @@ const readout: Make = (c, done) => {
       const tell = d!.solo ? `${name} is gone: the code went through on its own` : `Tell ${name}: their ${slate ? 'lock' : 'keypad'} is in ${c.room(d!.other)}`
       write(g, tell, w / 2, h * 0.73, h * 0.055, k.pal.ink, { max: w * 0.92 })
       if (d!.wrong) write(g, `⚠ A WRONG CODE WAS ENTERED ×${d!.wrong}`, w / 2, h * 0.87, h * 0.06, k.pal.bad, { max: w * 0.92 })
-      else write(g, 'talk, or press [Y] to page them', w / 2, h * 0.87, h * 0.05, k.pal.dim)
+      else write(g, c.touch ? 'talk, or page them' : 'talk, or press [Y] to page them', w / 2, h * 0.87, h * 0.05, k.pal.dim)
     })
   }, () => {
     const d = c.duo()

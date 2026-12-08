@@ -28,10 +28,17 @@ theme; `painted()` in `main.ts` turns the mip levels on for those maps only).
   resolution when frames run long; resizing anywhere else flickers.
 - `detail()` in `post.ts` sets a detail level (high, medium, low). The menu's Detail button picks Auto or a fixed level
   (`?q=high|medium|low` picks for one visit). Auto judges the first second of play, steps down if frames stay slow, and
-  tries a step up after ~20 s at a steady 60 (waiting longer each time a step up proves too much). The map's
-  `detail(level)` thins what it can do without (the grass and leaves).
+  tries a step up after ~20 s at a steady 60 (waiting longer each time a step up proves too much). A phone or a tablet
+  (`handheld` in `touch.ts`) starts Auto at low. The map's `detail(level)` thins what it can do without (the grass and
+  leaves; the moon's pebbles).
 - Keep the 60 fps cap at the top of the animation loop (otherwise a 120 Hz screen draws twice as often, for twice the
   heat). Don't start a second `requestAnimationFrame` loop; hook into the existing one.
+- A phone or a tablet is capped at 30 (Graphics → FPS Cap: Auto picks Low (30) there): half the heat and the battery.
+  `adaptive()` and `detail()` judge frame times against 60 a second, so the loop halves them under the 30 cap (`pace`).
+  Anything new that judges frame times does the same, or the cap looks like a slow GPU.
+- The camera's projection is rebuilt only when its far plane moves (`main.ts`), not every frame. Whatever changes
+  `camera.fov` or `camera.near` calls `updateProjectionMatrix()` itself, when it changes (as `zoom()` in `dock.ts` does),
+  or the change never shows.
 
 ### Shadows are drawn once
 
@@ -106,6 +113,9 @@ zero-length vector.
 - Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
 - Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group
   (textures, materials, render targets) has to be disposed on a map change too.
+- A sky or anything else used for reflections (`envMap`) gets a blurred copy from three, which three frees with it only
+  if it takes it for a still texture. A render target's texture counts as changing, and its copy stays till the page
+  closes, unless its `pmremVersion` goes back to 0 (as `skybox()` in `world/kit.ts` does): 65–150 MB a map load.
 - Moon and the town are the heaviest maps (about 620 and 980 meshes, 300 and 460 shadow casters; most of the town's
   are its woods' tiles and their stand-ins). Test on both.
 
@@ -197,3 +207,58 @@ let m = 0, c = 0, l = 0; scene.traverse(o => { if (o.isMesh) m++, o.castShadow &
 Then walk each map for a minute with Chrome DevTools open (Performance, or Rendering → Frame Rendering Stats). Look
 for frames over 17 ms, and for stutters when turning a corner or opening a task. If the Mac's fans spin up where they
 didn't before, something per-frame got expensive.
+
+On a phone, with no DevTools, add `?fps` to the address: the corner shows the frames drawn a second, the longest gap
+between two, the resolution and the detail level, once a second.
+
+## Keys and touch
+
+The game plays with a keyboard and mouse, or by touch on a phone or tablet (`touch.ts`). Touch mode comes on with the
+first touch and goes off when a real mouse moves.
+
+- What each key does is a function in `does` (`main.ts`), and the touch buttons call the same ones. A new action goes in
+  `does`, with its key and its button, never only in the keydown handler: otherwise the two drift apart.
+- A touchscreen has no pointer lock. `Controls` (`player.ts`) counts itself locked while you play, so
+  `player.controls.isLocked` and its lock and unlock events still mean "in the game, not in a menu or a panel". Wait on
+  those, not on `document.pointerLockElement`, which a touchscreen never sets. (Only the pager's Y still reads it: by
+  touch the pager has a Page button.)
+- The stick and the look are moved by pointer events, not in the frame. The buttons are the action bar's own (`#actions`),
+  lit by the same `act()` calls. Anything only for touch gets the `touch-only` class, anything only for keys `keys-only`.
+- By touch the buttons are icons (the sprite before `#actions` in `index.html`); their words stay in a `span`, for the
+  prompt and `splash()` to name them by. A new button gets an icon there too. Use's icon follows what it'll do
+  (`USE_ICON` in `main.ts`), Q's and F's the role (`hud.ts`).
+- The player can move, size and fade the stick and each button (Settings → Edit touch layout, `layout.ts`), kept on the
+  device. With nothing saved the bar keeps its grid; saved, each button sits on its own (`body.laid`), except at a
+  console, where they go down the side as ever. A new button goes in `CONTROLS` there, or it can't be moved.
+- Name keys as `[Q]` in the prompt and in `splash()` lines: by touch the prompt drops them, and a splash names the button
+  instead ("Shoot", for the sheriff). Anywhere else, a key's name goes in a `keys-only` span, with a `touch-only` twin
+  if the line needs one.
+- At a console by touch there's no crosshair: the first finger on the screen is the pointer (`dock.point()`). The ray is
+  cast from it, a touch that just misses gets the nearest part, and its drag across the panel reaches a rig as `dx`/`dy`,
+  as the mouse's would. Use reads Back. A rig's hint is reworded for touch in `dock.hint()` (`HAND`): write hints with
+  `[Click]`, `[Drag]` and `Hold [Click] on`, and anything else that names a key or the mouse goes in that list.
+- A phone is held sideways: by touch, held upright, a "Turn sideways" screen covers everything (`#turn`). Short screens
+  (`max-height: 540px`, a phone held sideways) have their own layout in `index.html` (the title screen's and the lobby's
+  beside their styles, the rest at the end): the title screen in two columns; the lobby's tabs and its Start stay on
+  screen and the view between them scrolls; the meeting, the replay, the tapes and the panels fill the screen and scroll
+  inside; in the game the buttons, the task list and the minimap shrink. Check
+  anything new that's a window, a panel or a row of buttons at 667 × 330 (an iPhone SE held sideways, in Safari).
+- By touch, anything to press is at least 44 px. The page runs under a phone's notch and home bar
+  (`viewport-fit=cover`): anything at an edge stays clear of them with `max(16px, var(--sl))` and the like (`--sl`,
+  `--sr`, `--st`, `--sb`: the safe-area insets). A text box by touch has 16 px type (smaller, and an iPhone zooms in to
+  type). In the game, keep one high on the screen while it's typed in, out from under the keyboard: the pager and the
+  walk-round chat go up top, and the meeting's sits above its chat.
+- A finger counts as a click as it lifts, not as it lands: whatever a browser allows only on a click (sound, a voice
+  playing, full screen) waits for `pointerup` or `click` by touch. A `tap()` button fires as the finger lands, too early.
+- By touch, full screen comes on by itself as you go in (Create room, Join, a public room, Walk around, Start), held
+  sideways where the browser can (Android), till the player leaves it (`goFull()` in `main.ts`). An iPhone can't take a
+  page full screen: added to its Home Screen, the game opens full screen (`client/public/manifest.webmanifest` and the
+  tags beside it in `index.html`), and the title screen says so once. The icons are `icon.svg` drawn as PNGs; change one, redraw the rest.
+- A phone puts the game away often (another app, the screen locked). Hiding the page lets go of whatever's held, as a
+  blur does (`main.ts`); a dropped link says Reconnecting…; the server keeps a dropped player's seat for 90 s (`GRACE`
+  in `server/src/index.ts`), and past that, the menu says why.
+- Back (a phone's back button or swipe, the browser's) in a room doesn't drop you out: a spare history entry, pushed as
+  you go in (`renderRoom()` in `lobby.ts`), takes the first press, which says so; a second within 3 s leaves, as Leave's
+  second click does. Whatever changes the address in a room keeps `history.state`, or the spare entry is lost. Leaving
+  from mid-game (Back, or being removed) closes whatever's open through `onLeave` (`main.ts`).
+- Test it in Chrome's device toolbar with a phone selected: touch is emulated there.

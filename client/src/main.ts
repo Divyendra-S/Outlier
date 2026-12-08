@@ -15,13 +15,15 @@ import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
 import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, uiClick, underground } from './sound'
 import { Dock } from './dock'
+import { Touch, handheld, tap } from './touch'
+import { applyLayout, editLayout } from './layout'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
-import { renderHud, splash, taskLabel } from './ui/hud'
-import { flipVoice, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
-import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
+import { icon, renderHud, splash, taskLabel } from './ui/hud'
+import { chat, flipVoice, inGame, onLeave, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
+import { closeMeeting, ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
@@ -93,6 +95,8 @@ const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 1
 camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
 const dock = new Dock(scene, camera, player.controls) // at a console, working its rig
+const touch = new Touch(player, renderer.domElement, dock) // a phone or a tablet: a stick, a finger to look, buttons
+applyLayout(touch) // where the player put them
 
 // The frame: the world and what you carry into an HDR buffer, bloom off the bright parts, then the finish (tone mapping, the
 // map's grade, vignette, grain), and last FXAA to the screen for smooth edges. No multisampling: on Metal a multisampled
@@ -124,7 +128,7 @@ function painted(on: boolean) {
   composer.readBuffer.dispose() // made again, with or without room for them, when next drawn into
 }
 const sunAt = new THREE.Vector3()
-const levels = detail(level => (world.detail(level), shadowsChanged(), showDetail())) // the grass and leaves; their shadows with them
+const levels = detail(level => (world.detail(level), shadowsChanged(), showDetail()), handheld ? 2 : 0) // the grass and leaves; their shadows with them
 
 let exertion = 0 // 0..1: how hard you're breathing in the suit
 let wasAloft = false
@@ -253,6 +257,18 @@ let built: Promise<unknown> = Promise.resolve()
 const reveal = (id: MapId) =>
   void Promise.race([built, new Promise(r => setTimeout(r, 4000))]).then(() => setTimeout(() => mapId === id && unveil(), 120))
 const change = (id: MapId) => void (built = load(id))
+// Out of the room (Leave, Back, removed), maybe from the middle of the game: whatever's open closes, and the menu shows
+onLeave(() => {
+  fixOpen = undefined
+  sabOpen = false
+  unwatch()
+  closeTask()
+  closeReplay()
+  closeMeeting()
+  relocking = 0
+  player.controls.unlock()
+  overlay.hidden = false
+})
 onPick(id => {
   picked = id
   if (id !== mapId) change(id)
@@ -293,17 +309,19 @@ addEventListener('resize', () => {
 // HUD
 const $ = (id: string) => document.getElementById(id)!
 const overlay = $('overlay')
-// Graphics modal: Master Auto/Custom, Resolution Scale, FPS Cap, and Detail. Saved on this browser.
+// Graphics modal: Master Auto/Custom, Resolution Scale, FPS Cap, and Detail. Saved on this browser. Auto caps a phone or
+// a tablet at 30 frames a second: half the heat and the battery.
 const LEVELS = ['High', 'Medium', 'Low']
 const GFX_KEY = 'outlier.graphics'
+const AUTO_FPS: FpsCap = handheld ? 'low' : 'high'
 const gfx = (() => {
   try {
     const raw = JSON.parse(localStorage.getItem(GFX_KEY) ?? '{}') as { scale?: unknown; fps?: unknown }
     const scale: ResScale = raw.scale === 0.5 || raw.scale === 0.75 || raw.scale === 1 || raw.scale === 1.25 ? raw.scale : 'auto'
-    const fps: FpsCap = raw.fps === 'low' ? 'low' : 'high'
+    const fps: FpsCap = raw.fps === 'low' || raw.fps === 'high' ? raw.fps : AUTO_FPS
     return { scale, fps }
   } catch {
-    return { scale: 'auto' as ResScale, fps: 'high' as FpsCap }
+    return { scale: 'auto' as ResScale, fps: AUTO_FPS }
   }
 })()
 const saveGfx = () => {
@@ -317,7 +335,7 @@ function seg(id: string, value: string) {
   for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === value)
 }
 function showDetail() {
-  const isAuto = gfx.scale === 'auto' && gfx.fps === 'high' && levels.pick === 'auto'
+  const isAuto = gfx.scale === 'auto' && gfx.fps === AUTO_FPS && levels.pick === 'auto'
   seg('gfx-master', isAuto ? 'auto' : 'custom')
   seg('gfx-scale', String(gfx.scale))
   seg('gfx-fps', gfx.fps)
@@ -327,11 +345,12 @@ function showDetail() {
 }
 $('graphics').onclick = () => (showDetail(), (gfxModal.hidden = false))
 $('gfx-close').onclick = () => (gfxModal.hidden = true)
+$('edit-layout').onclick = () => editLayout(touch)
 $('gfx-master').onclick = e => {
   const v = (e.target as HTMLElement).closest('button')?.dataset.v
   if (v !== 'auto') return
   gfx.scale = 'auto'
-  gfx.fps = 'high'
+  gfx.fps = AUTO_FPS
   saveGfx()
   quality.setScale('auto')
   levels.choose('auto')
@@ -366,15 +385,41 @@ addEventListener(
   true,
 )
 showDetail()
-// Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it.
+// Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it. By touch it comes
+// on by itself as you go in (Create room, Join, a public room, Walk around, Start), held sideways where the browser can
+// (Android), till you leave it: then it's yours to turn back on.
 const fullBtn = $('fullscreen')
+let leftFull = false
+const goFull = () =>
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(
+    () => (window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {}),
+    () => {},
+  )
 const toggleFullscreen = () => {
   if (!document.fullscreenEnabled) return
-  void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+  else (leftFull = false), void goFull()
 }
 fullBtn.hidden = !document.fullscreenEnabled
 fullBtn.onclick = toggleFullscreen
-document.addEventListener('fullscreenchange', () => (fullBtn.title = fullBtn.ariaLabel = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)')) // an icon: the words are its tooltip
+document.addEventListener('fullscreenchange', () => {
+  fullBtn.title = fullBtn.ariaLabel = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)' // an icon: the words are its tooltip
+  if (!document.fullscreenElement) leftFull = true
+})
+const fullIn = () => touch.on && !leftFull && document.fullscreenEnabled && !document.fullscreenElement && void goFull()
+for (const id of ['create', 'join', 'play', 'start']) $(id).addEventListener('click', fullIn)
+$('public-rooms').addEventListener('click', e => (e.target as Element).closest('.public-row') && fullIn()) // its rows come and go
+// An iPhone can't take a page full screen; a game added to its Home Screen opens full screen (the manifest, index.html).
+// Say so, once.
+const homeTip = $('home-tip')
+const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+try {
+  if (handheld && !document.fullscreenEnabled && !standalone && !localStorage.getItem('outlier.tip.home')) {
+    homeTip.hidden = false
+    localStorage.setItem('outlier.tip.home', '1')
+  }
+} catch {} // no storage (private window): no tip, rather than the same one every visit
+$('home-tip-close').onclick = () => (homeTip.hidden = true)
 addEventListener('keydown', e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (e.code === 'KeyL' || e.code === 'F11') (e.preventDefault(), toggleFullscreen())
@@ -391,6 +436,9 @@ const act = (id: string, on: boolean, wait = 0) => {
   const b = a.querySelector('b')
   if (b) setText(b, wait > 0 ? String(wait) : '')
 }
+const useLabel = $('a-use').querySelector('span')!
+const useIcon = $('a-use').querySelector('use')!
+const USE_ICON: Record<string, string> = { Use: 'use', Back: 'back', Fix: 'fix', Meeting: 'bell', Cams: 'cams', Admin: 'admin', Suit: 'suit', Lift: 'lift', Take: 'take', Task: 'task' }
 // "[E] Use" -> keycaps, built as DOM nodes (names in it are player input, never HTML)
 let shown = ''
 const showPrompt = (text: string) => {
@@ -450,6 +498,8 @@ function showFlag(deg: number) {
 }
 $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0), marking() && closeMap()))
+player.controls.addEventListener('lock', () => inGame(true)) // walking round the lobby, its chat
+player.controls.addEventListener('unlock', () => inGame(false))
 player.controls.addEventListener('unlock', () => {
   if (storyOn()) return skipStory() // Esc skips a cutscene
   if (mapOpen()) return // we freed it, to pick a vent or mark a spot on the big map
@@ -647,7 +697,7 @@ function aim() {
     relocking && !player.controls.isLocked ? 'Click to continue'
     : playing && performance.now() < introEnd ? `On your feet in ${secsTo(introEnd)}s` // skipped the intro: the others are still in it
     : dock.active ? dock.hint()
-    : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : pick !== undefined ? `Click: go to ${map.vents[pick].room} · [V] Climb out` : 'Click a room to go there · [V] Climb out')
+    : hiding !== undefined ? (!mapOpen() ? `${map.vents[hiding].room} vent · [Tab] Map · [V] Climb out` : `${touch.on ? 'Tap' : 'Click'}${pick !== undefined ? `: go to ${map.vents[pick].room}` : ' a room to go there'} · [V] Climb out`)
     : victim ? `[Q] ${role === 'sheriff' ? 'Shoot' : role === 'medic' ? 'Shield' : 'Kill'} ${victim.name}`
     : report ? (examine ? '[R] Report body · [Q] Examine it' : '[R] Report body')
     : fix !== undefined ? `[E] ${map.fixes[fix].name}`
@@ -685,7 +735,13 @@ function aim() {
   const sabIn = secsTo(sabReadyAt)
   const warn = !!exposeEnd && exposeEnd - performance.now() <= WARN_MS
   if (warn !== warned && (warned = warn)) splash('KILL OR BE SEEN', `Your location will be revealed to everyone if you don't kill in the next ${WARN_MS / 1000}s.`, 'sab', 4000), play('clank')
-  act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || (button && !!state?.button && !critical && meetIn <= 0))
+  const meet = button && !!state?.button && !critical && meetIn <= 0
+  act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || meet || (touch.on && dock.active))
+  // By hand, the button says what it'll do (in the order `does.use` tries them); the prompt says the rest. At a console
+  // it steps away.
+  const use = !touch.on ? 'Use' : dock.active ? 'Back' : fix !== undefined ? 'Fix' : meet ? 'Meeting' : screen === 'cams' ? 'Cams' : screen ? 'Admin' : rack ? 'Suit' : ride ? 'Lift' : found !== undefined ? 'Take' : station !== undefined ? 'Task' : 'Use'
+  setText(useLabel, use)
+  icon(useIcon, USE_ICON[use])
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim || examine || (role === 'hacker' && living && !!state?.hack), me?.saboteur || role === 'sheriff' ? killIn : 0)
@@ -769,6 +825,7 @@ const rigCtx = (station: number, title: string): Ctx => ({
   map: mapId,
   title,
   station,
+  touch: touch.on,
   duo: () => state?.duo,
   hunt: () => state?.hunt,
   name: id => state?.players.find(p => p.id === id)?.name ?? 'your partner',
@@ -796,6 +853,7 @@ function dockAt(rig: ReturnType<(typeof RIGS)['wires']>, at: { x: number; z: num
   const c = markers.find(c => c.position.x === at.x && c.position.z === at.z)
   dock.start(rig, at.x, grid(map).h(at.x, at.z) ?? 0, at.z, c ? [c, c.userData.screen] : [])
   player.keys.clear()
+  touch.release() // the thumb that walked you here doesn't walk you off again
 }
 function leaveDock() {
   if (!dock.active) return
@@ -840,7 +898,7 @@ function watch(kind: 'cams' | 'admin') {
   watching = kind
   if (kind === 'cams') {
     camsBox.querySelectorAll('div').forEach((d, i) => (d.textContent = `CAM ${i + 1} · ${map.cams[i].name}`))
-    camsBox.querySelector('small')!.textContent = hacking || state?.hackIn ? 'Q / Esc to close' : 'E / Esc to close'
+    camsBox.querySelector('small')!.textContent = touch.on ? 'Tap to close' : hacking || state?.hackIn ? 'Q / Esc to close' : 'E / Esc to close'
     camsBox.hidden = false
   } else {
     admin = adminMap(map)
@@ -889,70 +947,128 @@ const resume = () => {
   closeTask()
   relock() // no click needed, since we released the mouse ourselves (but not right after an Esc: Chrome waits a second)
 }
+// What each key does, and each button on a touchscreen: the same functions, so the two can't drift apart. Each checks
+// for itself whether it can be done now.
+const afoot = () => player.controls.isLocked && !dock.active && state?.vent === undefined // out in the world, hands free
+// The map opens locked or not: if the mouse didn't come back when it last closed, it still works
+const mapReady = () => player.controls.isLocked || (!!relocking && overlay.hidden && ingame() && !storyOn())
+const does = {
+  // E: a fix, the emergency button, a monitor, the suits, the lift, a riddle's cache, a task. Again: close what it opened.
+  use(repeat = false) {
+    if (busy()) return void (!repeat && (watching || !sabOpen) && resume())
+    if (!afoot()) return
+    if (fix !== undefined) useFix(fix)
+    else if (button && state?.button && meetReadyAt <= performance.now()) socket.emit('meeting', null)
+    else if (screen) watch(screen)
+    else if (rack) suit(!suited)
+    else if (ride) player.ride(ride)
+    else if (found !== undefined) socket.emit('task', found), play('task'), hide()
+    else if (station !== undefined) useStation(station)
+  },
+  // Q: kill. The sheriff shoots, the medic shields, the detective examines a body, the hacker opens the cameras (and
+  // again, closes them).
+  kill(repeat = false) {
+    if (busy()) return void (!repeat && watching === 'cams' && resume())
+    if (!afoot()) return
+    if (examine && report) socket.emit('examine', report)
+    if (me?.role === 'hacker' && !me.dead && state?.phase === 'playing' && state.hack) socket.emit('hack', true), play('click')
+    if (victim) {
+      if (me?.role === 'medic') socket.emit('shield', victim.id), play('click')
+      else socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
+    }
+  },
+  // R: report the body
+  report() {
+    if (afoot() && report) socket.emit('meeting', report)
+  },
+  // V: into the vent you're standing on, or out of the one you're in (its map open or not)
+  vent() {
+    if (mapOpen() && !player.controls.isLocked) return void (choosing() && socket.emit('vent', null))
+    if (!player.controls.isLocked || dock.active) return
+    if (state?.vent !== undefined) socket.emit('vent', null)
+    else if (vent >= 0) socket.emit('vent', vent)
+  },
+  // F: the saboteur's sabotages (again: shut them); the medic goes on guard
+  sabotage(repeat = false) {
+    if (busy()) return void (!repeat && sabOpen && resume())
+    if (!afoot() || state?.phase !== 'playing') return
+    if (me?.saboteur) openSabotage()
+    else if (me?.role === 'medic' && !me.dead) socket.emit('guard'), play('click')
+  },
+  // Tab or M: the big map (in a vent, to pick where to go); again, shut
+  map() {
+    if (mapOpen() && !player.controls.isLocked) doneChoosing()
+    else if (mapReady()) state?.vent !== undefined ? chooseVent() : openMap()
+  },
+  // G, held: talk on the radio. Before it's tuned, tune it.
+  radio(on: boolean) {
+    if (!on) return void (state?.radio && socket.emit('radioTx', false))
+    if (!player.controls.isLocked || !state?.radio || state.phase !== 'playing') return
+    if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
+    else if (state.radio.stage === 2 && !state.radio.deaf) openRadioTuner(state.radio.freq ?? [])
+  },
+  talk: flipVoice, // T: your mic on or off
+  chat, // Enter, walking round the lobby: its chat (a tap or a click anywhere else closes it)
+  // Space, by hand (the keyboard's goes straight to player.ts): at a console, step away first
+  jump() {
+    if (dock.active && player.controls.isLocked) leaveDock()
+    player.pressed = performance.now()
+  },
+  // Esc, by hand: close what's open, step away from a console, or the menu
+  menu() {
+    if (busy()) return resume()
+    if (mapOpen() && !player.controls.isLocked) return doneChoosing()
+    player.controls.unlock()
+  },
+}
+const STEP = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'] // at a console, these step away
 addEventListener('keydown', e => {
   if (storyOn() && (e.code === 'Space' || e.code === 'Escape')) return e.preventDefault(), skipStory() // Space counts as a click: the lock takes
   if (mapOpen() && !player.controls.isLocked) {
     // the big map, the mouse free: Tab or Esc closes it; in a vent, V climbs out (and closing it, you're still in the vent)
-    if (e.code === 'KeyV' && choosing()) socket.emit('vent', null)
+    if (e.code === 'KeyV') does.vent()
     // (a held Tab repeats: only the press counts, or the map flaps open and shut and Chrome stops giving the mouse back)
     if (e.code === 'Tab' || e.code === 'KeyM' || e.code === 'Escape') e.preventDefault(), e.repeat || doneChoosing()
     return
   }
   if (e.code === 'Escape' && !e.repeat && relocking && performance.now() - relocking > 500 && !player.controls.isLocked && !busy() && !isCluesOpen()) return (relocking = 0), (overlay.hidden = false) // a second Esc: the menu
   if (e.code === 'Escape' && isCluesOpen()) return e.preventDefault(), closeClues()
-  if (busy() && !(e.target instanceof HTMLInputElement)) {
-    if (e.code === 'Escape') return e.preventDefault(), e.stopImmediatePropagation(), resume()
-    if (!e.repeat) {
-      if (e.code === 'KeyE' && (watching || !sabOpen)) return e.preventDefault(), resume()
-      if (e.code === 'KeyQ' && watching === 'cams') return e.preventDefault(), resume()
-      if (e.code === 'KeyF' && sabOpen) return e.preventDefault(), resume()
-    }
-  }
+  if (e.code === 'Escape' && busy() && !(e.target instanceof HTMLInputElement)) return e.preventDefault(), e.stopImmediatePropagation(), resume()
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-  if (e.code === 'KeyT' && !e.repeat) flipVoice()
-  if ((e.code === 'Tab' || e.code === 'KeyM') && (player.controls.isLocked || (relocking && overlay.hidden && ingame() && !storyOn()))) {
-    // Tab or M opens the map, locked or not: if the mouse didn't come back when it last closed, it still works
-    e.preventDefault()
-    return e.repeat || (state?.vent !== undefined ? chooseVent() : openMap())
-  }
-  if (!player.controls.isLocked) return
-  if (e.code === 'KeyG' && !e.repeat && state?.radio && state.phase === 'playing') {
-    if (state.radio.tuned) void ensureRadioMic(), socket.emit('radioTx', true)
-    else if (state.radio.stage === 2 && !state.radio.deaf) openRadioTuner(state.radio.freq ?? [])
-  }
-  if (dock.active) {
-    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(e.code)) leaveDock()
-    return
-  }
-  const hiding = state?.vent
-  if (hiding !== undefined) {
-    if (e.code === 'KeyV') socket.emit('vent', null)
-    return
-  }
-  if (e.code === 'KeyV' && vent >= 0) socket.emit('vent', vent)
-  if (e.code === 'KeyF' && me?.saboteur && state?.phase === 'playing') openSabotage()
-  else if (e.code === 'KeyF' && me?.role === 'medic' && !me.dead && state?.phase === 'playing') socket.emit('guard'), play('click')
-  if (e.code === 'KeyE' && fix !== undefined) useFix(fix)
-  else if (e.code === 'KeyE' && button && state?.button && meetReadyAt <= performance.now()) socket.emit('meeting', null)
-  else if (e.code === 'KeyE' && screen) watch(screen)
-  else if (e.code === 'KeyE' && rack) suit(!suited)
-  else if (e.code === 'KeyE' && ride) player.ride(ride)
-  else if (e.code === 'KeyE' && found !== undefined) socket.emit('task', found), play('task'), hide()
-  else if (e.code === 'KeyE' && station !== undefined) useStation(station)
-  if (e.code === 'KeyQ' && examine && report) socket.emit('examine', report)
-  if (e.code === 'KeyQ' && me?.role === 'hacker' && !me.dead && state?.phase === 'playing' && state.hack) socket.emit('hack', true), play('click')
-  if (e.code === 'KeyQ' && victim) {
-    if (me?.role === 'medic') socket.emit('shield', victim.id), play('click')
-    else socket.emit(me?.role === 'sheriff' ? 'shoot' : 'kill', victim.id), (punch = 1)
-  }
-  if (e.code === 'KeyR' && report) socket.emit('meeting', report)
+  if ((e.code === 'Tab' || e.code === 'KeyM') && mapReady()) return e.preventDefault(), e.repeat || does.map()
+  if (e.code === 'KeyT') e.repeat || does.talk()
+  if (e.code === 'Enter' && !e.repeat && does.chat()) e.preventDefault() // not into the box it opens
+  if (e.code === 'KeyG') e.repeat || does.radio(true)
+  if (e.code === 'KeyE') does.use(e.repeat)
+  if (e.code === 'KeyQ') does.kill(e.repeat)
+  if (e.code === 'KeyR') does.report()
+  if (e.code === 'KeyV') does.vent()
+  if (e.code === 'KeyF') does.sabotage(e.repeat)
+  if (dock.active && player.controls.isLocked && STEP.includes(e.code)) leaveDock()
 })
-addEventListener('keyup', e => {
-  if (e.code === 'KeyG' && state?.radio) socket.emit('radioTx', false)
-})
+addEventListener('keyup', e => e.code === 'KeyG' && does.radio(false))
+// The same by hand: the action bar's buttons, on a touchscreen. At a console a finger works the panel itself, and Use
+// is Back.
+tap($('a-use'), () => (dock.active ? leaveDock() : does.use()))
+tap($('a-kill'), () => does.kill())
+tap($('a-report'), () => does.report())
+tap($('a-vent'), () => does.vent())
+tap($('a-sab'), () => does.sabotage())
+tap($('a-radio'), () => does.radio(true), () => does.radio(false))
+tap($('a-voice'), () => does.talk())
+tap($('a-jump'), () => does.jump())
+tap($('a-map'), () => does.map())
+tap($('a-menu'), () => does.menu())
+$('a-chat').addEventListener('click', () => does.chat()) // a click, not a tap's first touch: only then will an iPhone bring up its keyboard
+tap($('skip'), skipStory) // a cutscene's
+tap($('task-close'), resume) // a panel's, in place of Esc
+camsBox.addEventListener('click', () => touch.on && resume()) // the cameras, anywhere on them
 addEventListener('blur', () => {
   if (state?.radio?.tx === state?.you) socket.emit('radioTx', false)
 })
+// A phone switching apps or locking hides the page, and needn't blur it first: let go of whatever's held (keys, the
+// stick, a console's part, the radio) as a blur does
+document.addEventListener('visibilitychange', () => document.hidden && dispatchEvent(new Event('blur')))
 
 // The space suit: its helmet's visor at the edges of your view (misting as you breathe), big gloves. The airlock doors open for it.
 function suit(on: boolean) {
@@ -969,6 +1085,9 @@ const sandy = (a?: Area) => mapId === 'desert' && !!a && !a.kind && !HARD.has(a.
 
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
+// ?fps: frames drawn a second, the longest gap between two, the resolution and the detail, once a second in the corner
+const meter = new URLSearchParams(location.search).has('fps') ? Object.assign($('fps'), { hidden: false }) : undefined
+let drawn = 0, longest = 0, counted = performance.now()
 let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
@@ -998,10 +1117,22 @@ renderer.setAnimationLoop(t => {
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
   const menus = !overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting'
   if (last && t - last < (menus ? 30 : gfx.fps === 'low' ? 30 : 10)) return
-  if (last && !menus) quality.tick(t - last) // in the menus frames are held to 30 a second: that's not the game running slow
-  if (last && state?.phase === 'playing' && overlay.hidden) levels.tick(t - last)
+  // How long frames take, against 60 a second: capped at 30, a frame on time took two of 60's (judged as they come,
+  // the cap would look like a slow GPU, and the resolution and detail would drop for nothing)
+  const pace = gfx.fps === 'low' ? 2 : 1
+  if (last && !menus) quality.tick((t - last) / pace) // in the menus frames are held to 30 a second: that's not the game running slow
+  if (last && state?.phase === 'playing' && overlay.hidden) levels.tick((t - last) / pace)
   finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
+  if (meter && last) {
+    drawn++
+    longest = Math.max(longest, t - last)
+    if (t - counted >= 1000) {
+      meter.textContent = `${Math.round((drawn * 1000) / (t - counted))} fps · ${Math.round(longest)} ms · ${Math.round(quality.ratio * 100)}% · ${LEVELS[levels.level]}`
+      drawn = longest = 0
+      counted = t
+    }
+  }
   last = t
   const hiding = state?.vent !== undefined
   // Outside on the Moon: a sixth of Earth's gravity, so a jump is a long slow hop (inside, the station's grav plating
@@ -1020,6 +1151,7 @@ renderer.setAnimationLoop(t => {
   arms.group.visible = false // shown below, or by a cutscene (the saboteur's glimpse)
   const cutscene = storyFrame(performance.now()) // the story's camera, not yours
   if (cutscene && world.wreck) shadowsChanged() // the helicopter flies
+  if (dock.active && player.controls.isLocked && (player.stick.x || player.stick.y)) leaveDock() // the touch stick pushed afresh, as WASD: step away
   if (!hiding && !dock.active && !cutscene && performance.now() >= introEnd) player.update(dt) // frozen in a vent, at a console, or for the intro
   else player.land()
   dock.update(dt)
@@ -1196,7 +1328,7 @@ function renderVoiceHud(r: RoomState, me: PlayerInfo | undefined) {
 }
 setInterval(() => !voiceHud.hidden && overlay.hidden && updateMicBadges(voiceHud), 75)
 
-if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, levels, dock, useStation, debug: () => ({ map, state, world }) }) // console debugging
+if (import.meta.env.DEV) Object.assign(window, { player, camera, scene, socket, renderer, composer, quality, levels, dock, touch, does, useStation, debug: () => ({ map, state, world }) }) // console debugging
 
 // Multiplayer
 let klaxon: AudioBufferSourceNode | undefined // meltdown alarm loop
@@ -1422,7 +1554,14 @@ socket.on('teleport', (x, z) => {
   player.teleport(x, z)
   if (state?.phase === 'meeting' || state?.phase === 'lobby') camera.lookAt(map.spawn.x, 1, map.spawn.z) // seated: face the table
 })
-socket.on('lost', () => state && location.reload()) // back after the server restarted: to the menu (the ?room= link survives)
+// Back after the server restarted, or after too long away (GRACE in server/src/index.ts): to the menu (the ?room= link
+// survives), saying why
+socket.on('lost', () => state && ((sessionStorage.lost = '1'), location.reload()))
+if (sessionStorage.lost) ($('error').textContent = 'You lost your place in the room: away too long, or the server restarted.'), delete sessionStorage.lost
+// The link dropped (a phone's signal, another app): say so till it's back, with your seat
+const net = $('net')
+socket.on('disconnect', () => (net.hidden = !state))
+socket.on('connect', () => (net.hidden = true))
 setInterval(() => {
   updateVoice(state, camera.position.x, camera.position.z, suited && !player.ghost)
   if (watching) watchTick()

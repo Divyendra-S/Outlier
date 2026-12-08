@@ -139,6 +139,10 @@ export function skybox(size: number, glsl: string, uniforms: Record<string, THRE
   box.geometry.dispose()
   material.dispose()
   const texture = target.texture
+  // The cube camera marks it to be blurred again (for reflections) as if it changed every frame, and three keeps such a
+  // blur till the page closes: 65 MB of GPU memory a map load (150 on the moon), enough to crash a phone's tab. Painted
+  // once, it's a still sky: blurred once, and freed with it.
+  texture.pmremVersion = 0
   let live = true
   texture.dispose = () => {
     if (!live) return
