@@ -22,7 +22,7 @@ import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
 import { icon, renderHud, splash, taskLabel } from './ui/hud'
-import { chat, flipVoice, inGame, onLeave, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
+import { chat, flipVoice, inGame, onLeave, onPick, renderRoom, toastIt, unveil, veil as cover } from './ui/lobby'
 import { closeMeeting, ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
@@ -386,14 +386,19 @@ addEventListener(
 )
 showDetail()
 // Full screen, if you want it (a browser only allows it on a user gesture). L or the button toggles it. By touch it comes
-// on by itself as you go in (Create room, Join, a public room, Walk around, Start), held sideways where the browser can
-// (Android), till you leave it: then it's yours to turn back on.
+// on with a touch, held sideways where the browser can (Android), and again with the next touch whenever the phone took
+// it away (another app, the screen locked), till you leave it yourself (the button, or Back): then it's yours to turn back
+// on. Where it's refused (an app's own browser, opened from a link), it says so and stops asking.
 const fullBtn = $('fullscreen')
+const FULL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>'
 let leftFull = false
+let refused = false
+let leftAt = -1e9
+let hiddenAt = -1e9
 const goFull = () =>
   document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(
     () => (window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {}),
-    () => {},
+    () => touch.on && ((refused = true), toastIt(FULL, 'This browser won’t go full screen', 'Open the game in Chrome for it', 4000)),
   )
 const toggleFullscreen = () => {
   if (!document.fullscreenEnabled) return
@@ -404,11 +409,12 @@ fullBtn.hidden = !document.fullscreenEnabled
 fullBtn.onclick = toggleFullscreen
 document.addEventListener('fullscreenchange', () => {
   fullBtn.title = fullBtn.ariaLabel = document.fullscreenElement ? 'Exit full screen (L)' : 'Full screen (L)' // an icon: the words are its tooltip
-  if (!document.fullscreenElement) leftFull = true
+  if (!document.fullscreenElement && !document.hidden && performance.now() - hiddenAt > 1000) (leftFull = true), (leftAt = performance.now())
 })
-const fullIn = () => touch.on && !leftFull && document.fullscreenEnabled && !document.fullscreenElement && void goFull()
-for (const id of ['create', 'join', 'play', 'start']) $(id).addEventListener('click', fullIn)
-$('public-rooms').addEventListener('click', e => (e.target as Element).closest('.public-row') && fullIn()) // its rows come and go
+// A phone drops full screen as the page goes away, sometimes just before it says so: that wasn't the player
+document.addEventListener('visibilitychange', () => document.hidden && ((hiddenAt = performance.now()), hiddenAt - leftAt < 1000 && (leftFull = false)))
+const fullIn = () => touch.on && !leftFull && !refused && document.fullscreenEnabled && !document.fullscreenElement && void goFull()
+addEventListener('pointerup', e => e.pointerType === 'touch' && !(e.target as Element).closest?.('#fullscreen') && fullIn(), true) // a finger counts as it lifts
 // An iPhone can't take a page full screen; a game added to its Home Screen opens full screen (the manifest, index.html).
 // Say so, once.
 const homeTip = $('home-tip')
