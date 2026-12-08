@@ -30,6 +30,7 @@ const LOCALE: Record<MapId, string> = {
 }
 const STORY = { crash: 'The crash', balloon: 'By balloon' } as const
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0')
+export const keyHint = (text: string) => Object.assign(document.createElement('span'), { className: 'keys-only', textContent: text }) // " (T)": not by touch
 const COLOR_NAMES = 'red blue green yellow purple orange cyan pink white brown'.split(' ') // same order as COLORS
 
 // Your character: remembered on this browser, and asked for again in every room you join.
@@ -365,7 +366,7 @@ export const flipVoice = () =>
       const on = voiceOn()
       toggle(voiceBtn, 'Mic', on, 'T')
       const mMic = document.getElementById('m-mic') // the meeting's own mic button
-      if (mMic) (mMic.textContent = on ? 'Mic: On (T)' : 'Mic: Off (T)'), mMic.classList.toggle('on', on)
+      if (mMic) mMic.replaceChildren(on ? 'Mic: On' : 'Mic: Off', keyHint(' (T)')), mMic.classList.toggle('on', on)
       void refreshDevices()
     },
     () => splash('NO MIC', 'Voice needs microphone access, and the https link (or localhost)', 'sab', 3500),
@@ -409,7 +410,10 @@ socket.on('chat', (from, text) => {
   addWalkLine(name, color, text)
 })
 
-// Walkaround chat: faded overlay messages while roaming in the lobby before the game starts
+// Walkaround chat: faded overlay messages while roaming in the lobby before the game starts. Enter opens it, or Chat by
+// touch (`does.chat`, main.ts); a tap or a click anywhere else closes it.
+let walking = false // in the game, not in a menu: the controls' lock (main.ts)
+export const inGame = (on: boolean) => ((walking = on), syncWalkChat())
 const walkChat = $('walk-chat')
 const walkLog = $('walk-chat-log')
 const walkForm = $<HTMLFormElement>('walk-chat-form')
@@ -426,7 +430,7 @@ function closeWalkChat() {
   walkInput.blur()
 }
 function syncWalkChat() {
-  const active = !!curRoom && (curRoom.phase === 'lobby' || curRoom.phase === 'over') && !!document.pointerLockElement
+  const active = !!curRoom && (curRoom.phase === 'lobby' || curRoom.phase === 'over') && walking
   walkChat.hidden = !active
   if (!active) closeWalkChat()
 }
@@ -452,12 +456,8 @@ walkInput.addEventListener('keydown', e => {
   e.stopPropagation() // typing isn't walking
   if (e.code === 'Escape') (e.stopImmediatePropagation(), closeWalkChat())
 })
-addEventListener('keydown', e => {
-  if (e.code !== 'Enter' || e.target instanceof HTMLInputElement || walkChat.hidden || !walkForm.hidden || !document.pointerLockElement) return
-  e.preventDefault()
-  openWalkChat()
-})
-document.addEventListener('pointerlockchange', syncWalkChat)
+walkInput.addEventListener('blur', () => !walkForm.hidden && closeWalkChat())
+export const chat = () => walking && !walkChat.hidden && walkForm.hidden && (openWalkChat(), true)
 
 // A row of the options: a slider, or a switch for what's on or off
 const fill = (input: HTMLInputElement) => input.style.setProperty('--p', `${((+input.value - +input.min) / (+input.max - +input.min || 1)) * 100}%`)

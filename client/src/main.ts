@@ -21,7 +21,7 @@ import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
 import { renderHud, splash, taskLabel } from './ui/hud'
-import { flipVoice, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
+import { chat, flipVoice, inGame, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
 import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
@@ -453,6 +453,8 @@ function showFlag(deg: number) {
 }
 $('play').onclick = () => player.controls.lock()
 player.controls.addEventListener('lock', () => ((overlay.hidden = true), (relocking = 0), marking() && closeMap()))
+player.controls.addEventListener('lock', () => inGame(true)) // walking round the lobby, its chat
+player.controls.addEventListener('unlock', () => inGame(false))
 player.controls.addEventListener('unlock', () => {
   if (storyOn()) return skipStory() // Esc skips a cutscene
   if (mapOpen()) return // we freed it, to pick a vent or mark a spot on the big map
@@ -959,6 +961,7 @@ const does = {
     else if (state.radio.stage === 2 && !state.radio.deaf) openRadioTuner(state.radio.freq ?? [])
   },
   talk: flipVoice, // T: your mic on or off
+  chat, // Enter, walking round the lobby: its chat (a tap or a click anywhere else closes it)
   // Space, by hand (the keyboard's goes straight to player.ts): at a console, step away first
   jump() {
     if (dock.active && player.controls.isLocked) leaveDock()
@@ -987,6 +990,7 @@ addEventListener('keydown', e => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if ((e.code === 'Tab' || e.code === 'KeyM') && mapReady()) return e.preventDefault(), e.repeat || does.map()
   if (e.code === 'KeyT') e.repeat || does.talk()
+  if (e.code === 'Enter' && !e.repeat && does.chat()) e.preventDefault() // not into the box it opens
   if (e.code === 'KeyG') e.repeat || does.radio(true)
   if (e.code === 'KeyE') does.use(e.repeat)
   if (e.code === 'KeyQ') does.kill(e.repeat)
@@ -1008,6 +1012,7 @@ tap($('a-voice'), () => does.talk())
 tap($('a-jump'), () => does.jump())
 tap($('a-map'), () => does.map())
 tap($('a-menu'), () => does.menu())
+$('a-chat').addEventListener('click', () => does.chat()) // a click, not a tap's first touch: only then will an iPhone bring up its keyboard
 tap($('skip'), skipStory) // a cutscene's
 tap($('task-close'), resume) // a panel's, in place of Esc
 camsBox.addEventListener('click', () => touch.on && resume()) // the cameras, anywhere on them

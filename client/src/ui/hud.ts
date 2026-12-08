@@ -75,12 +75,22 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('a-radio').hidden = r.phase !== 'playing' || !r.radio || !!me.dead // by touch; on a keyboard, G
 }
 
+// "[Q]" in a line: a keycap, or by touch the button that does it, by the name it has now ("Shoot", for the sheriff).
+const BUTTONS: Record<string, string> = { E: 'a-use', Q: 'a-kill', R: 'a-report', V: 'a-vent', F: 'a-sab', G: 'a-radio', T: 'a-voice', Tab: 'a-map' }
+const named = (key: string) => {
+  const b = document.body.classList.contains('touch') && document.getElementById(BUTTONS[key] ?? '')
+  return (b && (b.querySelector('span') ?? [...b.childNodes].find(n => n.nodeType === Node.TEXT_NODE))?.textContent?.trim()) || key
+}
+const caps = (text: string) => text.split(/\[([^\]]+)\]/).map((part, i) => (i % 2 ? Object.assign(document.createElement('kbd'), { textContent: named(part) }) : part))
+
 // Big centre message: role reveal, kill screen, game over.
 let timer: ReturnType<typeof setTimeout>
 export function splash(title: string, sub: string, cls: '' | 'sab', ms: number) {
   const el = $('splash')
   el.className = cls
-  el.replaceChildren(Object.assign(document.createElement('h1'), { textContent: title }), Object.assign(document.createElement('p'), { textContent: sub }))
+  const p = document.createElement('p')
+  p.append(...caps(sub)) // names in it are player input: text nodes, never HTML
+  el.replaceChildren(Object.assign(document.createElement('h1'), { textContent: title }), p)
   el.hidden = false
   clearTimeout(timer)
   timer = setTimeout(() => (el.hidden = true), ms)

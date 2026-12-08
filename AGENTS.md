@@ -210,12 +210,26 @@ first touch and goes off when a real mouse moves.
   `does`, with its key and its button, never only in the keydown handler: otherwise the two drift apart.
 - A touchscreen has no pointer lock. `Controls` (`player.ts`) counts itself locked while you play, so
   `player.controls.isLocked` and its lock and unlock events still mean "in the game, not in a menu or a panel". Wait on
-  those, not on `document.pointerLockElement`, which a touchscreen never sets. (The lobby's chat still reads it, so it's
-  keyboard-only for now; the pager has a Page button by touch.)
+  those, not on `document.pointerLockElement`, which a touchscreen never sets. (Only the pager's Y still reads it: by
+  touch the pager has a Page button.)
 - The stick and the look are moved by pointer events, not in the frame. The buttons are the action bar's own (`#actions`),
   lit by the same `act()` calls. Anything only for touch gets the `touch-only` class, anything only for keys `keys-only`.
+- Name keys as `[Q]` in the prompt and in `splash()` lines: by touch the prompt drops them, and a splash names the button
+  instead ("Shoot", for the sheriff). Anywhere else, a key's name goes in a `keys-only` span, with a `touch-only` twin
+  if the line needs one.
 - At a console by touch there's no crosshair: the first finger on the screen is the pointer (`dock.point()`). The ray is
   cast from it, a touch that just misses gets the nearest part, and its drag across the panel reaches a rig as `dx`/`dy`,
   as the mouse's would. Use reads Back. A rig's hint is reworded for touch in `dock.hint()` (`HAND`): write hints with
   `[Click]`, `[Drag]` and `Hold [Click] on`, and anything else that names a key or the mouse goes in that list.
+- A phone is held sideways: by touch, held upright, a "Turn sideways" screen covers everything (`#turn`). Short screens
+  (`max-height: 540px`, a phone held sideways) have their own layout in `index.html` (the title screen's and the lobby's
+  beside their styles, the rest at the end): the title screen in two columns; the lobby's tabs and its Start stay on
+  screen and the view between them scrolls; the meeting, the replay, the tapes and the panels fill the screen and scroll
+  inside; in the game the buttons, the task list and the minimap shrink. Check
+  anything new that's a window, a panel or a row of buttons at 667 × 330 (an iPhone SE held sideways, in Safari).
+- By touch, anything to press is at least 44 px. The page runs under a phone's notch and home bar
+  (`viewport-fit=cover`): anything at an edge stays clear of them with `max(16px, var(--sl))` and the like (`--sl`,
+  `--sr`, `--st`, `--sb`: the safe-area insets). A text box by touch has 16 px type (smaller, and an iPhone zooms in to
+  type). In the game, keep one high on the screen while it's typed in, out from under the keyboard: the pager and the
+  walk-round chat go up top, and the meeting's sits above its chat.
 - Test it in Chrome's device toolbar with a phone selected: touch is emulated there.

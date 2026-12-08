@@ -158,36 +158,56 @@ projection was only rebuilt when its far plane moved, so the panel stayed at the
 
 ## Phase 3: screens and menus at phone size
 
-- [ ] **Landscape only.** In portrait, show a "Turn your phone sideways" screen.
-- [ ] **Notches and the home bar.** Add `viewport-fit=cover` to the viewport tag in `client/index.html`, and pad the
-      HUD and buttons with `env(safe-area-inset-*)`.
-- [ ] **Full height.** Use `100dvh`, so Safari's toolbar doesn't cut off the bottom of the screen.
+- [x] **Landscape only.** By touch, held upright, a **Turn sideways** screen covers everything (`#turn`): "Outlier plays
+      with your phone or tablet held sideways." It goes as soon as it's turned. (Phase 5 locks it sideways on Android.)
+- [x] **Notches and the home bar.** `viewport-fit=cover` in the viewport tag. Everything at an edge keeps clear of the
+      safe-area insets (`--sl`, `--sr`, `--st`, `--sb` in `index.html`): the HUD, the buttons, the stick where it rests,
+      the pager, the menus, and the meeting, replay, tapes and controls windows.
+- [x] **Full height.** The big map, the replay and the windows that fill the screen size themselves by `dvh`, so
+      Safari's toolbar doesn't cut off their bottom.
 - [x] **Stop the browser fighting the game.** Set `touch-action: none` on the canvas. Block pinch-zoom, double-tap zoom,
       text selection and the long-press menu during play. (Done in Phase 1, for the canvas and the touch buttons.)
-- [ ] **Title screen and lobby, held sideways.** Today they're 2–2.5 screens tall: fit **Create room** and **Join**,
-      and the lobby's tabs and **Start game**, on one screen.
-- [ ] **The in-game HUD on a phone.** Shrink or fold away the task list, the minimap and the pager, so they don't
-      cover the screen or each other, and leave room for the touch buttons. On a small phone the round minimap sits
-      under the button cluster, and the task list under the stick. Maybe smaller buttons on short screens: the cluster
-      is 256 × 172 px, and looking works anywhere off it. Walking round, the pager sits on the stick (at a console it
-      moves out of the way).
-- [ ] **Role reveal and meeting.** The reveal panel fits; the meeting's chat box is on screen.
-- [ ] **Bigger tap targets** (at least about 44 px) in each of these:
-  - the menu and the lobby (colour, character, map, settings)
-  - the meeting and voting screen
-  - text chat (the keyboard opening mustn't push the screen around)
-  - the minimap and its marking
-  - the security cameras and the CCTV tapes
-  - the replay
-  - the role reveal and the end screen
-- [ ] The key hints on screen read as button names in touch mode. Done in Phases 1 and 2: the prompt and the action
-      buttons (their keys are hidden), cutscenes, panels, the cameras, the consoles' hints and the pager. Left: the big
-      map's key ("Tab / M map · click to mark a spot"), the lobby chat's "[Enter] Chat", the menu's key list and the
-      Controls window.
-- [ ] **Typing by touch.** The lobby's walk-around chat (Enter) only opens from a keyboard: give it a button. (The
-      pager got its Page button in Phase 2.) Check the phone's keyboard doesn't push the screen around while typing.
+- [x] **Title screen and lobby, held sideways.** On a short screen (under 540 px tall) the title screen is two columns:
+      the name and the pitch on the left, the name box, **Create room** and **Join** on the right, the credits under,
+      all on one screen. The lobby keeps its tabs along the top and **Walk around** / **Start game** along the bottom; the
+      tab between them scrolls. It drops the big title, the tabs' numbers and Leave's word to fit.
+- [x] **The in-game HUD on a phone.** On a short screen by touch:
+  - the buttons are 50 px (the top row 40), so the cluster is 218 × 152 px;
+  - the task list is narrower, and stops short of where the stick rests;
+  - the minimap shrinks into the top right corner (to 0.48 of its size on a small phone, 0.62 on a big one), over the
+    buttons; its key is on the big map;
+  - the compass narrows to fit between them; who's talking is left out.
+  The pager sits at the bottom, between the stick and the buttons, and goes up top while you type in it. The big map
+  keeps left of the buttons (Map shuts it; in a vent, Vent climbs out). A panel (the sabotages, the radio, the admin
+  map) takes the screen to itself, and its Close stays in view as it scrolls.
+- [x] **Role reveal and meeting.** The meeting fills the screen: the votes on the left (scrolling), the chat on the
+      right with its box above it, Skip vote at the bottom. The "reveal" in Phase 0's findings was really the crash
+      cutscene's letterbox, whose bottom bar holds Skip; the role splash itself fits.
+- [x] **Bigger tap targets** (at least 44 px, by touch): the menu and lobby (the top bar's icons, the tabs, Leave, Copy
+      invite, the chat, the dropdowns, the sliders, the switches' rows, a host's × on a crewmate), the meeting, the
+      graphics window, the panels' buttons, the tapes, the replay (its event list, play and speed buttons, the timeline:
+      the ticks on it are left to the list), the pager's Page and box, the Skip button. The links in the credits stay
+      inline text.
+- [x] The key hints on screen read as button names in touch mode:
+  - the big map says "Tap to mark a spot", with no keys;
+  - the splash lines say the button: "One shot [Shoot]", "Press [Radio] to tune in";
+  - the menu's and the lobby's key lists give the touch controls ("Left thumb Move · Drag Look");
+  - the Controls window lists the touch controls;
+  - the meeting's mic and the graphics window drop "(T)" and "(Esc)".
+- [x] **Typing by touch.**
+  - Walking round the lobby, a **Chat** button (in Kill's place) opens the room's chat. A tap anywhere else closes it.
+    It's in `does.chat`, with Enter.
+  - The pager, and that chat, go up top while you type, out from under the keyboard. The meeting's box is above its chat.
+  - Text boxes have 16 px type by touch, so an iPhone doesn't zoom in to type.
+  - A new meeting no longer puts the cursor in its chat by touch, which would bring the keyboard up over the votes.
 
 **Done when:** every screen fits and works on a small phone (iPhone SE size) and on a tablet.
+
+**Where it stands (2026-12-08):** done in Chrome pretending to be a phone; a real phone is still to try. See
+**Findings → Phase 3 in Chrome**. What a real keyboard does to the screen is still to see, on an iPhone and an Android.
+
+**Fixed on the way, for laptops too:** the pager no longer shows over the crash cutscene. A splash line's keys are
+keycaps now ("[Q]" was plain text).
 
 ---
 
@@ -244,7 +264,7 @@ switching apps.
 | 0 | Try it on real phones | In progress: emulator pass done, real phones next |
 | 1 | Touch controls | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 2 | Tasks on touch | Built, passes in Chrome pretending to be a phone; try on a real phone |
-| 3 | Screens at phone size | Not started |
+| 3 | Screens at phone size | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 4 | Speed and heat | Not started |
 | 5 | Full screen, home screen, voice | Not started |
 
@@ -414,6 +434,48 @@ Seen along the way: the first time each kind of task opens, its materials compil
 (AGENTS.md: "Create materials when the map loads"). Worth a look in Phase 4: rigs are built when you step up.
 
 The script is in the scratchpad: `phone/phase2.mjs`, not kept.
+
+### Phase 3 in Chrome (2026-12-08)
+
+Headless Chrome with touch on, unable to capture the mouse. Sizes: the small and big phones as before, the same two
+with the browser's bars gone (667 × 375, 915 × 412, as full screen will be in Phase 5), the tablet, the phone upright,
+and a laptop (no touch).
+
+The menu and the lobby, every tab, the Controls and Graphics windows:
+
+| | Small phone | Big phone | Tablet |
+| --- | --- | --- | --- |
+| Create room and Join on the first screen, no scrolling | ✓ | ✓ | ✓ |
+| The lobby's tabs and Start game on screen; the tab between scrolls | ✓ | ✓ | ✓ |
+| Nothing cut off that can't be scrolled to | ✓ | ✓ | ✓ |
+| Tap targets under 44 px | only the credits' links | only the credits' links | only the credits' links |
+
+In a Jungle round with bots (`phone/p3game.mjs`), 26 checks at each of the five sideways sizes:
+
+- walking round the lobby, Chat (in Kill's place) opens the room's chat up top with 16 px type; it sends, and a tap on
+  the game closes it;
+- the HUD: on screen, the task list clear of the stick, the minimap clear of the buttons, the compass between them,
+  the buttons 50 px (40 on the top row);
+- the pager between the stick and the buttons, and up top while typing;
+- the big map left of the buttons, "Tap to mark a spot", the task list and compass out of its way;
+- a panel taller than the screen scrolls inside, its Close in view, the HUD and buttons out of its way;
+- a meeting fills the screen: its chat box, Send and Skip vote in view, no keyboard brought up unasked, no "(T)";
+- the CCTV tapes: the picture, Play, the scrubber and Close in view, side by side;
+- the replay: its map, the timeline and its button in view;
+- held upright, "Turn sideways" covers the screen; turned back, it's gone;
+- no page errors.
+
+PHASE3_NUMBERS
+
+On the laptop, nothing changed size: the same 40 px icons and tabs, the same lobby, the old keys in every hint.
+
+Not covered yet:
+- The phone's own keyboard: whether it pushes the screen about while typing (on an iPhone especially), and the
+  lobby's room chat, which stays at the bottom of the lobby. There's no keyboard in headless Chrome.
+- The notch: the insets are 0 in Chrome. The padding is in, but an iPhone with a notch or an island has to show it.
+- The real role reveal and end screen of a round played out (the replay was fed made-up rounds).
+
+The scripts are in the scratchpad: `phone/p3look.mjs`, `phone/p3game.mjs`, `phone/p3bits.mjs`, not kept.
 
 ### On real phones
 

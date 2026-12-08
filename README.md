@@ -109,7 +109,10 @@ On a phone or a tablet, held sideways:
 | Buttons, bottom right | Use, Jump, Report, Kill (or your role's action), Vent, Sabotage, Radio, Map, Mic and Menu. Use's label says what it will do |
 | At a console | Tap, hold or drag its parts with a finger. Use turns into Back, to step away |
 | Page, on the pager | Message your partner on a two-person task |
+| Chat, walking around the lobby | Chat with the room |
 | Skip | Skip a cutscene |
+
+The menus, the lobby, meetings and the replay fit a phone's screen held sideways. Held upright, the game asks you to turn it.
 
 Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine.
 
