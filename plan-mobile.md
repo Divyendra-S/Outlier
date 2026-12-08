@@ -215,22 +215,51 @@ keycaps now ("[Q]" was plain text).
 
 Phones are much weaker than laptops and slow down once they get hot. This is the biggest risk.
 
-- [ ] Phones start at **Low** detail. Auto can still step up if the phone holds 60 fps.
-- [ ] Check the pixel ratio cap in `adaptive()` (`client/src/post.ts`, top is 1.25 today) on phones.
-- [ ] Turn the **30 fps** cap on by default on phones. The option already exists (Graphics → FPS Cap → Low (30)). It
-      halves heat and battery use. Say so in the 60 fps rule in `AGENTS.md`, in the same commit.
-- [ ] Cut **draw calls and triangles**, not just pixels: a Jungle frame at camp is ~400 draw calls and ~0.9M
-      triangles on High (see **Findings**).
-- [ ] Thin the grass and leaves further on phones (each map's `detail(level)`).
-- [ ] **The town is the problem.** It draws 0.7–1.05M triangles a frame with no fog. Decide whether phones get:
-  - a lighter town, or
-  - the Jungle or Desert by default.
-- [ ] Check memory: loading a map, then another, mustn't crash a phone's tab.
+- [x] Phones start at **Low** detail. Auto on a phone or a tablet (`handheld` in `touch.ts`: its main pointer is a
+      finger) starts at Low, and still steps up when the phone keeps up: in Chrome it went to Medium after 35 s.
+- [x] **The pixel ratio cap** stays at 1.25×. On the small phone that's 833 × 412 px (0.34 million pixels), on the big
+      phone 1144 × 445, on the tablet 1475 × 975. The phones' own 3× screens would be about 6 times as many. Auto still
+      lowers it when frames run slow.
+- [x] **30 fps on phones by default.** Graphics → FPS Cap: Auto picks Low (30) on a phone or a tablet; a player can
+      still pick 60. The 60 fps rule in `AGENTS.md` says so.
+  - Fixed on the way, for laptops too: at 30, the resolution and the detail judged every frame as late (33 ms against
+    60's 17). The resolution dipped every half minute, and Auto detail sank to Low. Under the 30 cap the frame times
+    are halved first now.
+- [x] **Draw calls and triangles**, measured on every map (**Findings → Phase 4**):
+  - At Low, the jungle draws 43% fewer triangles than at High and the town 56% fewer.
+  - The moon's pebbles thin with the detail now (130k triangles, one draw for the whole map): 17% fewer at Low.
+  - At Low every map is at 220–400k triangles a frame.
+  - The detail doesn't change the draw calls: about 350 a frame in the jungle (up to 520) and 310 in the town (up to
+    670); the moon about 220 (up to 450), the desert and the cyberpunk map under 100. Whether those need cutting
+    (bigger tiles, merging) waits for a real phone's numbers.
+- [ ] Thin the grass and leaves further on phones. Not yet: at Low the jungle and the town are no heavier than the moon.
+      Do it if a phone's numbers show the grass is the cost.
+- [ ] **The town is the problem.** At Low it's still the most of any map: about 400k triangles a frame (up to 500k)
+      and 310 draw calls (up to 670), with no fog to hide anything. It's also the slowest to build: 7–13 s on the
+      laptop, longer on a phone. To decide:
+  - a lighter town on phones (a haze would hide its far side, but then a phone sees less than a laptop in the same
+    round), or
+  - the Jungle or the Desert by default, or
+  - wait for a real phone's numbers on the town at Low.
+- [x] **Memory.** The maps loaded in turn, three times over: the JS heap, the geometries and the shader programs held
+      steady (after the first round, 115–210 MB of JS depending on the map). One leak, fixed: every load of the jungle,
+      the town or the moon left three's blurred copy of its sky behind, 65 MB of GPU memory (150 MB on the moon). A few
+      map changes would have crashed a phone's tab. `skybox()` in `world/kit.ts` lets it go with the sky now.
 - [ ] Play each map for 10 minutes on a **mid-range Android phone** and an **iPhone**. Note the frame rate at the start
-      and at the end, and how hot the phone gets.
+      and at the end, and how hot the phone gets. Add `?fps` to the address: the corner shows the frames a second, the
+      longest gap, the resolution and the detail.
 
 **Done when:** every map we allow on phones holds a steady frame rate for a 10-minute round without the phone getting
 too hot.
+
+**Where it stands (2026-12-08):** what Chrome can show is done. The town is to decide, and the frame rates and heat
+are for real phones.
+
+**Seen along the way:**
+- Set to 60, a 90 Hz screen (a Pixel 7's, many Androids') draws 90 a second: the cap only skips a frame that comes
+  within 10 ms of the last. At the phones' 30 it's 30. Worth fixing if phones set to 60 run hot.
+- From Phase 2: a kind of task compiles its materials the first time it's opened, a short pause. Not looked at yet; a
+  phone will pause longer.
 
 ---
 
@@ -265,7 +294,7 @@ switching apps.
 | 1 | Touch controls | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 2 | Tasks on touch | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 3 | Screens at phone size | Built, passes in Chrome pretending to be a phone; try on a real phone |
-| 4 | Speed and heat | Not started |
+| 4 | Speed and heat | Done as far as Chrome can show: phone defaults, a GPU leak fixed, costs measured; the town to decide; real phones next |
 | 5 | Full screen, home screen, voice | Not started |
 
 Do phases 0–2 on **Android with the Jungle** first: that's the quickest way to someone playing on a phone. Then 3 and
@@ -465,7 +494,18 @@ In a Jungle round with bots (`phone/p3game.mjs`), 26 checks at each of the five 
 - held upright, "Turn sideways" covers the screen; turned back, it's gone;
 - no page errors.
 
-PHASE3_NUMBERS
+All 26 passed at each of the five sizes. A 27th, added after, passes on both phones: a tap on the game shuts the pager
+while typing.
+
+The small things (`phone/p3bits.mjs`), by touch and by keys: a splash line names the button by touch and the key
+otherwise, a name in it stays plain text, the pager hides in a cutscene, the meeting's mic and the graphics window's
+Close drop "(T)" and "(Esc)" by touch only, the lobby's hints, no "Turn sideways" held sideways: 14 of 14.
+
+The earlier phases' checks, run again on top of Phase 3 (and again on top of Phase 4's 30 a second):
+- Phase 1: 44 of 44 on the big phone and on the small phone. One run missed the emergency button walking back to it
+  by stick; it passed on the next two.
+- Phase 2: 37 of 37. Its pager test tapped where the pager now sits while you type (up top), so the tap didn't shut it;
+  the test taps lower now.
 
 On the laptop, nothing changed size: the same 40 px icons and tabs, the same lobby, the old keys in every hint.
 
@@ -476,6 +516,56 @@ Not covered yet:
 - The real role reveal and end screen of a round played out (the replay was fed made-up rounds).
 
 The scripts are in the scratchpad: `phone/p3look.mjs`, `phone/p3game.mjs`, `phone/p3bits.mjs`, not kept.
+
+### Phase 4 in Chrome (2026-12-08)
+
+Headless Chrome as the small phone (667 × 330, a 3× screen, touch), walking round the lobby alone. Each map was
+looked at from four places (where you start, and the middle of three rooms or fields spread over the map), four ways
+from each, at each detail level. The frame rates here are the laptop's and mean nothing; the counts are what a phone's
+GPU would be asked to draw.
+
+| Map | Detail | Draw calls a frame (worst) | Triangles a frame (worst) |
+| --- | --- | --- | --- |
+| Jungle | High | 354 (522) | 535k (602k) |
+| | Medium | 345 (522) | 368k (445k) |
+| | Low | 354 (521) | 306k (366k) |
+| Town | High | 312 (671) | 908k (1,034k) |
+| | Medium | 311 (671) | 575k (682k) |
+| | Low | 312 (671) | 396k (500k) |
+| Moon | High | 219 (452) | 420k (470k) |
+| | Medium | 219 (452) | 375k (426k) |
+| | Low | 219 (452) | 347k (399k) |
+| Desert | any | 71 (151) | 269k (301k) |
+| Cyberpunk | any | 95 (142) | 216k (247k) |
+
+- The detail level changes the triangles, not the draw calls. Most of the jungle's and the town's draw calls are
+  things drawn tile by tile: the plants (`tiled()`, a draw for each kind of plant in each 16 m tile in view) and the
+  grass's chunks round you.
+- The moon and the cyberpunk map also draw bloom: 13 passes over the screen, at shrinking sizes. The painted maps
+  (jungle, town, desert) make their glow from the frame's mip levels instead.
+- At 30 a second, on the small phone, a minute of a Jungle round at the new defaults: 30 a second throughout, the
+  longest gap 33–34 ms, the resolution never lowered, Auto from Low to Medium after 35 s. A laptop starts as before
+  (60, Auto at High).
+- Building a map (on the laptop): the jungle 4 s, cyberpunk 3–5, the desert 5–9, the moon 7–10, the town 7–13.
+
+**Memory**, each map loaded in turn, three times over, garbage collected after each:
+
+| After loading | JS heap | Geometries | Textures | Shader programs |
+| --- | --- | --- | --- | --- |
+| Jungle | 131 → 132 MB | 200 → 200 | 61 → 64 | 82 → 82 |
+| Town | 205 → 206 MB | 303 → 303 | 30 → 33 | 71 → 71 |
+| Desert | 185 → 185 MB | 91 → 92 | 53 → 56 | 59 → 59 |
+| Moon | 207 → 208 MB | 343 → 343 | 67 → 70 | 95 → 95 |
+| Cyberpunk | 120 → 120 MB | 107 → 122 | 69 → 74 | 70 → 70 |
+
+(second round → third.) The textures crept up by one a load of the jungle, the town or the moon: each a cube of
+half-float, 1024 px a side (1536 on the moon), three's blurred copy of the sky for reflections. Three frees that copy
+with its texture, except for a render target's texture, which it takes to change every frame: the sky painted by
+`skybox()` is one. Fixed (`world/kit.ts`); jungle, town and moon in turn, three times over, now hold flat. The
+cyberpunk map's geometries go up and down with what's moving in it; they're freed with the map.
+
+The scripts are in the scratchpad: `phone/p4cost.mjs`, `phone/p4leak.mjs`, `phone/p4tex.mjs`, `phone/p4pace.mjs`,
+not kept.
 
 ### On real phones
 

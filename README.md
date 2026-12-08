@@ -114,7 +114,7 @@ On a phone or a tablet, held sideways:
 
 The menus, the lobby, meetings and the replay fit a phone's screen held sideways. Held upright, the game asks you to turn it.
 
-Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine.
+Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine. A phone or a tablet starts at 30 frames a second and the lowest detail, to keep it cool; the detail goes up if it keeps up. Add `?fps` to the address to see the frame rate in the corner.
 
 ## Credits
 

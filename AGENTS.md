@@ -28,10 +28,14 @@ theme; `painted()` in `main.ts` turns the mip levels on for those maps only).
   resolution when frames run long; resizing anywhere else flickers.
 - `detail()` in `post.ts` sets a detail level (high, medium, low). The menu's Detail button picks Auto or a fixed level
   (`?q=high|medium|low` picks for one visit). Auto judges the first second of play, steps down if frames stay slow, and
-  tries a step up after ~20 s at a steady 60 (waiting longer each time a step up proves too much). The map's
-  `detail(level)` thins what it can do without (the grass and leaves).
+  tries a step up after ~20 s at a steady 60 (waiting longer each time a step up proves too much). A phone or a tablet
+  (`handheld` in `touch.ts`) starts Auto at low. The map's `detail(level)` thins what it can do without (the grass and
+  leaves; the moon's pebbles).
 - Keep the 60 fps cap at the top of the animation loop (otherwise a 120 Hz screen draws twice as often, for twice the
   heat). Don't start a second `requestAnimationFrame` loop; hook into the existing one.
+- A phone or a tablet is capped at 30 (Graphics → FPS Cap: Auto picks Low (30) there): half the heat and the battery.
+  `adaptive()` and `detail()` judge frame times against 60 a second, so the loop halves them under the 30 cap (`pace`).
+  Anything new that judges frame times does the same, or the cap looks like a slow GPU.
 - The camera's projection is rebuilt only when its far plane moves (`main.ts`), not every frame. Whatever changes
   `camera.fov` or `camera.near` calls `updateProjectionMatrix()` itself, when it changes (as `zoom()` in `dock.ts` does),
   or the change never shows.
@@ -109,6 +113,9 @@ zero-length vector.
 - Keep transparent surfaces few and small: they're sorted, drawn back to front, and overdraw.
 - Only one map exists at a time; the old one goes through `dispose()`. Anything created outside the map's group
   (textures, materials, render targets) has to be disposed on a map change too.
+- A sky or anything else used for reflections (`envMap`) gets a blurred copy from three, which three frees with it only
+  if it takes it for a still texture. A render target's texture counts as changing, and its copy stays till the page
+  closes, unless its `pmremVersion` goes back to 0 (as `skybox()` in `world/kit.ts` does): 65–150 MB a map load.
 - Moon and the town are the heaviest maps (about 620 and 980 meshes, 300 and 460 shadow casters; most of the town's
   are its woods' tiles and their stand-ins). Test on both.
 
@@ -200,6 +207,9 @@ let m = 0, c = 0, l = 0; scene.traverse(o => { if (o.isMesh) m++, o.castShadow &
 Then walk each map for a minute with Chrome DevTools open (Performance, or Rendering → Frame Rendering Stats). Look
 for frames over 17 ms, and for stutters when turning a corner or opening a task. If the Mac's fans spin up where they
 didn't before, something per-frame got expensive.
+
+On a phone, with no DevTools, add `?fps` to the address: the corner shows the frames drawn a second, the longest gap
+between two, the resolution and the detail level, once a second.
 
 ## Keys and touch
 

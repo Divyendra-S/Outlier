@@ -264,9 +264,10 @@ export function adaptive(renderer: THREE.WebGLRenderer, composer: EffectComposer
 // On Auto, a machine that can't hold its frames steps down: judged on the first second or so of play (straight to the
 // least if far too slow), then on every 50 frames, stepping down after two slow judgements running. After about 20 s at
 // a steady 60 it tries a step up; one that proves too much (slow again within ~10 s) doubles that wait, up to ~5 min.
-// The pick and Auto's level are remembered on this browser. apply is called with each new level.
+// The pick and Auto's level are remembered on this browser; Auto starts at `start` (a phone at the least). apply is
+// called with each new level. Frame times are judged against 60 a second: capped at 30, halve them first.
 export type Pick = 'auto' | 0 | 1 | 2
-export function detail(apply: (level: number) => void) {
+export function detail(apply: (level: number) => void, start = 0) {
   const KEY = 'outlier.detail' // Auto's level
   const PICK = 'outlier.detail.pick'
   const read = (key: string) => {
@@ -281,7 +282,7 @@ export function detail(apply: (level: number) => void) {
       localStorage.setItem(key, v)
     } catch {}
   }
-  const learned = () => Math.min(2, Math.max(0, Number(read(KEY)) || 0))
+  const learned = () => Math.min(2, Math.max(0, Number(read(KEY) ?? start) || 0))
   const forced = ({ high: 0, medium: 1, low: 2 } as Record<string, 0 | 1 | 2 | undefined>)[new URLSearchParams(location.search).get('q') ?? '']
   const saved = read(PICK)
   let pick: Pick = forced ?? (saved === '0' || saved === '1' || saved === '2' ? (+saved as 0 | 1 | 2) : 'auto')

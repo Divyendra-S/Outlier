@@ -14,6 +14,10 @@ const RUN = 0.95 // of R: run
 const TURN = 3.5 // rad turned by a drag the width of the screen
 const LEFT = 0.4 // of the screen's width, from the left: where a thumb comes down on the stick
 
+// A phone or a tablet: its main pointer is a finger. It starts in touch mode, and at 30 frames a second and the least
+// detail (main.ts): it's weaker than a laptop, and slows down once it's hot.
+export const handheld = matchMedia('(pointer: coarse)').matches
+
 export class Touch {
   on = false
   private id = -1 // the stick's finger
@@ -29,7 +33,7 @@ export class Touch {
     surface: HTMLElement,
     dock: Dock,
   ) {
-    this.set(matchMedia('(pointer: coarse)').matches)
+    this.set(handheld)
     addEventListener('pointerdown', e => e.pointerType === 'touch' && !document.pointerLockElement && this.set(true), true)
     addEventListener('pointermove', e => e.pointerType === 'mouse' && (e.movementX || e.movementY) && this.set(false), true)
     addEventListener('resize', () => this.id < 0 && this.rest())

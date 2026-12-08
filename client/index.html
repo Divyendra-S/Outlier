@@ -241,6 +241,8 @@
       .banner.open button svg { width: 22px; height: 22px; stroke-width: 1.5; }
       .banner.open button:hover { background: #f3f0e80a; color: var(--ink); }
       .banner.need button { color: var(--signal); }
+      /* ?fps: how the frames are going, in the corner (for trying it on a phone) */
+      #fps { position: fixed; left: max(4px, var(--sl)); top: max(2px, var(--st)); z-index: 60; padding: 2px 6px; background: rgba(0, 0, 0, 0.6); color: #b8f0a0; font: 600 10px var(--mono); pointer-events: none; }
       /* A copied link: a dark slip that rises at the foot of the screen, and goes */
       #toast { position: fixed; left: 50%; bottom: max(56px, var(--sb)); z-index: 50; display: flex; align-items: center; gap: 14px; padding: 14px 24px 14px 14px; border: 1px solid var(--rule-2); background: #121211; color: var(--ink); transform: translateX(-50%); pointer-events: none; }
       #toast i { display: grid; place-items: center; width: 30px; height: 30px; background: var(--signal); color: var(--on-signal); }
@@ -1330,6 +1332,7 @@
     </div>
     <div id="splash" hidden></div>
     <div id="toast" role="status" hidden></div>
+    <div id="fps" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

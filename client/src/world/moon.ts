@@ -1408,6 +1408,10 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     light: 7,
     relief,
     cine: { ship: shipParts, sky, pad: [SX, SZ], ground: regolith, earth: EARTH.clone() },
+    // Less detail: fewer pebbles (one draw for the whole map, 130k triangles in all; they cast no shadow)
+    detail(level) {
+      pebbleMesh.count = Math.round(pebbles.length * [1, 0.6, 0.35][level])
+    },
     update(t, eye, look, suited) {
       const dt = Math.min(0.05, Math.max(0, t - last))
       last = t

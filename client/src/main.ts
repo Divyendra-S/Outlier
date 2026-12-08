@@ -15,7 +15,7 @@ import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
 import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, uiClick, underground } from './sound'
 import { Dock } from './dock'
-import { Touch, tap } from './touch'
+import { Touch, handheld, tap } from './touch'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
@@ -126,7 +126,7 @@ function painted(on: boolean) {
   composer.readBuffer.dispose() // made again, with or without room for them, when next drawn into
 }
 const sunAt = new THREE.Vector3()
-const levels = detail(level => (world.detail(level), shadowsChanged(), showDetail())) // the grass and leaves; their shadows with them
+const levels = detail(level => (world.detail(level), shadowsChanged(), showDetail()), handheld ? 2 : 0) // the grass and leaves; their shadows with them
 
 let exertion = 0 // 0..1: how hard you're breathing in the suit
 let wasAloft = false
@@ -295,17 +295,19 @@ addEventListener('resize', () => {
 // HUD
 const $ = (id: string) => document.getElementById(id)!
 const overlay = $('overlay')
-// Graphics modal: Master Auto/Custom, Resolution Scale, FPS Cap, and Detail. Saved on this browser.
+// Graphics modal: Master Auto/Custom, Resolution Scale, FPS Cap, and Detail. Saved on this browser. Auto caps a phone or
+// a tablet at 30 frames a second: half the heat and the battery.
 const LEVELS = ['High', 'Medium', 'Low']
 const GFX_KEY = 'outlier.graphics'
+const AUTO_FPS: FpsCap = handheld ? 'low' : 'high'
 const gfx = (() => {
   try {
     const raw = JSON.parse(localStorage.getItem(GFX_KEY) ?? '{}') as { scale?: unknown; fps?: unknown }
     const scale: ResScale = raw.scale === 0.5 || raw.scale === 0.75 || raw.scale === 1 || raw.scale === 1.25 ? raw.scale : 'auto'
-    const fps: FpsCap = raw.fps === 'low' ? 'low' : 'high'
+    const fps: FpsCap = raw.fps === 'low' || raw.fps === 'high' ? raw.fps : AUTO_FPS
     return { scale, fps }
   } catch {
-    return { scale: 'auto' as ResScale, fps: 'high' as FpsCap }
+    return { scale: 'auto' as ResScale, fps: AUTO_FPS }
   }
 })()
 const saveGfx = () => {
@@ -319,7 +321,7 @@ function seg(id: string, value: string) {
   for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === value)
 }
 function showDetail() {
-  const isAuto = gfx.scale === 'auto' && gfx.fps === 'high' && levels.pick === 'auto'
+  const isAuto = gfx.scale === 'auto' && gfx.fps === AUTO_FPS && levels.pick === 'auto'
   seg('gfx-master', isAuto ? 'auto' : 'custom')
   seg('gfx-scale', String(gfx.scale))
   seg('gfx-fps', gfx.fps)
@@ -333,7 +335,7 @@ $('gfx-master').onclick = e => {
   const v = (e.target as HTMLElement).closest('button')?.dataset.v
   if (v !== 'auto') return
   gfx.scale = 'auto'
-  gfx.fps = 'high'
+  gfx.fps = AUTO_FPS
   saveGfx()
   quality.setScale('auto')
   levels.choose('auto')
@@ -1035,6 +1037,9 @@ const sandy = (a?: Area) => mapId === 'desert' && !!a && !a.kind && !HARD.has(a.
 
 const look = new THREE.Euler(0, 0, 0, 'YXZ') // camera yaw
 let last = 0
+// ?fps: frames drawn a second, the longest gap between two, the resolution and the detail, once a second in the corner
+const meter = new URLSearchParams(location.search).has('fps') ? Object.assign($('fps'), { hidden: false }) : undefined
+let drawn = 0, longest = 0, counted = performance.now()
 let stride = 0 // walk-cycle phase: footsteps, head and arm bob
 let walking = 0 // eases to 1 while moving: how much the head bobs
 const lastEye = new THREE.Vector3()
@@ -1064,10 +1069,22 @@ renderer.setAnimationLoop(t => {
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
   const menus = !overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting'
   if (last && t - last < (menus ? 30 : gfx.fps === 'low' ? 30 : 10)) return
-  if (last && !menus) quality.tick(t - last) // in the menus frames are held to 30 a second: that's not the game running slow
-  if (last && state?.phase === 'playing' && overlay.hidden) levels.tick(t - last)
+  // How long frames take, against 60 a second: capped at 30, a frame on time took two of 60's (judged as they come,
+  // the cap would look like a slow GPU, and the resolution and detail would drop for nothing)
+  const pace = gfx.fps === 'low' ? 2 : 1
+  if (last && !menus) quality.tick((t - last) / pace) // in the menus frames are held to 30 a second: that's not the game running slow
+  if (last && state?.phase === 'playing' && overlay.hidden) levels.tick((t - last) / pace)
   finish.uniforms.time.value = (t / 1000) % 100
   const dt = Math.min((t - last) / 1000, 0.05)
+  if (meter && last) {
+    drawn++
+    longest = Math.max(longest, t - last)
+    if (t - counted >= 1000) {
+      meter.textContent = `${Math.round((drawn * 1000) / (t - counted))} fps · ${Math.round(longest)} ms · ${Math.round(quality.ratio * 100)}% · ${LEVELS[levels.level]}`
+      drawn = longest = 0
+      counted = t
+    }
+  }
   last = t
   const hiding = state?.vent !== undefined
   // Outside on the Moon: a sixth of Earth's gravity, so a jump is a long slow hop (inside, the station's grav plating
