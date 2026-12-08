@@ -129,6 +129,8 @@
       #overlay { position: fixed; inset: 0; overflow-y: auto; scrollbar-width: none; background: linear-gradient(90deg, #0b0b0af5 0%, #0b0b0ad6 30%, #0b0b0a40 62%, #0b0b0a00 82%), linear-gradient(0deg, #0b0b0ae6 0%, #0b0b0a00 40%); }
       #overlay::-webkit-scrollbar { display: none; }
       #fullscreen { position: absolute; top: max(20px, var(--st)); right: max(28px, var(--sr)); z-index: 2; }
+      #fullscreen .fs-out, :root:fullscreen #fullscreen .fs-in { display: none; } /* corners out to go full screen, in to leave it */
+      :root:fullscreen #fullscreen .fs-out { display: inline; }
       .col { --pad: clamp(24px, 5vw, 80px); position: relative; display: flex; flex-direction: column; gap: 22px; box-sizing: border-box; min-height: 100%; max-width: 720px; padding: max(40px, var(--st)) max(var(--pad), var(--sr)) max(24px, var(--sb)) max(var(--pad), var(--sl)); }
       .eyebrow { display: flex; align-items: center; gap: 10px; margin-top: auto; color: var(--text); }
       .eyebrow::before { content: ''; flex: none; width: 8px; height: 8px; background: var(--signal); }
@@ -493,6 +495,15 @@
         .go { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
         .go .btn { gap: 10px; height: 48px; padding: 0 14px; font-size: 15px; }
         #start, .go:has(#start[hidden]) #play { font-size: 17px; letter-spacing: 0; }
+        /* By touch the way in goes to the corners, under the thumbs and clear of the note a phone's browser shows bottom
+           centre for a few seconds on going full screen (no page can move it): Walk around left, Start right, the chat
+           between them. Walk around alone goes right. */
+        body.touch .launch, body.touch .go { display: contents; }
+        body.touch .go .btn { flex: none; width: clamp(156px, 50vw - 240px, 200px); }
+        body.touch #play { order: -1; }
+        body.touch .go:has(#start[hidden]) #play { order: 1; }
+        body.touch #lobby-chat { flex: 1; width: auto; }
+        body.touch #start:disabled { font-size: 13px; } /* "Waiting for host" fits */
         .view[data-view='play'] { display: grid; grid-template-rows: auto auto auto; gap: 12px; }
         .crew-head .h { font-size: 34px; }
         #status { margin: 2px 0 0 10px; font-size: 11px; }
@@ -1192,7 +1203,7 @@
     </div>
     <div id="veil" class="off" aria-hidden="true"><img alt="" /></div>
     <div id="overlay">
-      <button id="fullscreen" class="icon" type="button" title="Full screen (L)" aria-label="Full screen (L)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg></button>
+      <button id="fullscreen" class="icon" type="button" title="Full screen (L)" aria-label="Full screen (L)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path class="fs-in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path class="fs-out" d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5" /></svg></button>
       <div class="col">
         <p class="eyebrow label">Social deduction · 3–10 players · First person</p>
         <h1 class="title">Out<span>lier</span></h1>

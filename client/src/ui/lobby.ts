@@ -307,13 +307,13 @@ const copyInvite = () =>
     copied = setTimeout(() => (copyText.textContent = 'Copy invite'), 1800)
   })
 $('copy').onclick = copyInvite
-// A copied link (or a press of Back): a violet slab drops in at the foot of the screen
+// A copied link (or a press of Back, or full screen refused: main.ts): a violet slab drops in at the foot of the screen
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 12.5l5 5 10-11"/></svg>'
 const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M14.5 5.5l-6.5 6.5 6.5 6.5"/></svg>'
 const toast = $('toast')
 let toasted: ReturnType<typeof setTimeout> | undefined
 const toastCopied = () => toastIt(CHECK, 'Invite link copied', 'Send it to your crew', 1800)
-function toastIt(icon: string, title: string, sub: string, ms: number) {
+export function toastIt(icon: string, title: string, sub: string, ms: number) {
   toast.innerHTML = `<i>${icon}</i><span><b>${title}</b><small>${sub}</small></span>`
   toast.hidden = false
   toast.classList.remove('out')
