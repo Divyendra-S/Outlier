@@ -985,6 +985,10 @@
          fill the screen, and scroll inside. */
       @media (max-height: 540px) {
         body.touch { --cluster: 218px; }
+        #toast { top: max(60px, calc(var(--st) + 8px)); bottom: auto; gap: 10px; padding: 8px 16px 8px 8px; } /* under the compass, clear of the pager, the stick and the buttons */
+        #toast i { width: 26px; height: 26px; }
+        #toast b { font-size: 15px; white-space: nowrap; }
+        #toast small { margin-top: 4px; }
         body.touch #actions { gap: 6px; grid-template: '. menu talk map' 40px 'radio vent sab kill' 50px '. report jump use' 50px / 50px 50px 50px 50px; }
         body.touch.docked #actions { grid-template: 'talk' 40px 'radio' 50px 'use' 50px / 50px; }
         body.touch .act b { font-size: 20px; }

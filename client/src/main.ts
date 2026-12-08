@@ -22,8 +22,8 @@ import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
 import { icon, renderHud, splash, taskLabel } from './ui/hud'
-import { chat, flipVoice, inGame, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
-import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
+import { chat, flipVoice, inGame, onLeave, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
+import { closeMeeting, ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
 import { closeTask, el, openTask, taskOpen } from './ui/minigames'
@@ -257,6 +257,18 @@ let built: Promise<unknown> = Promise.resolve()
 const reveal = (id: MapId) =>
   void Promise.race([built, new Promise(r => setTimeout(r, 4000))]).then(() => setTimeout(() => mapId === id && unveil(), 120))
 const change = (id: MapId) => void (built = load(id))
+// Out of the room (Leave, Back, removed), maybe from the middle of the game: whatever's open closes, and the menu shows
+onLeave(() => {
+  fixOpen = undefined
+  sabOpen = false
+  unwatch()
+  closeTask()
+  closeReplay()
+  closeMeeting()
+  relocking = 0
+  player.controls.unlock()
+  overlay.hidden = false
+})
 onPick(id => {
   picked = id
   if (id !== mapId) change(id)

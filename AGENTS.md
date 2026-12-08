@@ -257,4 +257,8 @@ first touch and goes off when a real mouse moves.
 - A phone puts the game away often (another app, the screen locked). Hiding the page lets go of whatever's held, as a
   blur does (`main.ts`); a dropped link says Reconnecting…; the server keeps a dropped player's seat for 90 s (`GRACE`
   in `server/src/index.ts`), and past that, the menu says why.
+- Back (a phone's back button or swipe, the browser's) in a room doesn't drop you out: a spare history entry, pushed as
+  you go in (`renderRoom()` in `lobby.ts`), takes the first press, which says so; a second within 3 s leaves, as Leave's
+  second click does. Whatever changes the address in a room keeps `history.state`, or the spare entry is lost. Leaving
+  from mid-game (Back, or being removed) closes whatever's open through `onLeave` (`main.ts`).
 - Test it in Chrome's device toolbar with a phone selected: touch is emulated there.

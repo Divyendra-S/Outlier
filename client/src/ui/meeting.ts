@@ -25,6 +25,12 @@ const feedCanvases = new Map<string, HTMLCanvasElement>()
 export function setCluesOpener(cb: (clips: ClueClip[]) => void) {
   openCluesCb = cb
 }
+// Out of the room mid-meeting (main.ts): no word comes to end it
+export function closeMeeting() {
+  box.hidden = true
+  room = undefined
+  feedCanvases.clear()
+}
 
 const touching = () => document.body.classList.contains('touch') // touch.ts
 const player = (id?: string) => room?.players.find(p => p.id === id)

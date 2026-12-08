@@ -142,9 +142,30 @@ function backToMenu(msg = '') {
   lobbyEl.hidden = true
   $('menu').hidden = false
   error.textContent = msg
+  left()
+  if (history.state?.guard) (dropping = true), history.back() // the spare entry goes with the room
   history.replaceState(null, '', location.pathname)
   applyMenuMode('')
 }
+function leaveRoom() {
+  socket.emit('leave')
+  curRoom = undefined // back in, even to the same room: a fresh start
+  backToMenu()
+}
+
+// Back (a phone's back button or swipe, the browser's) in a room: the first press stays and says so, a second within 3 s
+// leaves, as Leave's second click does. A spare history entry, pushed as you go in (renderRoom), takes the first press.
+let backed: ReturnType<typeof setTimeout> | undefined
+let dropping = false // backToMenu() stepping off the spare entry itself
+addEventListener('popstate', () => {
+  if (dropping) return (dropping = false), history.replaceState(null, '', location.pathname)
+  if (!curRoom) return
+  if (backed) return clearTimeout(backed), (backed = undefined), (toast.hidden = true), unsure(), leaveRoom()
+  history.pushState({ guard: true }, '', location.href)
+  backed = setTimeout(() => (backed = undefined), 3000)
+  const round = curRoom.phase === 'playing' || curRoom.phase === 'meeting'
+  toastIt(BACK, 'Press back again to leave', round ? 'You’ll leave the round' : 'You’ll leave the room', 3000)
+})
 createBtn.onclick = () => join(null)
 joinBtn.onclick = () => join(codeInput.value.trim())
 // Enter in the name or the code does what the button below it does: create (or join, when invited), or join that code
@@ -165,9 +186,7 @@ leaveBtn.onclick = () => {
     return
   }
   unsure()
-  socket.emit('leave')
-  curRoom = undefined // back in, even to the same room: a fresh start
-  backToMenu()
+  leaveRoom()
 }
 socket.on('kicked', () => backToMenu('You were removed from the room'))
 
@@ -237,6 +256,8 @@ export function veil(id: MapId) {
 export const unveil = () => veilEl.classList.add('off')
 let built: (id: MapId) => void = () => {}
 export const onPick = (fn: (id: MapId) => void) => void (built = fn) // main.ts: build the picked map now, not on the server's word
+let left = () => {}
+export const onLeave = (fn: () => void) => void (left = fn) // main.ts: out of the room (by Back, mid-game too), let go of the game
 function chip(id: MapId) {
   $<HTMLImageElement>('map-chip-art').src = ART[id]
   $('map-chip-name').textContent = MAPS[id].title
@@ -286,12 +307,14 @@ const copyInvite = () =>
     copied = setTimeout(() => (copyText.textContent = 'Copy invite'), 1800)
   })
 $('copy').onclick = copyInvite
-// A copied link: a violet slab drops in at the foot of the screen
+// A copied link (or a press of Back): a violet slab drops in at the foot of the screen
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4.5 12.5l5 5 10-11"/></svg>'
+const BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M14.5 5.5l-6.5 6.5 6.5 6.5"/></svg>'
 const toast = $('toast')
 let toasted: ReturnType<typeof setTimeout> | undefined
-function toastCopied() {
-  toast.innerHTML = `<i>${CHECK}</i><span><b>Invite link copied</b><small>Send it to your crew</small></span>`
+const toastCopied = () => toastIt(CHECK, 'Invite link copied', 'Send it to your crew', 1800)
+function toastIt(icon: string, title: string, sub: string, ms: number) {
+  toast.innerHTML = `<i>${icon}</i><span><b>${title}</b><small>${sub}</small></span>`
   toast.hidden = false
   toast.classList.remove('out')
   void toast.offsetWidth // restart the drop-in on a second click
@@ -299,7 +322,7 @@ function toastCopied() {
   toasted = setTimeout(() => {
     toast.classList.add('out')
     toasted = setTimeout(() => (toast.hidden = true), 250)
-  }, 1800)
+  }, ms)
 }
 startBtn.onclick = () => commit(() => socket.emit('start', err => (error.textContent = err ?? ''))) // the map picked first, then the round
 
@@ -585,7 +608,8 @@ export function renderRoom(r: RoomState) {
   $('menu').hidden = true // also when a refresh rejoins without the menu
   lobbyEl.hidden = false
   void refreshDevices()
-  history.replaceState(null, '', `?room=${r.code}`) // shareable link
+  history.replaceState(history.state, '', `?room=${r.code}`) // shareable link (kept on the spare entry, if it's that)
+  if (!history.state?.guard) history.pushState({ guard: true }, '', location.href) // for Back to take (popstate above)
   $('room-code').textContent = r.code
   const lobby = r.phase === 'lobby'
   const host = r.hostId === r.you
