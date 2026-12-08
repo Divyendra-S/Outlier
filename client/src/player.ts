@@ -22,15 +22,59 @@ const view = new THREE.Euler(0, 0, 0, 'YXZ')
 const TURN = 2.4
 const BUFFER = 150 // ms a press of Space waits for the ground
 const NONE = new Set<string>() // the keys, with the mouse freed (a map, a task, chat): you don't walk, but you still fall
+const LOCK = { type: 'lock' } as const
+const UNLOCK = { type: 'unlock' } as const
+const CHANGE = { type: 'change' } as const
+
+// The mouse, captured. A touchscreen has none to capture (touch.ts): there the game counts itself captured while it's
+// played, a moment after it asks, as the browser would, so everything that waits on the lock works the same. A finger
+// turns the view instead of the mouse.
+export class Controls extends PointerLockControls {
+  private touched = false
+  get touch() {
+    return this.touched
+  }
+  set touch(on: boolean) {
+    if (on === this.touched) return
+    if (!on && this.isLocked) this.unlock() // a mouse turned up: let go, and a click takes it
+    this.touched = on
+    if (on) this.disconnect() // the mouse events a tap makes would turn the view
+    else this.connect(this.domElement!)
+  }
+  lock(unadjustedMovement?: boolean) {
+    if (!this.touched) return super.lock(unadjustedMovement)
+    queueMicrotask(() => this.locked(true))
+  }
+  unlock() {
+    if (!this.touched) return super.unlock()
+    queueMicrotask(() => this.locked(false))
+  }
+  private locked(on: boolean) {
+    if (on === this.isLocked) return
+    this.dispatchEvent(on ? LOCK : UNLOCK) // in that order, as three does
+    this.isLocked = on
+  }
+  // Turn by (dx, dy) rad, as the mouse would: not past straight up or down.
+  turn(dx: number, dy: number) {
+    if (!this.enabled || !this.isLocked) return
+    view.setFromQuaternion(this.object.quaternion)
+    view.y -= dx * this.pointerSpeed
+    view.x = THREE.MathUtils.clamp(view.x - dy * this.pointerSpeed, Math.PI / 2 - this.maxPolarAngle, Math.PI / 2 - this.minPolarAngle)
+    this.object.quaternion.setFromEuler(view)
+    this.dispatchEvent(CHANGE)
+  }
+}
 
 // Walking FPP controller; Space jumps (outside on the Moon, a long hop). The floor isn't in the octree: its height comes
 // from the map (`ground`), so we glide up ramps and steps, and fall off ledges (hopping, you can land up on one). Walls
 // are fenced well over a hop's height. Collisions only ever push us sideways out of walls, ledges and consoles. Ghosts
 // skip collision.
 export class Player {
-  controls: PointerLockControls
+  controls: Controls
   collider: Capsule
   keys = new Set<string>()
+  stick = new THREE.Vector2() // the touch stick (touch.ts): x right, y ahead, up to 1 (a little push walks slowly)
+  sprint = false // and pushed all the way: run
   ghost = false
   speed = SPEED // the host can change it
   octree?: Octree // the map's walls and props
@@ -61,7 +105,7 @@ export class Player {
     dom: HTMLElement,
     spawn: { x: number; z: number },
   ) {
-    this.controls = new PointerLockControls(camera, dom)
+    this.controls = new Controls(camera, dom)
     this.collider = new Capsule(new THREE.Vector3(spawn.x, RADIUS, spawn.z), new THREE.Vector3(spawn.x, EYE, spawn.z), RADIUS)
     addEventListener('keydown', e => (this.keys.add(e.code), e.code === 'Space' && !e.repeat && (this.pressed = performance.now())))
     addEventListener('keyup', e => this.keys.delete(e.code))
@@ -70,7 +114,8 @@ export class Player {
   }
 
   update(dt: number) {
-    const k = this.controls.isLocked ? this.keys : NONE
+    const live = this.controls.isLocked
+    const k = live ? this.keys : NONE
     const yaw = +k.has('ArrowLeft') - +k.has('ArrowRight')
     const pitch = +k.has('ArrowUp') - +k.has('ArrowDown')
     if (yaw || pitch) {
@@ -92,13 +137,14 @@ export class Player {
     }
     this.landed = 0
     const x0 = this.collider.end.x, z0 = this.collider.end.z
-    const f = +k.has('KeyW') - +k.has('KeyS')
-    const s = +k.has('KeyD') - +k.has('KeyA')
+    const f = +k.has('KeyW') - +k.has('KeyS') + (live ? this.stick.y : 0)
+    const s = +k.has('KeyD') - +k.has('KeyA') + (live ? this.stick.x : 0)
     if (f || s) {
       this.camera.getWorldDirection(forward).setY(0).normalize()
       right.crossVectors(forward, this.camera.up)
-      const run = k.has('ShiftLeft') || k.has('ShiftRight') ? SPRINT : 1
-      move.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, s).setLength(this.speed * run * dt)
+      const run = k.has('ShiftLeft') || k.has('ShiftRight') || (live && this.sprint) ? SPRINT : 1
+      move.set(0, 0, 0).addScaledVector(forward, f).addScaledVector(right, s)
+      move.setLength(this.speed * run * dt * Math.min(1, move.length())) // keys: full speed, diagonals too; the stick: as far as it's pushed
       this.collider.translate(move)
     }
     // The body is a stack of spheres up the capsule, each pushed out of whatever it overlaps. (The octree's capsule test

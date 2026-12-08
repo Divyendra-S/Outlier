@@ -100,6 +100,17 @@ The host can switch each special role on or off.
 | <kbd>?</kbd> | The full list of controls |
 | <kbd>Esc</kbd> | Free the mouse |
 
+On a phone or a tablet, held sideways:
+
+| Touch | Action |
+| --- | --- |
+| Left thumb | Move. The stick appears where your thumb lands; push it to the edge to run |
+| Drag anywhere else | Look |
+| Buttons, bottom right | Use, Jump, Report, Kill (or your role's action), Vent, Sabotage, Radio, Map, Mic and Menu. Use's label says what it will do. Held at a console, Use presses |
+| Skip | Skip a cutscene |
+
+Touch controls are new: the tasks at the consoles still play best with a mouse.
+
 Your graphics can be tuned under **Settings** (the gear in the lobby), then **Graphics settings**. By default the game picks a detail level that keeps it smooth on your machine.
 
 ## Credits

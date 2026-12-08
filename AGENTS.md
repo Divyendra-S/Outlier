@@ -197,3 +197,18 @@ let m = 0, c = 0, l = 0; scene.traverse(o => { if (o.isMesh) m++, o.castShadow &
 Then walk each map for a minute with Chrome DevTools open (Performance, or Rendering → Frame Rendering Stats). Look
 for frames over 17 ms, and for stutters when turning a corner or opening a task. If the Mac's fans spin up where they
 didn't before, something per-frame got expensive.
+
+## Keys and touch
+
+The game plays with a keyboard and mouse, or by touch on a phone or tablet (`touch.ts`). Touch mode comes on with the
+first touch and goes off when a real mouse moves.
+
+- What each key does is a function in `does` (`main.ts`), and the touch buttons call the same ones. A new action goes in
+  `does`, with its key and its button, never only in the keydown handler: otherwise the two drift apart.
+- A touchscreen has no pointer lock. `Controls` (`player.ts`) counts itself locked while you play, so
+  `player.controls.isLocked` and its lock and unlock events still mean "in the game, not in a menu or a panel". Wait on
+  those, not on `document.pointerLockElement`, which a touchscreen never sets. (The lobby's chat and the pager still
+  read it, so they're keyboard-only for now.)
+- The stick and the look are moved by pointer events, not in the frame. The buttons are the action bar's own (`#actions`),
+  lit by the same `act()` calls. Anything only for touch gets the `touch-only` class, anything only for keys `keys-only`.
+- Test it in Chrome's device toolbar with a phone selected: touch is emulated there.

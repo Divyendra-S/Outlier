@@ -80,39 +80,42 @@ Before changing anything, see the real problems.
 
 The main piece of work. A phone player can walk, look, run, jump and press every action.
 
-- [ ] **Split actions out of the keys.** Turn the big `keydown` handler in `main.ts` into named actions: `use()`,
-      `kill()`, `report()`, `vent()`, `sabotage()`, `openMap()`, `talk()` and so on. Keys and touch buttons call the
-      same functions, so they can't drift apart.
-- [ ] **Touch mode.**
-  - Turn it on when the first input is a touch (`pointer: coarse`, or the first `pointerdown` has
-    `pointerType === 'touch'`).
-  - Turn it off again as soon as a real mouse moves, so an iPad with a keyboard and mouse plays the laptop way.
-  - In touch mode, "Play" doesn't capture the mouse. The game counts itself as captured, so the existing `isLocked`
-    checks still pass.
-  - No "Click to continue" after a cutscene, a panel or the map in touch mode: the game just carries on. The lobby's
-    **Walk around** works too.
-  - A **Skip** button on cutscenes, in place of "Space skip".
-- [ ] **Left joystick: walk.** Drag in the bottom-left area. Push it all the way to run. It feeds `player.update()` in
-      place of WASD, with an analog speed (a small push walks slowly).
-- [ ] **Right half: look.** Drag anywhere on the right half to turn the camera, the same way `PointerLockControls` does
-      (yaw and pitch, clamped so you can't look past straight up or down).
-- [ ] **Multi-touch.** Track each finger by its pointer id. One finger moves while another looks, and the joystick
-      never takes the look finger.
-- [ ] **Buttons.**
-  - Always shown: **Use**, **Jump**, **Map**, **Talk**, and **Menu**.
-  - Shown only when they can be used: **Report**, **Kill**, **Vent**, **Sabotage** or **Guard**, **Examine** and
-    **Hack**.
-  - Each button is labelled with what it will do now (for example "Fix wiring" or "Report Blue"). Reuse what the HUD
-    hint already works out.
-- [ ] **Follow AGENTS.md:**
-  - No `backdrop-filter` on the buttons.
-  - No layout reads each frame.
-  - Change a button's DOM only when its state changes.
-  - No allocations in the frame loop.
-- [ ] Update `AGENTS.md` and the README's controls section in the same commit.
+- [x] **Split actions out of the keys.** The big `keydown` handler in `main.ts` is now named actions in `does`: `use`,
+      `kill`, `report`, `vent`, `sabotage`, `map`, `radio`, `talk`, plus `jump` and `menu` for touch. Each checks for
+      itself whether it can be done now. Keys and touch buttons call the same functions.
+- [x] **Touch mode** (`client/src/touch.ts`).
+  - It's on from the start on a phone or tablet (`pointer: coarse`), and comes on with any touch.
+  - It goes off as soon as a real mouse moves: the game lets go, and a click takes the mouse the laptop way.
+  - In touch mode nothing captures the mouse. `Controls` in `player.ts` counts itself captured while you play, a moment
+    after it's asked, as the browser would, so every existing `isLocked` check and lock event still works.
+  - No "Click to continue" after a cutscene, a panel, the map or a meeting. The lobby's **Walk around** works too.
+  - A **Skip** button on cutscenes, in place of "Space skip". Panels get a **Close** button in place of "Esc to close",
+    and the cameras close with a tap anywhere.
+- [x] **Left stick: walk.** A thumb anywhere on the left 40% of the screen is the stick; the ring jumps to where it lands.
+      The further you push, the faster you walk (a little push walks slowly); at the rim you run. Past the rim the ring
+      follows the thumb, so pulling back a little walks again.
+- [x] **Look: drag anywhere else.** It turns the camera the way the mouse does (yaw and pitch, never past straight up or
+      down), about 200° for a drag the width of the screen.
+- [x] **Multi-touch.** Each finger keeps its job till it lifts: one walks while another looks.
+- [x] **Buttons.** They're the action bar's own buttons, laid out as a cluster under the right thumb:
+  - Always there: **Use**, **Jump**, **Map**, **Mic** and **Menu**. Walking round the lobby, that's all there is.
+  - By role, as on a laptop: **Report**, **Kill** (or **Shoot**, **Shield**, **Examine**, **Cams**), **Vent**,
+    **Sabotage** or **Guard**, and **Radio** on the Jungle once it's boosted (hold to talk).
+  - They light up when they can be used, with the cooldown on them, as on a laptop. They stay in place rather than
+    appearing and disappearing, so a thumb learns where they are.
+  - **Use** says what it will do: Task, Fix, Meeting, Cams, Admin, Suit, Lift or Take. The prompt in the middle still
+    gives the whole line (for example "Fix wiring"), without the keys.
+  - At a console, holding **Use** is a press (as holding E is). Pushing the stick steps away, but not the thumb that
+    walked you there: it has to lift and come down again.
+- [x] **Follow AGENTS.md:** no `backdrop-filter`; no layout reads; the stick moves on touch events, not in the frame
+      loop; `Use`'s label is written only when it changes; nothing allocated in the frame loop.
+- [x] Update `AGENTS.md` (new "Keys and touch" section) and the README's controls section.
 
 **Done when:** on a phone you can walk around the Jungle, look, run, jump, and press Use, Report and Kill. Laptops play
 exactly as before.
+
+**Where it stands (2026-12-07):** done in Chrome pretending to be a phone; a real phone is still to try. See
+**Findings → Phase 1 in Chrome**.
 
 ---
 
@@ -121,7 +124,10 @@ exactly as before.
 - [ ] In a task panel, **aim from your finger**: cast the ray from the touch point instead of `CENTER` in `dock.ts`.
       A tap is a press and release, and a held finger is "down".
 - [ ] Panels that grab the mouse (`rig.grab`) take their `dx` and `dy` from the finger's drag.
-- [ ] A **Step away** button stands in for "WASD to step away".
+- [ ] A **Step away** button stands in for "WASD to step away". (Since Phase 1 the stick and Jump already step away;
+      decide whether a button is still worth its space.)
+- [ ] At a console, light **Use** while the crosshair (or finger) is over a part, and reword hints that say "Click" or
+      "Hold Click". The console's prompt sits over the touch buttons on a phone: move it.
 - [ ] Go through every task (`client/src/rigs.ts`) on a phone. Each one has to work with a finger and be big enough to
       hit. The card swipe and the sluice drag should feel natural.
 - [ ] Two-person tasks and the code keypad work by touch.
@@ -136,12 +142,14 @@ exactly as before.
 - [ ] **Notches and the home bar.** Add `viewport-fit=cover` to the viewport tag in `client/index.html`, and pad the
       HUD and buttons with `env(safe-area-inset-*)`.
 - [ ] **Full height.** Use `100dvh`, so Safari's toolbar doesn't cut off the bottom of the screen.
-- [ ] **Stop the browser fighting the game.** Set `touch-action: none` on the canvas. Block pinch-zoom, double-tap zoom,
-      text selection and the long-press menu during play.
+- [x] **Stop the browser fighting the game.** Set `touch-action: none` on the canvas. Block pinch-zoom, double-tap zoom,
+      text selection and the long-press menu during play. (Done in Phase 1, for the canvas and the touch buttons.)
 - [ ] **Title screen and lobby, held sideways.** Today they're 2–2.5 screens tall: fit **Create room** and **Join**,
       and the lobby's tabs and **Start game**, on one screen.
 - [ ] **The in-game HUD on a phone.** Shrink or fold away the task list, the minimap and the pager, so they don't
-      cover the screen or each other, and leave room for the touch buttons.
+      cover the screen or each other, and leave room for the touch buttons. On a small phone the round minimap sits
+      under the button cluster, and the task list under the stick. Maybe smaller buttons on short screens: the cluster
+      is 256 × 172 px, and looking works anywhere off it.
 - [ ] **Role reveal and meeting.** The reveal panel fits; the meeting's chat box is on screen.
 - [ ] **Bigger tap targets** (at least about 44 px) in each of these:
   - the menu and the lobby (colour, character, map, settings)
@@ -151,7 +159,11 @@ exactly as before.
   - the security cameras and the CCTV tapes
   - the replay
   - the role reveal and the end screen
-- [ ] The key hints on screen ("[E] Use", "[R] Report") read as button names in touch mode.
+- [ ] The key hints on screen read as button names in touch mode. Done in Phase 1: the prompt and the action buttons
+      (their keys are hidden), cutscenes, panels and the cameras. Left: the big map's key ("Tab / M map · click to mark
+      a spot"), the pager's "[Y] Page", the lobby chat's "[Enter] Chat", the menu's key list and the Controls window.
+- [ ] **Typing by touch.** The pager (Y) and the lobby's walk-around chat (Enter) only open from a keyboard: give them
+      a button.
 
 **Done when:** every screen fits and works on a small phone (iPhone SE size) and on a tablet.
 
@@ -208,7 +220,7 @@ switching apps.
 | Phase | What | Status |
 | --- | --- | --- |
 | 0 | Try it on real phones | In progress: emulator pass done, real phones next |
-| 1 | Touch controls | Not started |
+| 1 | Touch controls | Built, passes in Chrome pretending to be a phone; try on a real phone |
 | 2 | Tasks on touch | Not started |
 | 3 | Screens at phone size | Not started |
 | 4 | Speed and heat | Not started |
@@ -292,6 +304,52 @@ nothing, since it ran on the laptop's GPU, but these numbers are what a phone's 
 Screenshots, the script and the full report are in the session's scratchpad
 (`/tmp/claude-1000/-home-yash-orca-workspaces-OtherKind-graphics/0312bd53-79fa-4cc1-8e21-3162c1d9a201/scratchpad/phone/`); they're
 not kept.
+
+### Phase 1 in Chrome (2026-12-07)
+
+Headless Chrome with touch on, at the big phone's size (915 × 356) and the small phone's (667 × 330). The page was
+made unable to capture the mouse, as on a phone. A script touched its way through:
+
+- the lobby's Walk around
+- a Jungle round with bots, the crash cutscene and an emergency meeting
+
+Then it checked a laptop (no touch) the same way.
+
+| Check | Big phone | Small phone |
+| --- | --- | --- |
+| Walk around, after the cutscene, the map and the meeting: back in with no "Click to continue" | ✓ | ✓ |
+| Look: a drag turns the view (1.53 rad for 0.44 of the width), and tilts it | ✓ | ✓ |
+| Stick: the rim runs (full ahead, running); halfway walks at 0.43 | ✓ | ✓ |
+| One 0.1 s step: W 0.4 m, W+D 0.4, Shift 0.6, stick rim 0.6, stick half 0.17, diagonal 0.4 | ✓ | ✓ |
+| Two fingers: walk and look at once | ✓ | ✓ |
+| Jump, Map (open and shut), Menu (out and back) | ✓ | ✓ |
+| Skip ends the cutscene; Skip is 69 × 39 px | ✓ | ✓ |
+| Use at the emergency button: labelled Meeting, calls the meeting | ✓ | ✓ |
+| At a console, holding Use presses; the stick steps away | ✓ | ✓ |
+| Kill and Report buttons call the same action as Q and R | ✓ | ✓ |
+| A mouse moving switches to the laptop way; a touch switches back | ✓ | ✓ |
+
+On the laptop:
+
+- No touch buttons show, and walking round the lobby has no action bar, as before.
+- The in-game bar is the old row of six with their keys.
+- W walks, and Tab opens and shuts the map (when headless Chrome gave the mouse).
+- E, Q, R, V, F and G each reach their action once.
+
+No page errors, other than a missing favicon and a Canvas2D warning from the grime task's `getImageData`
+(`rigs.ts:813`), which was there before.
+
+Not covered yet:
+
+- A real kill and a real report. Those need a victim or a body in range, so on a phone they're part of trying it for
+  real; the buttons are proven to call the same code as Q and R.
+- Walking speeds measured in real time. Around the camp's table, Shift+W and the stick snag on the same benches
+  (0–0.5 m in 0.7 s from the same spot, and the server never pulled the player back). So the speeds were checked with
+  one step of the game, walls off (the table above).
+
+The script is in the scratchpad: `phone/phase1.mjs`, not kept.
+
+Seen along the way: the pager shows over the crash cutscene's letterbox (laptops too).
 
 ### On real phones
 

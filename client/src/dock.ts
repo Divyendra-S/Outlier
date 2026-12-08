@@ -63,6 +63,10 @@ export class Dock {
   get pressing() {
     return !!this.rig && this.down
   }
+  // The Use button held on a touchscreen: a press, as E is
+  press(on: boolean) {
+    this.down = on && !!this.rig
+  }
   hint() {
     const h = this.rig?.hint() ?? ''
     return [h, '[WASD] Step away'].filter(Boolean).join(' · ')

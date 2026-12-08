@@ -47,7 +47,9 @@ const task = (r: RoomState, me: PlayerInfo, i: number) => {
 
 // Top-left: role, crew task bar, your task list. Bottom-right: the action buttons (main.ts lights them up as you aim).
 export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
-  $('hud').hidden = $('actions').hidden = r.phase !== 'playing' || !me
+  $('hud').hidden = r.phase !== 'playing' || !me
+  $('actions').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me
+  $('actions').classList.toggle('lobby', r.phase === 'lobby') // walking round the lobby, only by touch: the stick and a few buttons (index.html)
   $('compass').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me // the lobby walk-around gets the compass too
   $('map').hidden = (r.phase !== 'playing' && r.phase !== 'lobby') || !me
   $('map').classList.toggle('lobby', r.phase === 'lobby') // the walk-around has the big map (Tab), not the corner one
@@ -70,6 +72,7 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('a-sab').classList.toggle('sab', !!me.saboteur)
   $('a-sab').querySelector('span')!.textContent = me.saboteur ? 'Sabotage' : 'Guard'
   $('a-report').hidden = !!me.dead
+  $('a-radio').hidden = r.phase !== 'playing' || !r.radio || !!me.dead // by touch; on a keyboard, G
 }
 
 // Big centre message: role reveal, kill screen, game over.
