@@ -690,11 +690,46 @@
       body.touch #a-menu { grid-area: menu; } body.touch #a-voice { grid-area: talk; } body.touch #a-map { grid-area: map; } body.touch #a-radio { grid-area: radio; }
       body.touch #a-vent { grid-area: vent; } body.touch #a-sab { grid-area: sab; } body.touch #a-kill { grid-area: kill; }
       body.touch #a-report { grid-area: report; } body.touch #a-jump { grid-area: jump; } body.touch #a-use { grid-area: use; }
-      /* The stick: waiting low on the left, it jumps to where the thumb comes down (touch.ts moves it) */
-      #stick { position: fixed; left: 0; top: 0; width: 112px; height: 112px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid #ffffff40; background: #0b0b0a40; opacity: 0.45; pointer-events: none; transition: opacity 0.15s; }
-      #stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid #ffffff90; background: #ffffff30; }
+      /* The stick: waiting low on the left, it jumps to where the thumb comes down (touch.ts moves it). Arrows round its rim show the four ways */
+      #stick, .lay-stick { width: calc(112px * var(--s, 1)); height: calc(112px * var(--s, 1)); box-sizing: border-box; border-radius: 50%; border: 1.5px solid #ffffff40; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='%23fff' fill-opacity='.6'%3E%3Cpath d='M50 8l4.5 6h-9zM50 92l4.5-6h-9zM8 50l6-4.5v9zM92 50l-6-4.5v9z'/%3E%3C/svg%3E") center / 100% no-repeat, #0b0b0a40; }
+      #stick { position: fixed; left: 0; top: 0; opacity: calc(0.45 * var(--o, 1)); pointer-events: none; transition: opacity 0.15s; }
+      :is(#stick, .lay-stick) i { position: absolute; left: 50%; top: 50%; width: calc(46px * var(--s, 1)); height: calc(46px * var(--s, 1)); margin: calc(-23px * var(--s, 1)); box-sizing: border-box; border-radius: 50%; border: 1.5px solid #ffffff90; background: #ffffff30; }
       #stick.held { opacity: 1; }
+      /* Pushed to the rim it runs (touch.ts), and the rim lights */
+      #stick.run { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent); }
       #stick.run i { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 50%, transparent); }
+      /* By touch the buttons are icons (the sprite before #actions); the words stay for the prompt and splash() to name
+         them by. The Use button's changes with what it'll do, Q's and F's with the role (main.ts, hud.ts). */
+      .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+      .act .ico { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      body.touch :is(#a-menu, #a-voice, #a-map) .ico { width: 20px; height: 20px; }
+      body.touch .act > span { display: none; }
+      .act .slash { display: none; }
+      #a-voice:not(.on) .slash { display: inline; }
+      /* Laid out by the player (layout.ts): each button on its own, centred where it was put, at its size and opacity.
+         At a console they go back down the side, as ever. */
+      body.touch { --b: 58px; }
+      body.touch.laid:not(.docked) #actions .act { position: fixed; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); box-sizing: border-box; width: var(--b); height: var(--b); translate: -50% -50%; scale: var(--s); opacity: var(--o); }
+      body.touch.laid:not(.docked) #actions :is(#a-menu, #a-voice, #a-map) { height: 40px; }
+      /* The layout editor: a copy of every control over everything, the tools up top (out of the way while one's dragged) */
+      #lay { position: fixed; inset: 0; z-index: 70; background: #0b0b0ab8; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      #lay-pad { position: absolute; inset: 0; }
+      #lay-hint { position: absolute; left: 50%; top: 50%; max-width: 32ch; margin: 0; transform: translate(-50%, -50%); color: var(--text); text-align: center; pointer-events: none; }
+      #lay-bar { position: absolute; left: 50%; top: max(8px, var(--st)); z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 8px; transform: translateX(-50%); background: #0b0b0af2; border: 1px solid var(--rule-2); transition: opacity 0.15s; }
+      #lay.dragging #lay-bar { opacity: 0; pointer-events: none; }
+      #lay-bar .btn { height: 44px; white-space: nowrap; }
+      .lay-range { display: grid; gap: 0; width: clamp(90px, 16vw, 150px); }
+      .lay-range input { box-sizing: border-box; width: 100%; min-width: 0; height: 30px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+      .lay-range:has(input:disabled) { opacity: 0.35; }
+      .lay-item { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); z-index: 1; display: grid; justify-items: center; translate: -50% -50%; scale: var(--s); opacity: var(--o); touch-action: none; }
+      #lay .act { box-sizing: border-box; width: var(--b); height: var(--b); color: var(--ink); }
+      #lay :is([data-id='a-menu'], [data-id='a-voice'], [data-id='a-map']) .act { height: 40px; }
+      #lay :is([data-id='a-menu'], [data-id='a-voice'], [data-id='a-map']) .ico { width: 18px; height: 18px; }
+      .lay-item .lay-stick { position: relative; --s: 1; }
+      #lay .act { gap: 3px; }
+      #lay .act > span, .lay-stick small { display: block; color: var(--ink); font: 600 8px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; pointer-events: none; }
+      .lay-stick small { position: absolute; left: 50%; bottom: 17%; translate: -50% 0; }
+      .lay-item.picked > :first-child { outline: 2px solid var(--accent); outline-offset: 3px; }
       body.touch canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
       body.touch :is(#cams, #task-close, #skip) { pointer-events: auto; } /* a tap closes the cameras, a panel; skips a cutscene */
       body.touch #pager { pointer-events: none; } /* over the stick: only its Page button and its box take a tap */
@@ -712,7 +747,7 @@
       #task-close { padding: 10px 18px; color: var(--ink); }
       #skip { padding: 10px 18px; border: 1px solid var(--rule-2); background: #0b0b0ad1; color: var(--ink); font: 600 11px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; touch-action: none; }
       /* The stick waits clear of the notch and the home bar (touch.ts rests it 28 px in from the corner) */
-      #stick:not(.held) { margin: calc(-1 * var(--sb)) 0 0 var(--sl); }
+      body:not(.laid) #stick:not(.held) { margin: calc(-1 * var(--sb)) 0 0 var(--sl); }
       /* By touch the pager, and the walk-round lobby's chat, sit beside the buttons, off the stick. Typing, they go up top,
          where the phone's keyboard won't cover them. */
       body.touch { --cluster: 256px; } /* the buttons' width */
@@ -948,6 +983,8 @@
         body.touch #actions { gap: 6px; grid-template: '. menu talk map' 40px 'radio vent sab kill' 50px '. report jump use' 50px / 50px 50px 50px 50px; }
         body.touch.docked #actions { grid-template: 'talk' 40px 'radio' 50px 'use' 50px / 50px; }
         body.touch .act b { font-size: 20px; }
+        body.touch { --b: 50px; }
+        body.touch .act .ico { width: 22px; height: 22px; }
         body.touch #tl { left: max(12px, var(--sl)); top: max(10px, var(--st)); width: 200px; gap: 6px; }
         body.touch #hud { gap: 6px; padding: 8px 10px 10px; }
         body.touch #role { font-size: 16px; }
@@ -1033,19 +1070,56 @@
       <div id="map-plan"></div>
       <p class="label"><span class="keys-only"><kbd>Tab</kbd> / <kbd>M</kbd> map · </span><span class="mark-key"><span class="keys-only">click</span><span class="touch-only">Tap</span> to mark a spot · </span><span style="color: var(--warn)">●</span> tasks · <span style="color: var(--accent)">●</span> cams</p>
     </div>
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6" /></symbol>
+      <symbol id="i-use" viewBox="0 0 24 24"><path d="M8.5 13.5V6a1.5 1.5 0 0 1 3 0v5.5M11.5 11V4.5a1.5 1.5 0 0 1 3 0V11M14.5 11V6.5a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7.5-6.5 7.5-2.4 0-4-1-5.3-3.2l-2.2-3.7a1.4 1.4 0 0 1 2.4-1.5l1.6 2.4" /></symbol>
+      <symbol id="i-task" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="1.5" /><path d="M9 3h6v3H9zM9 13l2.2 2.2L15.5 11" /></symbol>
+      <symbol id="i-fix" viewBox="0 0 24 24"><path d="M14.5 4.5a4.5 4.5 0 0 0-4.2 6.1l-6 6a1.8 1.8 0 0 0 2.6 2.6l6-6a4.5 4.5 0 0 0 6.1-4.2l-2.8 2.8-2.6-.4-.4-2.6z" /></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M10 6l-6 6 6 6M4.5 12H20" /></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 21h4" /></symbol>
+      <symbol id="i-cams" viewBox="0 0 24 24"><rect x="3" y="7" width="12.5" height="10" rx="1.5" /><path d="M15.5 10.5l5-3v9l-5-3" /></symbol>
+      <symbol id="i-admin" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="1" /><path d="M8 20.5h8M12 16.5v4M7 12l3-3 2.5 2.5L17 7" /></symbol>
+      <symbol id="i-suit" viewBox="0 0 24 24"><path d="M4.5 18v-5a7.5 7.5 0 0 1 15 0v5zM8 12.5h8v3H8zM3 20.5h18" /></symbol>
+      <symbol id="i-lift" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1" /><path d="M9 10l3-3 3 3M9 14l3 3 3-3" /></symbol>
+      <symbol id="i-take" viewBox="0 0 24 24"><path d="M4 9.5h16V20H4zM3 6h18v3.5H3zM10 13h4" /></symbol>
+      <symbol id="i-report" viewBox="0 0 24 24"><path d="M3.5 10v4l3 .6L18 19V5L6.5 9.4zM6.5 9.4v5.2M8 14.9l1.3 4.6h2.4l-1-4.1M21 9.5v5" /></symbol>
+      <symbol id="i-vent" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M4.5 8.5h15M3.5 12h17M4.5 15.5h15" /></symbol>
+      <symbol id="i-sabotage" viewBox="0 0 24 24"><path d="M13.5 2.5L5 13.5h6.5l-1 8 8.5-11h-6.5z" /></symbol>
+      <symbol id="i-guard" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.7-3.2 8-7.5 9.5-4.3-1.5-7.5-4.8-7.5-9.5V6zM8.7 12l2.3 2.3 4.3-4.3" /></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.7-3.2 8-7.5 9.5-4.3-1.5-7.5-4.8-7.5-9.5V6zM12 8.5v7M8.5 12h7" /></symbol>
+      <symbol id="i-kill" viewBox="0 0 24 24"><path d="M12 3C7.3 3 4 6.2 4 10.5c0 2.5 1.2 4.3 3 5.4V19a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3.1c1.8-1.1 3-2.9 3-5.4C20 6.2 16.7 3 12 3zM10.5 20v-2.5M13.5 20v-2.5M7.6 9.1l2.8 2.8M10.4 9.1l-2.8 2.8M13.6 9.1l2.8 2.8M16.4 9.1l-2.8 2.8" /></symbol>
+      <symbol id="i-shoot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" /><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5" /></symbol>
+      <symbol id="i-examine" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.2 15.2L21 21" /></symbol>
+      <symbol id="i-jump" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2" /><path d="M5.5 6.5L12 10.5l6.5-4M12 9v5.5M7.5 21l4.5-6.5 4.5 6.5" /></symbol>
+      <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5zM9 4v13.5M15 6.5V20" /></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></symbol>
+      <symbol id="i-radio" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="14.5" rx="1.5" /><path d="M9.5 7V2.5M10 11h4M10 14h4M10 17h4" /></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 4.5h16v11.5H10l-6 4.5z" /></symbol>
+    </svg>
     <div id="actions" hidden>
-      <div class="act" id="a-voice"><kbd>T</kbd>Mic</div>
-      <div class="act" id="a-use"><kbd>E</kbd><span>Use</span></div>
-      <div class="act" id="a-report"><kbd>R</kbd>Report</div>
-      <div class="act sab" id="a-vent"><kbd>V</kbd>Vent</div>
-      <div class="act sab" id="a-sab"><kbd>F</kbd><span>Sabotage</span><b></b></div>
-      <div class="act sab" id="a-kill"><kbd>Q</kbd><span>Kill</span><b></b></div>
-      <div class="act touch-only" id="a-jump">Jump</div>
-      <div class="act touch-only" id="a-map">Map</div>
-      <div class="act touch-only" id="a-menu">Menu</div>
-      <div class="act touch-only" id="a-radio" hidden>Radio</div>
-      <div class="act touch-only" id="a-chat">Chat</div>
+      <div class="act" id="a-voice"><kbd>T</kbd><span>Mic</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-mic" /><path class="slash" d="M4 4l16 16" /></svg></div>
+      <div class="act" id="a-use"><kbd>E</kbd><span>Use</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-use" /></svg></div>
+      <div class="act" id="a-report"><kbd>R</kbd><span>Report</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-report" /></svg></div>
+      <div class="act sab" id="a-vent"><kbd>V</kbd><span>Vent</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-vent" /></svg></div>
+      <div class="act sab" id="a-sab"><kbd>F</kbd><span>Sabotage</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-sabotage" /></svg><b></b></div>
+      <div class="act sab" id="a-kill"><kbd>Q</kbd><span>Kill</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-kill" /></svg><b></b></div>
+      <div class="act touch-only" id="a-jump"><span>Jump</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-jump" /></svg></div>
+      <div class="act touch-only" id="a-map"><span>Map</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-map" /></svg></div>
+      <div class="act touch-only" id="a-menu"><span>Menu</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-menu" /></svg></div>
+      <div class="act touch-only" id="a-radio" hidden><span>Radio</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-radio" /></svg></div>
+      <div class="act touch-only" id="a-chat"><span>Chat</span><svg class="ico touch-only" aria-hidden="true"><use href="#i-chat" /></svg></div>
       <div id="stick" class="touch-only"><i></i></div>
+    </div>
+    <div id="lay" hidden>
+      <div id="lay-pad"></div>
+      <p id="lay-hint" class="label">Drag a control to move it. Tap one to size it and fade it.</p>
+      <div id="lay-bar">
+        <button id="lay-reset" class="btn small" type="button">Reset</button>
+        <label class="lay-range"><span class="label">Size</span><input id="lay-size" type="range" min="0.8" max="1.6" step="0.05" /></label>
+        <label class="lay-range"><span class="label">Opacity</span><input id="lay-see" type="range" min="0.3" max="1" step="0.05" /></label>
+        <button id="lay-cancel" class="btn small" type="button">Cancel</button>
+        <button id="lay-save" class="btn small solid" type="button">Save</button>
+      </div>
     </div>
     <div id="compass" hidden><div id="compass-track"></div><div id="compass-flag" hidden></div><div id="compass-deg">0°</div></div>
     <div id="waypoint" hidden><i></i><span></span></div>
@@ -1236,6 +1310,11 @@
               <h3 class="sect">Controls</h3>
               <p class="note">Every key, and what each role's Q and F do.</p>
               <button class="btn small" type="button" data-controls>Show controls</button>
+            </section>
+            <section class="touch-only">
+              <h3 class="sect">Touch layout</h3>
+              <p class="note">Move the stick and the buttons, and size them, to suit your hands.</p>
+              <button id="edit-layout" class="btn small" type="button">Edit touch layout</button>
             </section>
           </div>
 

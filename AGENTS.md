@@ -224,6 +224,12 @@ first touch and goes off when a real mouse moves.
   touch the pager has a Page button.)
 - The stick and the look are moved by pointer events, not in the frame. The buttons are the action bar's own (`#actions`),
   lit by the same `act()` calls. Anything only for touch gets the `touch-only` class, anything only for keys `keys-only`.
+- By touch the buttons are icons (the sprite before `#actions` in `index.html`); their words stay in a `span`, for the
+  prompt and `splash()` to name them by. A new button gets an icon there too. Use's icon follows what it'll do
+  (`USE_ICON` in `main.ts`), Q's and F's the role (`hud.ts`).
+- The player can move, size and fade the stick and each button (Settings → Edit touch layout, `layout.ts`), kept on the
+  device. With nothing saved the bar keeps its grid; saved, each button sits on its own (`body.laid`), except at a
+  console, where they go down the side as ever. A new button goes in `CONTROLS` there, or it can't be moved.
 - Name keys as `[Q]` in the prompt and in `splash()` lines: by touch the prompt drops them, and a splash names the button
   instead ("Shoot", for the sheriff). Anywhere else, a key's name goes in a `keys-only` span, with a `touch-only` twin
   if the line needs one.

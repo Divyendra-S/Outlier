@@ -2,6 +2,8 @@ import { ITEMS, MAPS, chains, type GameMap } from '../../../shared/maps'
 import type { PlayerInfo, RoomState } from '../../../shared/types'
 
 const $ = (id: string) => document.getElementById(id)!
+// A button's icon, by touch (index.html's sprite): set only when it changes
+export const icon = (use: SVGUseElement, name: string) => use.getAttribute('href') !== `#i-${name}` && use.setAttribute('href', `#i-${name}`)
 // A step of a chain says which: "Melt the ice core for water (2/2)".
 const step = (m: GameMap, i: number) => {
   const l = chains(m)[i]
@@ -68,9 +70,11 @@ export function renderHud(r: RoomState, me: PlayerInfo | undefined) {
   $('a-kill').hidden = !(me.saboteur || (me.role && me.role !== 'jester')) || !!me.dead
   $('a-kill').classList.toggle('sab', !!me.saboteur) // the sheriff and the medic use Q too
   $('a-kill').querySelector('span')!.textContent = me.role === 'sheriff' ? 'Shoot' : me.role === 'medic' ? 'Shield' : me.role === 'detective' ? 'Examine' : me.role === 'hacker' ? `Cams ${Math.round((r.hack ?? 0) / 1000)}s` : 'Kill'
+  icon($('a-kill').querySelector('use')!, me.role === 'sheriff' ? 'shoot' : me.role === 'medic' ? 'shield' : me.role === 'detective' ? 'examine' : me.role === 'hacker' ? 'cams' : 'kill')
   $('a-sab').hidden = !(me.saboteur || (me.role === 'medic' && !me.dead)) // the medic's F: on guard
   $('a-sab').classList.toggle('sab', !!me.saboteur)
   $('a-sab').querySelector('span')!.textContent = me.saboteur ? 'Sabotage' : 'Guard'
+  icon($('a-sab').querySelector('use')!, me.saboteur ? 'sabotage' : 'guard')
   $('a-report').hidden = !!me.dead
   $('a-radio').hidden = r.phase !== 'playing' || !r.radio || !!me.dead // by touch; on a keyboard, G
 }

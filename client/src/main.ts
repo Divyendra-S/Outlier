@@ -16,11 +16,12 @@ import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick
 import { ambient, ambientOn, exhale, heartbeat, land, listener, outside, play, uiClick, underground } from './sound'
 import { Dock } from './dock'
 import { Touch, handheld, tap } from './touch'
+import { applyLayout, editLayout } from './layout'
 import { arrival, intro, outro, skipStory, stopStory, storyAloft, storyFrame, storyOn } from './story'
 import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
-import { renderHud, splash, taskLabel } from './ui/hud'
+import { icon, renderHud, splash, taskLabel } from './ui/hud'
 import { chat, flipVoice, inGame, onPick, renderRoom, unveil, veil as cover } from './ui/lobby'
 import { ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
@@ -95,6 +96,7 @@ camera.add(listener)
 const player = new Player(camera, renderer.domElement, MAPS.cyberpunk.spawn)
 const dock = new Dock(scene, camera, player.controls) // at a console, working its rig
 const touch = new Touch(player, renderer.domElement, dock) // a phone or a tablet: a stick, a finger to look, buttons
+applyLayout(touch) // where the player put them
 
 // The frame: the world and what you carry into an HDR buffer, bloom off the bright parts, then the finish (tone mapping, the
 // map's grade, vignette, grain), and last FXAA to the screen for smooth edges. No multisampling: on Metal a multisampled
@@ -331,6 +333,7 @@ function showDetail() {
 }
 $('graphics').onclick = () => (showDetail(), (gfxModal.hidden = false))
 $('gfx-close').onclick = () => (gfxModal.hidden = true)
+$('edit-layout').onclick = () => editLayout(touch)
 $('gfx-master').onclick = e => {
   const v = (e.target as HTMLElement).closest('button')?.dataset.v
   if (v !== 'auto') return
@@ -422,6 +425,8 @@ const act = (id: string, on: boolean, wait = 0) => {
   if (b) setText(b, wait > 0 ? String(wait) : '')
 }
 const useLabel = $('a-use').querySelector('span')!
+const useIcon = $('a-use').querySelector('use')!
+const USE_ICON: Record<string, string> = { Use: 'use', Back: 'back', Fix: 'fix', Meeting: 'bell', Cams: 'cams', Admin: 'admin', Suit: 'suit', Lift: 'lift', Take: 'take', Task: 'task' }
 // "[E] Use" -> keycaps, built as DOM nodes (names in it are player input, never HTML)
 let shown = ''
 const showPrompt = (text: string) => {
@@ -722,7 +727,9 @@ function aim() {
   act('a-use', station !== undefined || found !== undefined || fix !== undefined || !!screen || !!ride || rack || meet || (touch.on && dock.active))
   // By hand, the button says what it'll do (in the order `does.use` tries them); the prompt says the rest. At a console
   // it steps away.
-  setText(useLabel, !touch.on ? 'Use' : dock.active ? 'Back' : fix !== undefined ? 'Fix' : meet ? 'Meeting' : screen === 'cams' ? 'Cams' : screen ? 'Admin' : rack ? 'Suit' : ride ? 'Lift' : found !== undefined ? 'Take' : station !== undefined ? 'Task' : 'Use')
+  const use = !touch.on ? 'Use' : dock.active ? 'Back' : fix !== undefined ? 'Fix' : meet ? 'Meeting' : screen === 'cams' ? 'Cams' : screen ? 'Admin' : rack ? 'Suit' : ride ? 'Lift' : found !== undefined ? 'Take' : station !== undefined ? 'Task' : 'Use'
+  setText(useLabel, use)
+  icon(useIcon, USE_ICON[use])
   act('a-voice', voiceOn())
   act('a-report', !!report)
   act('a-kill', !!victim || examine || (role === 'hacker' && living && !!state?.hack), me?.saboteur || role === 'sheriff' ? killIn : 0)
