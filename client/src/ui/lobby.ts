@@ -8,6 +8,9 @@ import { splash } from './hud'
 import { plan } from './minimap'
 import { dropdown } from './pick'
 import { hasReplay, openReplay } from './replay'
+import { initLanding } from './landing'
+
+document.documentElement.classList.add('js')
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const nameInput = $<HTMLInputElement>('name')
@@ -116,7 +119,7 @@ function renderPublicRooms(list: PublicRoom[]) {
       const info = document.createElement('div')
       info.append(
         Object.assign(document.createElement('b'), { textContent: `${r.host}'s room` }),
-        Object.assign(document.createElement('span'), { textContent: `${MAPS[r.map]?.title ?? r.map} · ${r.code}` }),
+        Object.assign(document.createElement('span'), { textContent: `${MAPS[r.map]?.title ?? r.map} — ${r.code}` }),
       )
       b.append(
         info,
@@ -131,6 +134,7 @@ socket.on('rooms', renderPublicRooms)
 socket.on('stats', ({ games }) => {
   $('games-count').textContent = games.toLocaleString()
   $('games-label').textContent = `${games === 1 ? 'game' : 'games'} played`
+  $('games-stat').hidden = false
 })
 
 applyMenuMode(new URLSearchParams(location.search).get('room')?.trim().toUpperCase() ?? '')
@@ -141,6 +145,7 @@ function join(code: string | null) {
 function backToMenu(msg = '') {
   lobbyEl.hidden = true
   $('menu').hidden = false
+  $('overlay').scrollTop = 0
   error.textContent = msg
   left()
   if (history.state?.guard) (dropping = true), history.back() // the spare entry goes with the room
@@ -211,6 +216,11 @@ const rows = ids.map(id => {
   return b
 })
 $('maps').append(...rows)
+let previewed = (_id: MapId) => {}
+export const onPreview = (fn: (id: MapId) => void) => void (previewed = fn) // title screen: switch the live 3D backdrop
+
+initLanding({ ids, maps: MAPS, locale: LOCALE, art: ART, story: STORY, onPreview: id => previewed(id) })
+
 const SWAP = ['map-art', 'map-locale', 'map-title', 'map-blurb', 'map-stats', 'map-go'].map(k => $(k))
 function preview(id: MapId, animate = true) {
   if (shown === id) return
@@ -607,6 +617,7 @@ export function renderRoom(r: RoomState) {
   curRoom = r
   $('menu').hidden = true // also when a refresh rejoins without the menu
   lobbyEl.hidden = false
+  if ($('overlay').scrollTop > 0) $('overlay').scrollTop = 0
   void refreshDevices()
   history.replaceState(history.state, '', `?room=${r.code}`) // shareable link (kept on the spare entry, if it's that)
   if (!history.state?.guard) history.pushState({ guard: true }, '', location.href) // for Back to take (popstate above)

@@ -22,7 +22,8 @@ import { RIGS, type Ctx } from './rigs'
 import { beaconFx, cacheObject, scanFx, type Effect } from './world/fx'
 import { renderPager } from './ui/pager'
 import { icon, renderHud, splash, taskLabel } from './ui/hud'
-import { chat, flipVoice, inGame, onLeave, onPick, renderRoom, toastIt, unveil, veil as cover } from './ui/lobby'
+import { chat, flipVoice, inGame, onLeave, onPick, onPreview, renderRoom, toastIt, unveil, veil as cover } from './ui/lobby'
+import { initRoleStage, isRoleStageVisible, onRoleNinjaReady, tickRoleStage } from './ui/landing3d'
 import { closeMeeting, ejection, renderMeeting, setCluesOpener } from './ui/meeting'
 import { closeClues, isCluesOpen, openClues, tickClues } from './clues'
 import { closeReplay, hasReplay, openReplay, replayOpen, replayRoom, setReplay } from './ui/replay'
@@ -85,6 +86,7 @@ THREE.ShaderChunk.alphahash_fragment += /* glsl */ `
 `
 document.body.append(renderer.domElement)
 useRenderer(renderer)
+initRoleStage()
 
 const scene = new THREE.Scene()
 const fog = (scene.fog = new THREE.Fog(0, 2, DEFAULTS.crewVision))
@@ -281,8 +283,12 @@ onPick(id => {
 })
 // A figure someone picked has arrived: its shader built, then whoever picked it is drawn as it.
 onFigure(skin => {
+  if (skin === PICKABLE[0]) onRoleNinjaReady()
   warm([person(mapId, 0xffffff, {}, skin)])
   if (state) syncAvatars(scene, state.players, state.map, state.you)
+})
+onPreview(id => {
+  if (!state && id !== mapId) cover(id), change(id), reveal(id)
 })
 want(PICKABLE[0]) // everyone's look to start with: fetch it now, not when the first player turns up
 load('town')
@@ -1114,15 +1120,16 @@ function titleShot(t: number) {
   const cx = s.x + Math.sin(a) * s.r
   const cz = s.z + Math.cos(a) * s.r
   camera.position.set(cx, s.y + Math.sin(t / 17000) * 1.2, cz)
-  // aimed a little left of the middle, so the map sits to the right of the title
+  // aimed softly off-centre so the map sits prominently in the upper-center panorama above the title & dock
   const d = Math.hypot(s.x - cx, s.z - cz) || 1
-  camera.lookAt(s.x + ((s.z - cz) / d) * 12, 3, s.z - ((s.x - cx) / d) * 12)
+  camera.lookAt(s.x + ((s.z - cz) / d) * 5, 1.5, s.z - ((s.x - cx) / d) * 5)
 }
 renderer.setAnimationLoop(t => {
   // At most 60 frames a second: a 120 Hz screen would have us draw every frame twice as often, for twice the heat and
   // nothing you'd see. In the menus (the map turning slowly behind them) half that does.
+  const landingOn = !overlay.hidden && !menuEl.hidden
   const menus = !overlay.hidden && state?.phase !== 'playing' && state?.phase !== 'meeting'
-  if (last && t - last < (menus ? 30 : gfx.fps === 'low' ? 30 : 10)) return
+  if (last && t - last < (menus && !isRoleStageVisible() ? 30 : gfx.fps === 'low' ? 30 : 10)) return
   // How long frames take, against 60 a second: capped at 30, a frame on time took two of 60's (judged as they come,
   // the cap would look like a slow GPU, and the resolution and detail would drop for nothing)
   const pace = gfx.fps === 'low' ? 2 : 1
@@ -1284,7 +1291,8 @@ renderer.setAnimationLoop(t => {
   updateAvatars(dt, t / 1000)
   if (world.balloon && storyAloft()) veil(camera.position, Infinity) // everyone's in the basket, not down on the green yet
   else veil(dock.active && !dock.scoping ? dock.at : undefined)
-  world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
+  const worldOccluded = landingOn && overlay.scrollTop >= innerHeight * 0.96
+  if (!worldOccluded) world.update(t / 1000, camera.position, camera.getWorldDirection(gaze), suited && !player.ghost && !sealed)
   const rawDeg = (((Math.atan2(gaze.x, -gaze.z) * 180) / Math.PI) + 360) % 360
   const half = Math.round(rawDeg * 2)
   if (half !== lastHalf) (lastHalf = half), (compassTrack.style.transform = `translateX(${(-140 - rawDeg * 1.6).toFixed(1)}px)`)
@@ -1306,7 +1314,8 @@ renderer.setAnimationLoop(t => {
     scenePass.camera = camera
     handsPass.enabled = true
   } else if (watching === 'cams' && !camsBox.classList.contains('off')) renderCams()
-  else composer.render()
+  else if (!worldOccluded) composer.render()
+  if (landingOn) tickRoleStage(dt, t / 1000)
   if (isCluesOpen()) tickClues(dt)
   if (!ej) launching = false
   if (!!ej !== document.body.classList.contains('cine')) document.body.classList.toggle('cine', !!ej) // no crosshair or visor on the shot

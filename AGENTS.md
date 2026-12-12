@@ -237,8 +237,8 @@ first touch and goes off when a real mouse moves.
   cast from it, a touch that just misses gets the nearest part, and its drag across the panel reaches a rig as `dx`/`dy`,
   as the mouse's would. Use reads Back. A rig's hint is reworded for touch in `dock.hint()` (`HAND`): write hints with
   `[Click]`, `[Drag]` and `Hold [Click] on`, and anything else that names a key or the mouse goes in that list.
-- A phone is held sideways: by touch, held upright, a "Turn sideways" screen covers everything (`#turn`). Short screens
-  (`max-height: 540px`, a phone held sideways) have their own layout in `index.html` (the title screen's and the lobby's
+- A phone is held sideways: by touch, held upright, a "Turn sideways" screen covers the lobby and the game (`#turn`; the title
+  screen stays readable upright so visitors can join or create a room first). Short screens (`max-height: 540px`, a phone held sideways) have their own layout in `index.html` (the title screen's and the lobby's
   beside their styles, the rest at the end): the title screen in two columns; the lobby's tabs and its Start stay on
   screen and the view between them scrolls; the meeting, the replay, the tapes and the panels fill the screen and scroll
   inside; in the game the buttons, the task list and the minimap shrink. Check
