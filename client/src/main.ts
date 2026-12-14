@@ -9,7 +9,7 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
 import { LUNAR_G, MAPS, breachRooms, carrying, grid, hasAirlocks, roomsOf, type Area, type MapId } from '../../shared/maps'
 import { AIRLOCKS, CODE_LEN, COLORS, DEFAULTS, DISGUISE_MS, PICKABLE, DOORS_MS, FLARE_MS, GUARD_MS, HACK_MS, WARN_MS, LOCKOUT_MS, REACH, TICK_HZ, TRAIL_MS, saboteurCount, suspects, type PlayerInfo, type RoomState, type Sabotage } from '../../shared/types'
 import { STRIDE, character, ghostly, hands, look as dress } from './character'
-import { ASTRONAUT, figureSkins, onFigure, person, want } from './figures'
+import { ASTRONAUT, figureSkins, hasFigure, onFigure, person, want } from './figures'
 import { avatarTargets, bodyTargets, highlightTarget, nearest, seen, socket, syncAvatars, syncBodies, updateAvatars, veil } from './net'
 import { GRAVITY, HOP, JUMP, Player } from './player'
 import { GRADES, adaptive, detail, finishPass, tameBloom, type FpsCap, type Pick, type ResScale } from './post'
@@ -187,7 +187,7 @@ let markers: THREE.Mesh[] = [] // cached console + fix meshes for bobbing marker
 let prints: ReturnType<typeof bootPrints> | undefined // boot prints in the regolith (maps with an outside)
 let cine: Launch | undefined // the moon's ejection shot, made the first time it's needed
 function load(id: MapId) {
-  if (world) scene.remove(world.group), dispose(world.group), world.backdrop.dispose()
+  if (world) unhang(), scene.remove(world.group), dispose(world.group), world.backdrop.dispose()
   if (prints) scene.remove(prints.mesh), prints.dispose(), (prints = undefined)
   cine?.dispose()
   cine = undefined
@@ -204,6 +204,7 @@ function load(id: MapId) {
   wreck?.ready.then(() => wreck === world.wreck && shadowsChanged())
   scene.background = world.backdrop
   if (MAPS[id].areas.some(a => a.zone === 'vacuum')) scene.add((prints = bootPrints(grid(MAPS[id]).h)).mesh), want(ASTRONAUT) // whoever suits up is drawn as it
+  hang()
   dress(id, world.backdrop) // the crew's helmets reflect this sky
   const g = GRADES[id]
   finish.uniforms.lift.value.set(...g.lift)
@@ -249,6 +250,21 @@ function warm(people: { group: THREE.Object3D }[]) {
   renderer.setRenderTarget(null)
   return ready.catch(() => {}).finally(() => people.forEach(c => scene.remove(c.group)))
 }
+// The suits on the moon's racks are the astronaut figure, standing still: hung once it's in (it's fetched with the map).
+// No shadow (they come after the shadows are drawn) and never hit by a ray: the rack's own unseen boxes take the aim.
+// Taken down before the map is disposed: they share the figure's geometry and textures with everyone wearing it.
+function hang() {
+  if (!hasFigure(ASTRONAUT)) return
+  for (const h of world.racks) {
+    if (h.children.length) continue
+    const c = person(mapId, 0xffffff, {}, ASTRONAUT)
+    c.blob.visible = false
+    c.anim?.(0, 0, 0)
+    c.group.traverse(o => (o.raycast = () => {}))
+    h.add(c.group)
+  }
+}
+const unhang = () => world.racks.forEach(h => h.clear())
 // A map changing in the lobby: the lobby puts its picture up at once, and it fades into the world once that's built,
 // its shaders ready and a frame or two drawn. The host's pick is built at once, not when the server says so (a second
 // or so later, over the live server); the room's word on it only lifts the picture.
@@ -282,6 +298,7 @@ onPick(id => {
 // A figure someone picked has arrived: its shader built, then whoever picked it is drawn as it.
 onFigure(skin => {
   warm([person(mapId, 0xffffff, {}, skin)])
+  if (skin === ASTRONAUT) hang()
   if (state) syncAvatars(scene, state.players, state.map, state.you)
 })
 want(PICKABLE[0]) // everyone's look to start with: fetch it now, not when the first player turns up

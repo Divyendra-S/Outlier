@@ -538,7 +538,7 @@ export function buildWorld(id: MapId) {
   cast(group, false)
   theme.shade?.(group, lights)
 
-  return { group, colliders, bodyMark: bodyMark.material, pings, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, balloon: theme.balloon, cine: theme.cine, post: theme.post, detail: theme.detail ?? (() => {}) }
+  return { group, colliders, bodyMark: bodyMark.material, pings, consoles, fixes, doors, lights, seal, seals, sky: theme.sky, mist: theme.mist ?? 0, clear: theme.clear ?? 0, backdrop: theme.backdrop, update: theme.update ?? (() => {}), wreck: theme.wreck, balloon: theme.balloon, cine: theme.cine, racks: theme.racks ?? [], post: theme.post, detail: theme.detail ?? (() => {}) }
 }
 
 // Free the GPU side of a world we're leaving.

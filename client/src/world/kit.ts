@@ -47,6 +47,7 @@ export interface Theme {
   detail?: (level: number) => void // how much to draw that the map can do without: 0 all of it, 1, 2 the least (main.ts redraws the shadows after)
   wreck?: Wreck // the crash story's helicopter (the jungle)
   balloon?: Balloon // what everyone arrives by (the town)
+  racks?: THREE.Group[] // the moon's suit racks: a hanger for each suit, facing out, for main.ts to hang the astronaut figure on
   cine?: { ship: THREE.Mesh[]; sky: THREE.Object3D; pad: [number, number]; ground: THREE.Material; earth: THREE.Vector3 } // the moon: what the ejection's launch shot reuses (launch.ts); earth: which way it hangs
 }
 // A story map's helicopter (the jungle). story.ts crashes it at the start of every round; it stands wrecked on its pad

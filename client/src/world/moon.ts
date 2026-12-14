@@ -716,9 +716,11 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
 
   // ---- Airlocks: suit racks and the outer doors ------------------------------------------------------------------------
   // Racks of space suits along the closed walls (aim at one to suit up: main.ts), and on the side that opens onto the
-  // regolith a pair of sliding doors that part for you once you're suited, a red or green lamp over them.
-  const suitBody = new THREE.MeshStandardMaterial({ color: 0xeef0f2, roughness: 0.8 })
-  const visorMat = new THREE.MeshStandardMaterial({ color: 0xd8a640, metalness: 1, roughness: 0.2, envMap: backdrop, envMapIntensity: 3, emissive: 0x2a1a04 })
+  // regolith a pair of sliding doors that part for you once you're suited, a red or green lamp over them. The suits are
+  // the astronaut figure, the one you're drawn as outside: main.ts hangs it on each hanger once it's fetched. Till then
+  // (and always, for aiming and bumping into) an unseen box stands where each suit goes.
+  const racks: THREE.Group[] = []
+  const unseen = new THREE.MeshBasicMaterial({ visible: false })
   const doorMat = new THREE.MeshStandardMaterial({ color: 0xb4b8c0, roughness: 0.45, metalness: 0.3, map: canvasTexture(128, 256, g => {
     g.fillStyle = '#c9ced5'
     g.fillRect(0, 0, 128, 256)
@@ -791,12 +793,15 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
         const k = n / 2, [x, z] = along(k), wx = x - dx * 0.4, wz = z - dz * 0.4
         const rack = new THREE.Group()
         const parts: [THREE.Material, THREE.BufferGeometry][] = [[steel, box(2.6, 0.08, 0.5).translate(0, 2.3, 0)], [dark, box(2.6, 0.12, 0.55)]]
+        const turn = Math.atan2(dx, dz) // the rack's front (-z) faces into the room, as a figure does
         for (const s of [-0.75, 0.75]) {
-          parts.push([suitBody, new THREE.CapsuleGeometry(0.26, 0.7, 4, 10).translate(s, 1.15, 0)], [suitBody, new THREE.SphereGeometry(0.24, 14, 10).translate(s, 1.86, 0)])
-          parts.push([visorMat, new THREE.SphereGeometry(0.245, 14, 8, Math.PI * 1.5 - 1, 2, 0.75, 1.05).translate(s, 1.86, 0)], [suitBody, box(0.5, 0.62, 0.22).translate(s, 1.1, 0.24)], [dark, box(0.12, 0.12, 0.02).translate(s - 0.06, 1.3, -0.27)])
-          for (const sx of [-0.34, 0.34]) parts.push([suitBody, new THREE.CapsuleGeometry(0.09, 0.55, 3, 8).translate(s + sx, 1.05, 0)])
-          for (const sx of [-0.12, 0.12]) parts.push([suitBody, new THREE.CapsuleGeometry(0.11, 0.55, 3, 8).translate(s + sx, 0.45, 0)])
+          parts.push([unseen, box(0.7, 1.95, 0.5).translate(s, 1.03, 0)])
           parts.push([lit(0x50ff9a, 1.5), box(0.08, 0.08, 0.02).translate(s, 2.12, -0.26)])
+          const hanger = new THREE.Group() // on the rack's base; out of colliders, so the figure is never in the octree
+          hanger.position.set(wx + Math.cos(turn) * s, y + 0.06, wz - Math.sin(turn) * s)
+          hanger.rotation.y = turn
+          group.add(hanger)
+          racks.push(hanger)
         }
         for (const [mat, geo] of parts) {
           const mesh = new THREE.Mesh(geo, mat)
@@ -804,7 +809,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
           rack.add(mesh)
         }
         rack.position.set(wx, y, wz)
-        rack.rotation.y = Math.atan2(dx, dz)
+        rack.rotation.y = turn
         colliders.add(rack)
       }
     }
@@ -1408,6 +1413,7 @@ export function moon({ m, W, D, M: margin, at, cell, h, edges, group, colliders,
     light: 7,
     relief,
     cine: { ship: shipParts, sky, pad: [SX, SZ], ground: regolith, earth: EARTH.clone() },
+    racks,
     // Less detail: fewer pebbles (one draw for the whole map, 130k triangles in all; they cast no shadow)
     detail(level) {
       pebbleMesh.count = Math.round(pebbles.length * [1, 0.6, 0.35][level])
